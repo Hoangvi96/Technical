@@ -2,6 +2,8 @@
 
 Các bài giải thích kỹ thuật bằng tiếng Việt, mỗi bài là một trang HTML tĩnh có mô phỏng tương tác (SVG + JavaScript thuần, không cần build).
 
+**Đọc trên web:** https://hoangvi96.github.io/Technical/ (trang mục lục, có tìm kiếm và lọc theo chủ đề)
+
 ## Danh sách bài
 
 | Bài | Nội dung |
@@ -22,7 +24,7 @@ Trang dùng đường dẫn tương đối nên cần một web server tĩnh (m�
 python3 -m http.server 8000
 ```
 
-rồi mở `http://localhost:8000/Database/Kafka/`.
+rồi mở `http://localhost:8000/`.
 
 ## Cấu trúc
 
@@ -31,17 +33,21 @@ assets/
   css/  mml.css, fourier.css   layout bài viết, mục lục, callout, widget
         themes.css             hai giao diện Sáng / Tối + watermark
         kit.css                style dùng chung cho mô phỏng SVG (svg.kf, .seg, .stats, …)
+        home.css               style trang mục lục
   js/   theme.js               chọn giao diện, watermark công thức theo từng bài (data-wm)
+        catalog.js             danh sách bài: nguồn dữ liệu duy nhất cho trang mục lục
+        home.js                dựng trang mục lục, tìm kiếm, lọc tag
         mml.js                 mục lục tự động, KaTeX, thanh tiến độ
         kit.js                 tiện ích SVG dùng chung (E, A, Pool, loop, Flyers, ctl, …) → window.Kit
   vendor/katex/                KaTeX (MIT)
+index.html                     trang mục lục
 Database/<Tên>/                index.html + <tên>.css + <tên>.js của từng bài
 Golang/
 ```
 
 ## Thêm một bài mới
 
-1. Tạo thư mục, chép `index.html` của một bài có sẵn làm khung; đổi `data-wm` / `data-page` trên thẻ `<html>`.
+1. Tạo thư mục, chép `index.html` của một bài có sẵn làm khung; đổi `data-wm` / `data-page` trên thẻ `<html>` và đường dẫn link `← Mục lục` nếu thư mục nằm ở độ sâu khác.
 2. Thêm bộ công thức watermark vào `FORMULAS` trong `assets/js/theme.js` (khoá trùng `data-wm`).
 3. Trong file JS của bài, lấy tiện ích từ `Kit`:
    ```js
@@ -52,6 +58,7 @@ Golang/
    })();
    ```
    Chọn SVG bằng `svg.kf`, không dùng `querySelector("svg")` vì KaTeX cũng sinh SVG trong công thức.
-4. Màu chỉ dùng biến CSS (`--c1..--c5`, `--red`, `--gold`, `--muted`, `--on-fill`) để tự đổi theo giao diện.
+4. Thêm bài vào `assets/js/catalog.js` (đúng nhóm) để nó hiện trên trang mục lục.
+5. Màu chỉ dùng biến CSS (`--c1..--c5`, `--red`, `--gold`, `--muted`, `--on-fill`) để tự đổi theo giao diện.
 
 Tác giả: hoangvifx

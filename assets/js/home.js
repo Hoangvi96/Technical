@@ -1,0 +1,131 @@
+/* ==========================================================
+   Trang mục lục: dựng thẻ bài từ window.CATALOG (assets/js/catalog.js),
+   tìm theo chữ và lọc theo tag. Hình nhỏ trên thẻ là SVG vẽ bằng biến màu
+   của theme nên tự đổi theo giao diện Sáng / Tối.
+   ========================================================== */
+(() => {
+  "use strict";
+  const groups = window.CATALOG || [];
+  const all = groups.flatMap(g => g.items.map(it => ({ ...it, group: g.id })));
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  // bỏ dấu tiếng Việt để tìm "kafka", "nhat ky" hay "nhật ký" đều ra
+  const fold = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+
+  /* ---------- hình nhỏ cho từng kiểu bài (viewBox 132×100) ---------- */
+  const THUMB = {
+    // các ô chỉ dài thêm về bên phải
+    log: () => [0, 1, 2].map(r => Array.from({ length: 6 - r }, (_, i) =>
+      `<rect x="${12 + i * 18}" y="${20 + r * 24}" width="15" height="17" rx="3" fill="var(--k)" opacity="${0.35 + i * 0.12}"/>`).join("") +
+      `<path d="M${14 + (6 - r) * 18} ${28 + r * 24}h8" stroke="var(--k)" stroke-width="2" stroke-dasharray="2 3"/>`).join(""),
+    // một luồng quay vòng phục vụ nhiều client
+    loop: () => `<circle cx="66" cy="50" r="24" fill="none" stroke="var(--k)" stroke-width="4" stroke-dasharray="110 40" stroke-linecap="round"/>
+      <path d="M86 34l6 2-2 6" fill="none" stroke="var(--k)" stroke-width="3" stroke-linecap="round"/>` +
+      [0, 1, 2, 3].map(i => `<circle cx="14" cy="${20 + i * 20}" r="5" fill="var(--muted)" opacity=".55"/><path d="M20 ${20 + i * 20}L40 50" stroke="var(--muted)" stroke-opacity=".35"/>`).join("") +
+      `<rect x="104" y="38" width="20" height="24" rx="4" fill="var(--k)" opacity=".5"/>`,
+    // dữ liệu xếp thành cột, tia quét chỉ đọc 2 cột
+    columns: () => Array.from({ length: 6 }, (_, i) => {
+      const hot = i === 1 || i === 4;
+      return Array.from({ length: 5 }, (_, j) => `<rect x="${14 + i * 18}" y="${16 + j * 14}" width="14" height="11" rx="2" fill="var(--k)" opacity="${hot ? 0.85 : 0.18}"/>`).join("");
+    }).join("") + `<path d="M8 88H124" stroke="var(--k)" stroke-width="2"/>`,
+    // token ring với các node
+    ring: () => `<circle cx="66" cy="50" r="32" fill="none" stroke="var(--k)" stroke-opacity=".35" stroke-width="7"/>` +
+      Array.from({ length: 6 }, (_, i) => { const a = i / 6 * 2 * Math.PI - Math.PI / 2;
+        return `<circle cx="${(66 + 32 * Math.cos(a)).toFixed(1)}" cy="${(50 + 32 * Math.sin(a)).toFixed(1)}" r="7" fill="var(--k)" opacity="${i < 3 ? 1 : 0.45}"/>`; }).join("") +
+      `<path d="M66 50L66 18" stroke="var(--k)" stroke-width="2" stroke-dasharray="3 3"/>`,
+    // một tài liệu JSON
+    doc: () => `<rect x="30" y="12" width="72" height="78" rx="6" fill="var(--paper)" stroke="var(--k)" stroke-width="2"/>
+      <text x="38" y="30" font-family="var(--mono)" font-size="13" fill="var(--k)">{</text>
+      <text x="38" y="86" font-family="var(--mono)" font-size="13" fill="var(--k)">}</text>` +
+      [0, 1, 2, 3].map(i => `<rect x="${46 + (i === 2 ? 8 : 0)}" y="${36 + i * 11}" width="${[34, 26, 22, 30][i]}" height="5" rx="2.5" fill="var(--k)" opacity="${0.35 + i * 0.12}"/>`).join(""),
+    // các điểm trong không gian vector, truy vấn nối tới láng giềng gần
+    vector: () => {
+      const P = [[24, 30], [40, 70], [58, 22], [62, 60], [80, 40], [96, 74], [108, 28], [30, 52], [88, 58], [72, 80]];
+      const q = [70, 50];
+      const near = P.map((p, i) => [Math.hypot(p[0] - q[0], p[1] - q[1]), i]).sort((a, b) => a[0] - b[0]).slice(0, 3).map(x => x[1]);
+      return near.map(i => `<path d="M${q[0]} ${q[1]}L${P[i][0]} ${P[i][1]}" stroke="var(--k)" stroke-width="2"/>`).join("") +
+        P.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="${near.includes(i) ? "var(--k)" : "var(--muted)"}" opacity="${near.includes(i) ? 1 : 0.4}"/>`).join("") +
+        `<circle cx="${q[0]}" cy="${q[1]}" r="6" fill="none" stroke="var(--k)" stroke-width="3"/>`;
+    },
+    // các làn chạy xen kẽ (goroutine)
+    lanes: () => [0, 1, 2, 3].map(r => `<path d="M14 ${22 + r * 19}H118" stroke="var(--muted)" stroke-opacity=".25" stroke-width="1.5"/>` +
+      [0, 1, 2].map(j => `<rect x="${18 + j * 34 + r * 7}" y="${16 + r * 19}" width="16" height="12" rx="3" fill="var(--k)" opacity="${0.4 + j * 0.25}"/>`).join("")).join(""),
+  };
+  const thumb = t => `<svg viewBox="0 0 132 100" aria-hidden="true">${(THUMB[t] || THUMB.log)()}</svg>`;
+
+  /* ---------- dựng trang ---------- */
+  const root = document.getElementById("catalog");
+  const tagCount = new Map();
+  all.forEach(it => it.tags.forEach(t => tagCount.set(t, (tagCount.get(t) || 0) + 1)));
+
+  document.getElementById("stat-articles").textContent = all.length;
+  document.getElementById("stat-sims").textContent = all.reduce((s, it) => s + (it.sims || 0), 0);
+  document.getElementById("stat-groups").textContent = groups.length;
+
+  root.innerHTML = groups.map(g => `
+    <section class="group" id="${esc(g.id)}">
+      <h2>${esc(g.title)}</h2>
+      <p>${esc(g.desc)}</p>
+      <div class="cards">${g.items.map(it => `
+        <a class="card" href="${esc(it.path)}" style="--k:${esc(it.color)}" data-path="${esc(it.path)}">
+          <div class="thumb">${thumb(it.thumb)}</div>
+          <div>
+            <span class="name">${esc(it.name)}</span>
+            <h3>${esc(it.title)}</h3>
+            <p>${esc(it.desc)}</p>
+            <div class="meta">${it.tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}
+              <span class="n">${it.sections} mục · ${it.sims} mô phỏng</span></div>
+          </div>
+        </a>`).join("")}
+      </div>
+    </section>`).join("") + `<p class="empty" hidden>Không có bài nào khớp. Thử từ khoá khác nhé.</p>`;
+
+  /* ---------- tìm và lọc ---------- */
+  const input = document.getElementById("q"), chipsEl = document.getElementById("chips"), countEl = document.getElementById("count");
+  const tags = [...tagCount.keys()].sort((a, b) => tagCount.get(b) - tagCount.get(a) || a.localeCompare(b)).slice(0, 10);
+  chipsEl.innerHTML = tags.map(t => `<button type="button" class="chip" data-tag="${esc(t)}">${esc(t)}</button>`).join("");
+  let tag = null;
+
+  // tô đậm chỗ khớp trong tiêu đề và mô tả (so khớp sau khi bỏ dấu)
+  function mark(text, q) {
+    if (!q) return esc(text);
+    const f = fold(text), i = f.indexOf(q);
+    if (i < 0) return esc(text);
+    return esc(text.slice(0, i)) + "<mark>" + esc(text.slice(i, i + q.length)) + "</mark>" + esc(text.slice(i + q.length));
+  }
+  function apply() {
+    const q = fold(input.value.trim());
+    let shown = 0;
+    all.forEach(it => {
+      const card = root.querySelector(`.card[data-path="${CSS.escape(it.path)}"]`);
+      const hay = fold([it.name, it.title, it.desc, it.tags.join(" ")].join(" "));
+      const ok = (!q || hay.includes(q)) && (!tag || it.tags.includes(tag));
+      card.hidden = !ok; if (ok) shown++;
+      card.querySelector("h3").innerHTML = mark(it.title, q);
+      card.querySelector("p").innerHTML = mark(it.desc, q);
+    });
+    root.querySelectorAll(".group").forEach(g => { g.hidden = !g.querySelector(".card:not([hidden])"); });
+    root.querySelector(".empty").hidden = shown > 0;
+    countEl.textContent = shown === all.length ? `${all.length} bài` : `${shown} / ${all.length} bài`;
+    const u = new URL(location.href);
+    q ? u.searchParams.set("q", input.value.trim()) : u.searchParams.delete("q");
+    tag ? u.searchParams.set("tag", tag) : u.searchParams.delete("tag");
+    history.replaceState(null, "", u);
+  }
+  input.addEventListener("input", apply);
+  chipsEl.addEventListener("click", e => {
+    const b = e.target.closest(".chip"); if (!b) return;
+    tag = tag === b.dataset.tag ? null : b.dataset.tag;
+    chipsEl.querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c.dataset.tag === tag));
+    apply();
+  });
+  // phím "/" để nhảy vào ô tìm kiếm
+  document.addEventListener("keydown", e => {
+    if (e.key === "/" && document.activeElement !== input && !/input|textarea/i.test(document.activeElement.tagName)) { e.preventDefault(); input.focus(); }
+    if (e.key === "Escape" && document.activeElement === input) { input.value = ""; apply(); }
+  });
+  // giữ trạng thái tìm/lọc trong URL để chia sẻ được
+  const p = new URLSearchParams(location.search);
+  if (p.get("q")) input.value = p.get("q");
+  if (p.get("tag") && tags.includes(p.get("tag"))) { tag = p.get("tag"); chipsEl.querySelector(`[data-tag="${CSS.escape(tag)}"]`).classList.add("on"); }
+  apply();
+})();
