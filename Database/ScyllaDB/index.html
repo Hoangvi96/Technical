@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="scylla" data-page="scylla">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>ScyllaDB: cơ sở dữ liệu wide-column viết lại từng lõi CPU</title>
+<meta name="description" content="ScyllaDB hoạt động thế nào: từ Dynamo và Cassandra tới Seastar, shard-per-core, mô hình partition key và clustering key, token ring và Murmur3, vnodes và tablets, replication và tunable consistency, write path và read path LSM, bloom filter, compaction, tombstone, repair, Raft, LWT. Có mô phỏng tương tác.">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="scylla.css?v=10">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="scylla.js?v=10"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <h4>ScyllaDB</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Kỹ thuật · Hệ phân tán · Cơ sở dữ liệu</p>
+  <h1>ScyllaDB: cơ sở dữ liệu wide-column viết lại cho từng lõi CPU</h1>
+  <p class="lead">Hãy hình dung một bưu điện khổng lồ. Mỗi lá thư mang một mã bưu chính, và mã đó quyết định thư nằm ở kho nào; mỗi kho lại cất ba bản sao ở ba nơi khác nhau để cháy một kho cũng không mất thư. Trong mỗi kho, mỗi nhân viên phụ trách riêng một dãy kệ, không ai phải xếp hàng chờ chìa khoá của người khác. ScyllaDB là như vậy: một cơ sở dữ liệu phân tán theo mô hình của Cassandra, được viết lại bằng C++ để mỗi lõi CPU tự quản lý phần dữ liệu của mình, nhờ đó giữ độ trễ thấp và đều ngay cả ở hàng triệu thao tác mỗi giây.</p>
+  <p class="byline">Tác giả: <span class="author">hoangvifx</span></p>
+</header>
+
+<figure class="cover scover" aria-hidden="true"><svg class="kf" id="cover" viewBox="0 0 780 230" preserveAspectRatio="xMidYMid meet"></svg></figure>
+<p class="cover-cap">Bên trái: mỗi khoá được băm thành một token trên vòng tròn, rồi được ghi vào ba node kế tiếp theo chiều kim đồng hồ (RF = 3). Bên phải: bên trong một node, mỗi lõi CPU là một shard có hàng đợi riêng, tự xử lý phần dữ liệu của mình mà không dùng khoá.</p>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="flow">
+    <span class="box">Dynamo + Bigtable → Cassandra</span><span class="arr">→</span>
+    <span class="box">Viết lại bằng C++, mỗi lõi một shard</span><span class="arr">→</span>
+    <span class="box">Partition key → token → node</span><span class="arr">→</span>
+    <span class="box">RF bản sao, chọn mức nhất quán từng câu lệnh</span><span class="arr">→</span>
+    <span class="box">LSM: commitlog, memtable, SSTable, compaction</span><span class="arr">→</span>
+    <span class="box">Repair để các bản sao khớp nhau</span>
+  </div>
+</div>
+
+<div class="callout info"><div class="icon">🎨</div><div>
+<b>Quy ước màu</b> dùng trong mọi hình:
+<span class="sym sym-cli">client, driver</span> ·
+<span class="sym sym-part">partition, dữ liệu</span> ·
+<span class="sym sym-ok">replica khoẻ, thành công</span> ·
+<span class="sym sym-node">node, shard</span> ·
+<span class="sym sym-sst">SSTable</span> ·
+<span class="sym sym-bad">tombstone, lỗi</span>.
+Mọi khung có nút bấm đều là mô phỏng chạy được: gõ khoá, làm sập node, chọn mức nhất quán, đổi chiến lược compaction.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="history"><span class="num">1</span>Lịch sử: từ Dynamo tới ScyllaDB</h2>
+
+<p>ScyllaDB là thế hệ thứ ba của một dòng ý tưởng. Muốn hiểu vì sao nó được thiết kế như vậy, cần biết hai bài báo đã đặt nền móng và một dự án mã nguồn mở đã ghép chúng lại.</p>
+
+<h3 id="dynamo">Hai bài báo nền móng</h3>
+
+<ol class="steps">
+<li><b>Bigtable (Google, 2006).</b> Một kho dữ liệu dạng bảng thưa, sắp theo khoá, chứa được hàng petabyte. Đóng góp lớn nhất cho câu chuyện này là <b>cách lưu trên đĩa</b>: ghi vào nhật ký và bảng trong bộ nhớ (memtable), định kỳ đổ xuống các tệp bất biến đã sắp xếp (SSTable), rồi gộp dần các tệp đó lại. Đây chính là cây LSM mà ScyllaDB vẫn dùng.</li>
+<li><b>Dynamo (Amazon, 2007).</b> Kho key-value nội bộ phục vụ giỏ hàng của Amazon, nơi “không ghi được vào giỏ” là mất tiền. Dynamo chọn <b>luôn sẵn sàng</b> thay vì nhất quán tuyệt đối. Đóng góp của nó là <b>cách phân tán</b>: băm nhất quán (consistent hashing) trên một vòng token, không có máy chủ chính, chép dữ liệu ra N máy, cho phép chọn số bản sao phải trả lời khi đọc và ghi, cùng các cơ chế sửa lệch như hinted handoff và anti-entropy bằng cây Merkle.</li>
+</ol>
+
+<h3 id="cassandra">Cassandra: ghép hai nửa lại</h3>
+
+<p>Năm 2008, Facebook mở mã nguồn <b>Cassandra</b>, do Avinash Lakshman (một tác giả của bài báo Dynamo) và Prashant Malik viết để phục vụ tìm kiếm hộp thư. Cassandra lấy phần phân tán của Dynamo và phần lưu trữ, mô hình dữ liệu của Bigtable. Dự án vào Apache năm 2009, thành dự án cấp cao năm 2010, và trở thành lựa chọn phổ biến cho những hệ thống cần ghi rất nhiều, mở rộng ngang và không có điểm chết duy nhất.</p>
+
+<p>Cassandra viết bằng Java. Ở quy mô lớn, điều đó bắt đầu lộ giới hạn: bộ gom rác (GC) của JVM thỉnh thoảng dừng cả tiến trình, nhiều luồng tranh nhau khoá và bộ nhớ dùng chung, và người vận hành phải tinh chỉnh JVM rất nhiều mới giữ được độ trễ ổn định. Mục 2 nói kỹ chuyện này.</p>
+
+<h3 id="scylla-born">ScyllaDB: viết lại từ đầu</h3>
+
+<p><b>Avi Kivity</b> và <b>Dor Laor</b> là hai người đứng sau <b>KVM</b>, bộ ảo hoá có sẵn trong nhân Linux. Năm 2013 họ lập công ty Cloudius Systems, ban đầu làm OSv, một hệ điều hành gọn nhẹ để chạy một ứng dụng duy nhất trong máy ảo. Trong quá trình tối ưu ứng dụng trên OSv, họ viết <b>Seastar</b>, một framework C++ cho ứng dụng máy chủ hiệu năng cao theo kiểu mỗi lõi một luồng, không chia sẻ gì. Seastar được mở mã nguồn đầu năm 2015.</p>
+
+<p>Họ chọn Cassandra làm “bài thi” cho Seastar: viết lại một Cassandra <b>tương thích</b> (cùng giao thức CQL, cùng định dạng SSTable, cùng mô hình vận hành) nhưng chạy trên Seastar. Kết quả được công bố tháng 9 năm 2015 dưới tên <b>ScyllaDB</b>, bản 1.0 ra năm 2016, và công ty đổi tên theo sản phẩm. Ứng dụng viết cho Cassandra có thể chuyển sang ScyllaDB mà gần như không phải sửa code.</p>
+
+<div class="widget" id="w-history">
+  <div class="widget-head"><span class="widget-title">Dòng thời gian: từ Bigtable tới ScyllaDB 2025</span></div>
+  <p class="widget-hint">Bấm vào từng mốc, hoặc bấm ▶ để tự chạy. Màu cho biết nhánh: xanh dương là bài báo nền móng, xanh lá là Cassandra, tím là ScyllaDB.</p>
+  <svg class="kf" viewBox="0 0 760 210"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="play">▶ Tự chạy</button>
+    <button class="btn" data-a="prev">← Trước</button>
+    <button class="btn" data-a="next">Sau →</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<div class="callout warn"><div class="icon">📜</div><div>
+<p><b>Về giấy phép.</b> Từ 2015 tới 2024, ScyllaDB có hai dòng: bản mã nguồn mở (giấy phép AGPL) và bản Enterprise trả phí có thêm tính năng. Cuối năm 2024, công ty thông báo gộp hai dòng làm một: bản 6.2 là bản mã nguồn mở cuối cùng, từ dòng 2025.1 trở đi ScyllaDB được phát hành theo một giấy phép <b>source-available</b> (xem được mã, dùng miễn phí trong một giới hạn quy mô, vượt mức thì cần mua giấy phép). Bản source-available này cũng mở cho mọi người những tính năng trước đây chỉ có ở Enterprise.</p>
+<p>Vì vậy, từ 2025 ScyllaDB <b>không còn là phần mềm mã nguồn mở</b> theo định nghĩa của OSI. Trước khi dùng cho sản phẩm, hãy đọc điều khoản giấy phép hiện hành trên trang của ScyllaDB. Seastar và các driver vẫn là mã nguồn mở.</p>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="why"><span class="num">2</span>Vì sao phải viết lại Cassandra?</h2>
+
+<p>Cassandra nhanh. Vấn đề không nằm ở thông lượng trung bình mà ở <b>độ trễ đuôi</b> (tail latency): những request chậm nhất, chẳng hạn 1% hay 0,1% chậm nhất, được đo bằng p99, p999. Với một dịch vụ trực tuyến, p99 mới là con số người dùng thật sự cảm thấy.</p>
+
+<h3 id="tail">Vì sao p99 quan trọng hơn trung bình</h3>
+
+<p>Một trang web thường gọi nhiều lần vào cơ sở dữ liệu để dựng một màn hình. Nếu mỗi lần gọi có xác suất $p$ rơi vào phần đuôi chậm, thì một trang cần $n$ lần gọi song song sẽ chậm với xác suất:</p>
+
+<div class="eq">$$P(\text{trang chậm}) \;=\; 1 - (1 - p)^{n}$$</div>
+
+<p>Với $p = 1\%$ và $n = 100$, kết quả là khoảng $63\%$: <b>phần lớn trang</b> sẽ chạm vào ít nhất một request ở mức p99. Độ trễ đuôi của cơ sở dữ liệu trở thành độ trễ thường gặp của sản phẩm. Đó là lý do các công ty dùng Cassandra ở quy mô lớn quan tâm tới p99 hơn trung bình.</p>
+
+<h3 id="jvm">Ba nguồn gây chậm của Cassandra trên JVM</h3>
+
+<ul>
+<li><b>GC pause.</b> Cassandra tạo rất nhiều đối tượng ngắn hạn (mỗi request, mỗi hàng đọc lên). Bộ gom rác phải dọn chúng, và một số pha của GC dừng mọi luồng (stop-the-world). Mọi request đang chạy trên node đó cùng chờ. Các bộ GC mới như ZGC, Shenandoah giảm đáng kể thời gian dừng, nhưng vẫn tốn CPU và cần tinh chỉnh.</li>
+<li><b>Nhiều luồng, nhiều khoá.</b> Mô hình truyền thống là một pool vài chục tới vài trăm luồng xử lý chung các cấu trúc dữ liệu dùng chung. Luồng phải giành khoá, bộ nhớ đệm CPU bị xoá qua lại giữa các lõi, hệ điều hành liên tục chuyển ngữ cảnh. Thêm lõi CPU không làm hệ thống nhanh lên tương ứng.</li>
+<li><b>Phụ thuộc vào hệ điều hành.</b> Cassandra dựa vào page cache của Linux để giữ dữ liệu nóng và để bộ lập lịch I/O của nhân quyết định thứ tự đọc ghi đĩa. Hệ điều hành không biết đâu là đọc của người dùng cần nhanh, đâu là compaction chạy nền có thể chờ.</li>
+</ul>
+
+<p>ScyllaDB giải quyết cả ba bằng cùng một ý tưởng: không để hệ điều hành hay JVM đứng giữa, mà để ứng dụng tự quản lý CPU, bộ nhớ và đĩa, chia theo từng lõi.</p>
+
+<!-- ======================================================= -->
+<h2 id="shard"><span class="num">3</span>Shard-per-core và Seastar</h2>
+
+<p>Một máy chủ hiện đại có hàng chục tới hàng trăm lõi. Thay vì coi cả máy là một khối chia sẻ chung, ScyllaDB chia mỗi node thành nhiều <b>shard</b>, mỗi shard gắn với đúng một lõi CPU:</p>
+
+<ul>
+<li>Mỗi shard chạy <b>đúng một luồng</b>, ghim cố định vào một lõi. Không có pool luồng, hệ điều hành gần như không phải chuyển ngữ cảnh.</li>
+<li>Mỗi shard sở hữu <b>một phần dữ liệu</b> (một phần các token của node), có memtable, cache, commitlog và vùng bộ nhớ riêng. Không ai khác chạm vào, nên <b>không cần khoá</b>.</li>
+<li>Khi cần dữ liệu của shard khác, shard gửi một <b>tin nhắn</b> qua hàng đợi không khoá giữa hai lõi, rồi tiếp tục việc khác trong lúc chờ trả lời. Đây là mô hình <b>shared-nothing</b> áp dụng ngay bên trong một máy.</li>
+<li>Mọi thao tác đều <b>bất đồng bộ</b>: Seastar dùng future và promise, đọc đĩa bằng I/O bất đồng bộ trực tiếp (bỏ qua page cache), và có bộ lập lịch CPU, bộ lập lịch I/O riêng trong từng shard.</li>
+</ul>
+
+<div class="widget" id="w-shard">
+  <div class="widget-head"><span class="widget-title">Thread pool có khoá và shard-per-core</span></div>
+  <p class="widget-hint">Mô hình 4 lõi. Tăng tải dần, bật “GC dừng thế giới” ở chế độ thread pool, rồi chuyển sang shard-per-core và so p99. Sau đó tắt “Driver biết shard”, và thử “Partition nóng” để thấy điểm yếu của shard-per-core. Đây là mô hình minh hoạ, số liệu không phải benchmark.</p>
+  <svg class="kf" viewBox="0 0 760 290"></svg>
+  <div class="controls">
+    <div class="seg" data-k="mode"><button data-v="pool" class="on">Thread pool + khoá</button><button data-v="shard">Shard-per-core</button></div>
+    <label class="rg">Tải <input type="range" min="10" max="95" value="60" data-k="load"><output></output></label>
+  </div>
+  <div class="controls">
+    <label class="ck"><input type="checkbox" data-k="gc" checked> GC dừng thế giới (chỉ thread pool)</label>
+    <label class="ck"><input type="checkbox" data-k="aware" checked> Driver biết shard</label>
+    <label class="ck"><input type="checkbox" data-k="hot"> Partition nóng</label>
+  </div>
+  <div class="readout"><div class="stats"></div><div class="small msg"></div></div>
+</div>
+
+<h3 id="shard-aware">Driver biết shard</h3>
+
+<p>Driver của Cassandra đã biết <b>node</b> nào giữ một partition (token-aware). Driver của ScyllaDB đi thêm một bước: nó biết cả <b>shard</b> nào trong node giữ partition đó, mở một kết nối tới từng shard và gửi request thẳng tới đúng lõi. Nếu không, request rơi vào một lõi ngẫu nhiên và phải được chuyển nội bộ sang lõi đúng, tốn thêm một bước nhảy. ScyllaDB có các driver biết shard cho Java, Go (gocql fork), Python, Rust, C++ và các ngôn ngữ khác; driver Cassandra thường vẫn chạy được, chỉ thiếu tối ưu này.</p>
+
+<h3 id="scheduler">Tự lập lịch: CPU, I/O và bộ nhớ</h3>
+
+<p>Vì không giao việc cho hệ điều hành, mỗi shard tự chia thời gian CPU giữa các nhóm việc: truy vấn của người dùng, flush memtable, compaction, streaming khi thêm node, repair. Mỗi nhóm có một số <b>shares</b>; một bộ điều khiển phản hồi (backlog controller) tự tăng shares của compaction khi việc tồn đọng nhiều lên và giảm khi đã bắt kịp, thay vì bắt người vận hành đặt cứng tốc độ compaction như ở Cassandra. Bộ lập lịch I/O cũng vậy: nó đo trước khả năng của đĩa (công cụ <code>iotune</code>) rồi chỉ gửi xuống đĩa vừa đủ việc để đĩa không bị ngập hàng đợi.</p>
+
+<p>Cũng cơ chế này cho phép <b>workload prioritization</b>: tạo các <i>service level</i> với shares khác nhau rồi gán cho từng vai trò người dùng. Truy vấn OLTP cần nhanh được nhiều shares, còn job phân tích quét toàn bảng chạy cùng cluster được ít shares, nên không làm chậm truy vấn chính.</p>
+
+<div class="callout idea"><div class="icon">🧠</div><div>
+ScyllaDB cũng tự quản lý bộ nhớ: khi khởi động nó chiếm phần lớn RAM của máy, chia đều cho các shard, và dùng một <b>cache hợp nhất</b> ở mức hàng (row cache) thay cho page cache của hệ điều hành. Vì vậy không nên chạy dịch vụ khác cùng máy với ScyllaDB, và không cần tinh chỉnh heap hay GC như với Cassandra.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="model"><span class="num">4</span>Mô hình dữ liệu: partition key và clustering key</h2>
+
+<p>Nhìn từ ngoài, ScyllaDB trông giống một cơ sở dữ liệu SQL: có <b>keyspace</b> (tương tự database, nơi khai báo cách nhân bản), có <b>table</b> với các cột có kiểu, và ngôn ngữ truy vấn <b>CQL</b> rất giống SQL. Nhưng bên dưới, mỗi bảng là một <b>bản đồ hai tầng đã sắp xếp</b>:</p>
+
+<div class="eq">$$\text{table} \;:\; \htmlClass{sym sym-part}{\text{partition key}} \;\longmapsto\; \big(\, \text{clustering key} \;\longmapsto\; \text{các cột} \,\big)_{\text{đã sắp xếp}}$$</div>
+
+<pre class="code">CREATE TABLE chat.messages (
+  channel_id  bigint,
+  day         date,
+  sent_at     timeuuid,
+  author      text,
+  body        text,
+  PRIMARY KEY ((channel_id, day), sent_at)   <span class="c">-- (partition key), clustering key</span>
+) WITH CLUSTERING ORDER BY (sent_at DESC);</pre>
+
+<div class="pk">
+  <div class="p"><b>Partition key</b><code>(channel_id, day)</code><br><span class="small muted">băm ra token, quyết định node nào giữ dữ liệu</span></div>
+  <div class="c"><b>Clustering key</b><code>sent_at DESC</code><br><span class="small muted">thứ tự các hàng bên trong partition, trên đĩa</span></div>
+  <div class="r"><b>Cột thường</b><code>author, body</code><br><span class="small muted">giá trị, mỗi ô có timestamp riêng</span></div>
+</div>
+
+<ul>
+<li><b>Partition key</b> được băm thành token (mục 5). Mọi hàng có cùng partition key nằm chung một <b>partition</b>, trên cùng các replica, trong cùng một shard. Một truy vấn hiệu quả luôn bắt đầu bằng việc chỉ rõ partition key.</li>
+<li><b>Clustering key</b> sắp xếp các hàng bên trong partition. Truy vấn “50 tin nhắn mới nhất của kênh 42 hôm nay” chỉ cần nhảy tới một partition rồi đọc tuần tự 50 hàng đầu: rất rẻ.</li>
+<li>Một partition có thể chứa từ một tới rất nhiều hàng. Vì vậy mô hình này được gọi là <b>wide-column</b> hay <b>wide partition</b>.</li>
+</ul>
+
+<h3 id="query-first">Thiết kế theo truy vấn, không theo thực thể</h3>
+
+<p>Trong SQL, ta chuẩn hoá dữ liệu rồi viết truy vấn gì cũng được nhờ JOIN và chỉ mục. Ở ScyllaDB thì ngược lại: <b>không có JOIN</b>, và truy vấn không chỉ rõ partition key sẽ phải quét cả cluster. Quy trình đúng là:</p>
+<ol class="steps">
+<li>Liệt kê các truy vấn ứng dụng cần, kèm tần suất và độ trễ mong muốn.</li>
+<li>Thiết kế <b>một bảng cho mỗi kiểu truy vấn</b>, sao cho mỗi truy vấn chỉ đọc một partition (hoặc vài partition).</li>
+<li>Chấp nhận <b>phi chuẩn hoá</b> (denormalization): cùng một tin nhắn có thể được ghi vào <code>messages_by_channel</code> và <code>messages_by_user</code>. Ghi rất rẻ ở hệ LSM, còn đọc nhiều partition thì đắt.</li>
+<li>Kiểm tra hai điều với dữ liệu thật: partition có <b>quá lớn</b> không, và tải có bị dồn vào <b>vài partition nóng</b> không.</li>
+</ol>
+
+<div class="widget" id="w-model">
+  <div class="widget-head"><span class="widget-title">Chọn partition key cho bảng tin nhắn</span></div>
+  <p class="widget-hint">40 kênh chat, độ phổ biến rất lệch (vài kênh chiếm phần lớn tin nhắn). Thử từng cách chọn partition key, kéo số ngày dữ liệu lên, rồi xem partition lớn nhất và tải trên 6 node. Khoá được băm bằng Murmur3 thật lên một vòng 6 node.</p>
+  <svg class="kf" viewBox="0 0 760 300"></svg>
+  <div class="controls">
+    <span>PRIMARY KEY:</span>
+    <div class="seg" data-k="pk"><button data-v="region">((region), sent_at)</button><button data-v="chan">((channel_id), sent_at)</button><button data-v="day" class="on">((channel_id, day), sent_at)</button><button data-v="salt">((channel_id, day, bucket), sent_at)</button></div>
+  </div>
+  <div class="controls">
+    <label class="rg">Số ngày dữ liệu <input type="range" min="1" max="365" value="30" data-k="days"><output></output></label>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<div class="callout warn"><div class="icon">⚠️</div><div>
+<p><b>Hai căn bệnh của partition key.</b></p>
+<ul>
+<li><b>Partition quá lớn</b>: partition không có giới hạn tăng (như mọi tin nhắn của một kênh từ trước tới nay) làm compaction, repair và đọc chậm dần, và tốn bộ nhớ. ScyllaDB ghi lại các partition, hàng, ô vượt ngưỡng vào các bảng hệ thống <code>system.large_partitions</code>, <code>system.large_rows</code>, <code>system.large_cells</code>. Cách chữa thường gặp là thêm một thành phần thời gian (<b>bucket</b> theo ngày, tuần) vào partition key.</li>
+<li><b>Partition nóng</b>: một partition nhận quá nhiều request dồn hết vào RF replica, và trong mỗi replica dồn vào đúng một lõi. Bucket theo ngày không chữa được chuyện này, vì cả ngày hôm nay vẫn là một partition. Phải chia nhỏ thêm (thêm hậu tố 0…N−1) và chấp nhận đọc N partition rồi gộp lại.</li>
+</ul>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="ring"><span class="num">5</span>Token ring, Murmur3, vnodes và tablets</h2>
+
+<p>Mọi node trong cluster đều ngang hàng, không có máy chủ chính. Câu hỏi “partition này nằm ở đâu” được trả lời bằng phép tính, không cần hỏi ai:</p>
+
+<div class="eq">$$\htmlClass{sym sym-part}{\text{token}} \;=\; \operatorname{Murmur3}_{x64\_128}\big(\text{partition key}\big)\big|_{\text{64 bit đầu}} \;\in\; \left[-2^{63},\; 2^{63}-1\right]$$</div>
+
+<p>Không gian token được hình dung như một <b>vòng tròn</b>. Mỗi node nhận một hoặc nhiều token trên vòng. Một partition thuộc về node có token <b>đầu tiên lớn hơn hoặc bằng</b> token của partition khi đi theo chiều kim đồng hồ; các bản sao tiếp theo nằm ở các node <b>khác nhau</b> kế tiếp trên vòng. Đây là <b>băm nhất quán</b> (consistent hashing): thêm hay bớt một node chỉ làm dịch chuyển những đoạn vòng nằm cạnh token của node đó, chứ không xáo trộn toàn bộ như phép $\bmod N$.</p>
+
+<div class="widget" id="w-ring">
+  <div class="widget-head"><span class="widget-title">Token ring: khoá → Murmur3 → token → các replica</span></div>
+  <p class="widget-hint">Gõ một partition key (dạng text) để xem token và các replica. Thử “＋ Thêm node” với 1 vnode rồi với 16 vnode: node mới nhận dữ liệu từ bao nhiêu node cũ? Cuối cùng chuyển sang “Tablets”. Hàm Murmur3 ở đây là bản chép thuật toán MurmurHash3 x64_128 như Murmur3Partitioner của Cassandra (đã kiểm tra với bộ test chuẩn), nên token khớp với <code>SELECT token(...)</code> cho khoá kiểu text.</p>
+  <svg class="kf" viewBox="0 0 760 330"></svg>
+  <div class="controls">
+    <input type="text" value="user-42" data-k="key" aria-label="Partition key">
+    <button class="btn primary" data-a="hash">Băm</button>
+    <label class="rg">RF <input type="range" min="1" max="3" value="3" data-k="rf"><output></output></label>
+    <div class="seg" data-k="mode"><button data-v="vnode" class="on">Vnodes</button><button data-v="tablet">Tablets</button></div>
+  </div>
+  <div class="controls">
+    <span>Token mỗi node:</span>
+    <div class="seg" data-k="vn"><button data-v="1">1</button><button data-v="4" class="on">4</button><button data-v="16">16</button></div>
+    <button class="btn" data-a="add">＋ Thêm node</button>
+    <button class="btn" data-a="rm">－ Bớt node</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<h3 id="vnodes">Vnodes: mỗi node nhiều token</h3>
+
+<p>Nếu mỗi node chỉ có một token, đoạn vòng của các node dài ngắn rất khác nhau, và khi thêm một node mới, nó chỉ lấy dữ liệu từ <b>một</b> node hàng xóm. Cassandra 1.2 đưa vào <b>virtual nodes</b>: mỗi node nhận nhiều token rải khắp vòng (<code>num_tokens</code>, ScyllaDB mặc định 256). Dữ liệu chia đều hơn, và node mới nhận một ít dữ liệu từ <b>nhiều</b> node, nên streaming nhanh và không đổ hết tải lên một máy.</p>
+
+<p>Nhưng vnodes vẫn có giới hạn: token gắn chặt với node, nên mỗi lần thêm hay bớt node là một thao tác topology chậm, phải làm lần lượt từng node, và lượng dữ liệu mỗi node giữ chỉ đều “theo xác suất”.</p>
+
+<h3 id="tablets">Tablets: chia dữ liệu thành mảnh có thể di chuyển</h3>
+
+<p>Từ dòng 6.x (2024), ScyllaDB giới thiệu <b>tablets</b>, một ý tưởng gần với Bigtable hơn. Mỗi bảng được chia thành các đoạn token liên tiếp gọi là tablet, số lượng là lũy thừa của 2 và có thể tăng (tách) hoặc giảm (gộp) theo kích thước bảng. Mỗi tablet có danh sách replica riêng, lưu trong một bảng metadata được quản lý bằng Raft (mục 11). Một bộ cân bằng tải chạy nền <b>di chuyển từng tablet</b> giữa các node và cả giữa các shard:</p>
+<ul>
+<li>Thêm node: bộ cân bằng chuyển dần một số tablet sang node mới, nhiều tablet di chuyển song song, node mới phục vụ được ngay phần đã nhận.</li>
+<li>Dữ liệu đều theo <b>kích thước thật</b> chứ không theo xác suất băm, và có thể thêm hoặc bớt nhiều node cùng lúc.</li>
+<li>Bảng nhỏ có ít tablet, bảng lớn có nhiều tablet: không cần mọi bảng rải khắp mọi vnode của mọi node.</li>
+</ul>
+<p>Tablets được bật cho keyspace mới ở các bản gần đây; một số tính năng ban đầu chưa hỗ trợ keyspace dùng tablets và được bổ sung dần qua các bản phát hành, nên cần kiểm tra tài liệu của phiên bản đang dùng.</p>
+
+<!-- ======================================================= -->
+<h2 id="replication"><span class="num">6</span>Replication và tunable consistency</h2>
+
+<p>Khi tạo keyspace, ta khai báo <b>replication factor</b> (RF): mỗi partition có bao nhiêu bản sao.</p>
+
+<pre class="code">CREATE KEYSPACE chat WITH replication = {
+  'class': 'NetworkTopologyStrategy',
+  'dc_hanoi': 3,      <span class="c">-- 3 bản sao ở datacenter Hà Nội</span>
+  'dc_saigon': 3      <span class="c">-- 3 bản sao ở datacenter Sài Gòn</span>
+};</pre>
+
+<p><b>NetworkTopologyStrategy</b> đặt RF riêng cho từng datacenter, và trong mỗi datacenter cố gắng rải các bản sao lên các <b>rack</b> khác nhau (rack thường tương ứng với một availability zone trên cloud), để mất một rack không mất cả ba bản. <code>SimpleStrategy</code> chỉ đi vòng token mà không biết rack hay datacenter, chỉ nên dùng để thử nghiệm.</p>
+
+<h3 id="cl">Mức nhất quán: chọn cho từng câu lệnh</h3>
+
+<p>Mỗi câu đọc hay ghi đi tới một node bất kỳ, gọi là <b>coordinator</b> (với driver token-aware thì thường chính là một replica). Coordinator gửi lệnh tới <b>mọi</b> replica của partition, nhưng chỉ <b>chờ</b> đủ số phản hồi theo <b>consistency level</b> (CL) mà client chọn:</p>
+
+<table class="t">
+<tr><th>CL</th><th>Chờ bao nhiêu replica</th><th>Ghi chú</th></tr>
+<tr><td><code>ONE</code>, <code>LOCAL_ONE</code></td><td>1</td><td>nhanh và sẵn sàng nhất, dễ đọc phải dữ liệu cũ</td></tr>
+<tr><td><code>QUORUM</code></td><td>$\lfloor \text{RF}_{\text{tổng}}/2 \rfloor + 1$, tính trên mọi DC</td><td>phải chờ cả DC ở xa</td></tr>
+<tr><td><code>LOCAL_QUORUM</code></td><td>quorum trong DC của coordinator</td><td>lựa chọn mặc định hợp lý cho hệ nhiều DC</td></tr>
+<tr><td><code>EACH_QUORUM</code></td><td>quorum ở mọi DC (chỉ cho ghi)</td><td>hiếm dùng</td></tr>
+<tr><td><code>ALL</code></td><td>tất cả RF</td><td>một replica chết là thất bại</td></tr>
+<tr><td><code>SERIAL</code>, <code>LOCAL_SERIAL</code></td><td>quorum qua Paxos</td><td>dùng cho LWT (mục 12)</td></tr>
+</table>
+
+<p>Gọi $W$ là số replica phải xác nhận khi ghi, $R$ là số replica phải trả lời khi đọc. Nếu</p>
+
+<div class="eq">$$R + W \;>\; \text{RF}$$</div>
+
+<p>thì tập replica được đọc và tập replica đã ghi luôn có <b>ít nhất một phần tử chung</b> (nguyên lý chuồng bồ câu), nên lần đọc chắc chắn thấy bản ghi mới nhất đã được xác nhận. Cặp phổ biến nhất là <code>QUORUM</code>/<code>QUORUM</code> hay <code>LOCAL_QUORUM</code>/<code>LOCAL_QUORUM</code> với RF = 3: $2 + 2 > 3$, chịu được 1 replica chết mà vẫn đọc ghi được. Khi $R + W \le \text{RF}$, hệ thống nhanh hơn và chịu lỗi tốt hơn, đổi lại có thể đọc phải dữ liệu cũ.</p>
+
+<div class="widget" id="w-cl">
+  <div class="widget-head"><span class="widget-title">Tunable consistency: ghi, đọc, làm sập replica</span></div>
+  <p class="widget-hint">Bấm vào một replica để làm sập hoặc bật lại nó. Thử kịch bản: chọn ghi <b>ONE</b>, đọc <b>ONE</b>, tắt hinted handoff, làm sập B và C, ghi 2 lần, bật lại B và C, rồi đọc vài lần. Sau đó lặp lại với QUORUM/QUORUM. Nút “1000 thao tác ngẫu nhiên” cho ra tỉ lệ đọc cũ và tỉ lệ lỗi của cấu hình hiện tại.</p>
+  <svg class="kf" viewBox="0 0 760 300"></svg>
+  <div class="controls">
+    <label class="rg">RF <input type="range" min="1" max="5" value="3" data-k="rf"><output></output></label>
+    <span>Ghi</span><div class="seg" data-k="w"><button data-v="one" class="on">ONE</button><button data-v="quorum">QUORUM</button><button data-v="all">ALL</button></div>
+    <span>Đọc</span><div class="seg" data-k="r"><button data-v="one" class="on">ONE</button><button data-v="quorum">QUORUM</button><button data-v="all">ALL</button></div>
+  </div>
+  <div class="controls">
+    <button class="btn primary" data-a="write">✎ Ghi</button>
+    <button class="btn" data-a="read">👁 Đọc</button>
+    <label class="ck"><input type="checkbox" data-k="hints"> Hinted handoff</label>
+    <button class="btn" data-a="stress">🎲 1000 thao tác ngẫu nhiên</button>
+    <button class="btn" data-a="reset">Làm lại</button>
+  </div>
+  <div class="readout"><div class="stats"></div><div class="evlog"></div></div>
+</div>
+
+<p>Những gì mô phỏng cho thấy:</p>
+<ol class="steps">
+<li>Nếu số replica còn sống ít hơn mức CL yêu cầu, coordinator từ chối ngay (<code>Unavailable</code>), không ghi gì cả.</li>
+<li>Một lượt ghi thành công không có nghĩa là mọi replica đều có dữ liệu: replica đang chết thì bỏ lỡ. Khi nó sống lại, nó giữ bản cũ cho tới khi được sửa bằng hint, read repair hoặc repair (mục 11).</li>
+<li>Khi một lượt đọc hỏi nhiều replica và thấy chúng lệch nhau, coordinator chọn giá trị có <b>timestamp mới nhất</b> rồi ghi đè bản mới lên các replica cũ vừa hỏi. Đó là <b>read repair</b>.</li>
+<li>Vì so theo timestamp, hai lượt ghi đồng thời vào cùng một ô thì lượt có timestamp lớn hơn thắng (<b>last-write-wins</b>), không có khái niệm xung đột hay khoá. Đồng hồ các máy phải được đồng bộ (NTP).</li>
+</ol>
+
+<!-- ======================================================= -->
+<h2 id="write"><span class="num">7</span>Write path: commitlog, memtable, SSTable</h2>
+
+<p>Ghi trong ScyllaDB rất rẻ, vì nó <b>không bao giờ sửa dữ liệu tại chỗ</b>. Trên mỗi replica, trong shard sở hữu partition, một lượt ghi đi qua ba bước:</p>
+
+<ol class="steps">
+<li><b>Commitlog.</b> Thay đổi được nối vào cuối một tệp nhật ký. Ghi tuần tự nên rất nhanh. Nếu node sập, đọc lại commitlog để dựng lại những gì chưa kịp xuống SSTable.</li>
+<li><b>Memtable.</b> Thay đổi được đưa vào một cấu trúc đã sắp xếp trong RAM. Tới đây replica đã có thể trả lời “ghi xong”.</li>
+<li><b>Flush.</b> Khi memtable đầy, nó được ghi một lần xuống đĩa thành một <b>SSTable</b> mới: tệp bất biến, đã sắp xếp theo token và clustering key. Phần commitlog tương ứng được giải phóng.</li>
+</ol>
+
+<div class="widget" id="w-write">
+  <div class="widget-head"><span class="widget-title">Write path của một shard</span></div>
+  <p class="widget-hint">Bấm Ghi vài lần hoặc bật Tự ghi. Khi memtable đầy, nó được flush thành SSTable. Thử “💥 Mất điện” trước và sau khi commitlog được fsync, rồi “↻ Khởi động lại” để xem cái gì được phục hồi. So sánh <code>periodic</code> với <code>batch</code>.</p>
+  <svg class="kf" viewBox="0 0 760 270"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="write">✎ Ghi</button>
+    <label class="ck"><input type="checkbox" data-k="auto"> Tự ghi</label>
+    <button class="btn" data-a="flush">⤓ Flush ngay</button>
+    <span>commitlog_sync</span><div class="seg" data-k="sync"><button data-v="periodic" class="on">periodic</button><button data-v="batch">batch</button></div>
+  </div>
+  <div class="controls">
+    <button class="btn" data-a="crash">💥 Mất điện</button>
+    <button class="btn" data-a="boot">↻ Khởi động lại</button>
+    <button class="btn" data-a="reset">Làm lại</button>
+  </div>
+  <div class="readout"><div class="stats"></div><div class="evlog"></div></div>
+</div>
+
+<div class="callout info"><div class="icon">💾</div><div>
+<p>Mặc định <code>commitlog_sync: periodic</code>: replica trả lời ngay sau khi ghi vào commitlog, còn <code>fsync</code> xuống đĩa chạy định kỳ (mặc định 10 giây). Tiến trình bị kill thì không mất gì, nhưng <b>mất điện</b> có thể làm mất những lượt ghi chưa được fsync trên node đó. Vì có RF bản sao ở các máy khác (thường ở rack khác), rủi ro này thường được chấp nhận. Chế độ <code>batch</code> chờ fsync trước khi trả lời: an toàn hơn trên từng node, độ trễ ghi cao hơn.</p>
+</div></div>
+
+<p>Hệ quả quan trọng: <b>update và insert là một</b> (ghi một ô mới với timestamp mới, gọi là upsert), và <b>xoá cũng là một lượt ghi</b> (ghi một tombstone, mục 10). Không có “đọc trước khi ghi”, trừ khi dùng LWT. Đó là lý do hệ LSM ghi nhanh, và cũng là lý do đọc phức tạp hơn: bản mới nhất của một hàng có thể nằm rải rác ở memtable và nhiều SSTable.</p>
+
+<!-- ======================================================= -->
+<h2 id="read"><span class="num">8</span>Read path: cache, bloom filter và chỉ mục</h2>
+
+<p>Để đọc một partition, shard phải gộp dữ liệu từ memtable và <b>mọi SSTable có thể chứa partition đó</b>, rồi với mỗi ô chọn giá trị có timestamp lớn nhất. Đọc từ đĩa là phần đắt nhất, nên có mấy tầng lọc đứng trước:</p>
+
+<ol class="steps">
+<li><b>Memtable</b>: phần dữ liệu mới nhất, chưa flush, luôn phải xem.</li>
+<li><b>Row cache</b>: cache hợp nhất trong RAM của shard, giữ dữ liệu của các SSTable ở mức hàng. Có trong cache thì gộp với memtable rồi trả lời, không chạm đĩa. Trượt cache thì đọc từ SSTable như các bước dưới, rồi đưa kết quả vào cache.</li>
+<li><b>Bloom filter</b> của từng SSTable: trả lời câu hỏi “partition này <i>chắc chắn không</i> có trong tệp, hay <i>có thể</i> có?”. Câu trả lời “không” luôn đúng; câu trả lời “có thể” đôi khi sai.</li>
+<li><b>Chỉ mục partition</b> (Summary.db, Index.db): tìm vị trí byte của partition trong tệp dữ liệu.</li>
+<li><b>Data.db</b>: đọc khối dữ liệu từ đĩa (đã nén), giải nén, gộp với các nguồn khác.</li>
+</ol>
+
+<h3 id="bloom">Bloom filter</h3>
+
+<p>Bloom filter là một mảng $m$ bit, ban đầu toàn 0, cùng $k$ hàm băm. Thêm một khoá: bật $k$ bit tại các vị trí $h_1(x), \dots, h_k(x)$. Hỏi một khoá: nếu có bit nào trong $k$ bit đó bằng 0 thì khoá chắc chắn chưa từng được thêm; nếu cả $k$ bit đều bằng 1 thì “có thể có”, vì các bit đó có thể đã được những khoá khác bật. Sau khi thêm $n$ khoá, xác suất báo nhầm (false positive) xấp xỉ:</p>
+
+<div class="eq">$$p \;\approx\; \left(1 - e^{-kn/m}\right)^{k}, \qquad k_{\text{tối ưu}} = \frac{m}{n}\ln 2, \qquad \frac{m}{n} \approx -\frac{\ln p}{(\ln 2)^2}$$</div>
+
+<p>Với $p = 1\%$ (giá trị mặc định <code>bloom_filter_fp_chance = 0.01</code>) cần khoảng 9,6 bit cho mỗi partition. Hàm băm dùng lại Murmur3 của partition key, và $k$ vị trí được sinh bằng kỹ thuật băm kép $h_i = h_1 + i\,h_2 \bmod m$.</p>
+
+<div class="widget" id="w-read">
+  <div class="widget-head"><span class="widget-title">Read path với bloom filter thật</span></div>
+  <p class="widget-hint">Có 6 SSTable, mỗi tệp 40 partition và một bloom filter thật (Murmur3, băm kép). Đọc một khoá ngẫu nhiên có thật hoặc không có thật; ô đỏ là bloom filter báo nhầm, dẫn tới một lần đọc đĩa vô ích. Kéo số bit mỗi khoá và số hàm băm rồi bấm “Đo 20 000 khoá” để so tỉ lệ báo nhầm đo được với công thức.</p>
+  <svg class="kf" viewBox="0 0 760 300"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="hit">Đọc khoá có thật</button>
+    <button class="btn" data-a="miss">Đọc khoá không tồn tại</button>
+    <label class="ck"><input type="checkbox" data-k="cache" checked> Row cache</label>
+    <button class="btn" data-a="measure">📏 Đo 20 000 khoá</button>
+  </div>
+  <div class="controls">
+    <label class="rg">Bit mỗi khoá m/n <input type="range" min="1" max="16" value="4" data-k="bpk"><output></output></label>
+    <label class="rg">Số hàm băm k <input type="range" min="1" max="10" value="3" data-k="k"><output></output></label>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<div class="callout tip"><div class="icon">💡</div><div>
+Số SSTable phải mở cho một lượt đọc gọi là <b>read amplification</b>. Bloom filter loại phần lớn SSTable không liên quan, nhưng với một partition bị cập nhật rải rác theo thời gian, các mảnh của nó thật sự nằm ở nhiều SSTable, và không bộ lọc nào bỏ qua được. Giữ số SSTable chứa một partition ở mức thấp là việc của compaction.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="compaction"><span class="num">9</span>Compaction: gộp SSTable và ba loại khuếch đại</h2>
+
+<p>Mỗi lần flush lại sinh thêm một SSTable. Nếu không làm gì, số tệp tăng mãi, đọc ngày càng chậm, và dữ liệu cũ đã bị ghi đè hay đã xoá vẫn chiếm chỗ. <b>Compaction</b> đọc một nhóm SSTable, gộp theo thứ tự (như bước trộn của merge sort), giữ phiên bản mới nhất của mỗi ô, bỏ dữ liệu đã hết hạn TTL và tombstone đủ cũ, rồi ghi ra SSTable mới và xoá các tệp cũ.</p>
+
+<p>Mọi chiến lược compaction đều là đánh đổi giữa ba loại khuếch đại:</p>
+
+<div class="eq">$$\text{WA} = \frac{\text{byte ghi xuống đĩa}}{\text{byte người dùng ghi}}, \qquad \text{RA} = \text{số SSTable phải đọc mỗi lượt đọc}, \qquad \text{SA} = \frac{\text{dung lượng trên đĩa}}{\text{dung lượng dữ liệu sống}}$$</div>
+
+<p>Không chiến lược nào làm cả ba cùng nhỏ. ScyllaDB có bốn chiến lược chính:</p>
+
+<table class="t">
+<tr><th>Chiến lược</th><th>Cách gộp</th><th>Hợp với</th><th>Điểm yếu</th></tr>
+<tr><td><b>STCS</b><br>Size-Tiered</td><td>Khi có đủ (mặc định 4) SSTable cỡ tương đương thì gộp thành một tệp lớn hơn.</td><td>Ghi nhiều, ít cập nhật lại. Chiến lược mặc định lâu nay.</td><td>Một partition hay cập nhật nằm rải ở nhiều tầng (RA cao). Lúc gộp các tệp lớn cần chỗ trống tạm thời rất lớn (SA có thể gấp đôi).</td></tr>
+<tr><td><b>LCS</b><br>Leveled</td><td>Các tầng L1, L2… mỗi tầng lớn gấp 10 tầng trước, trong mỗi tầng các SSTable không chồng nhau về khoá.</td><td>Đọc nhiều, cập nhật nhiều, cần độ trễ đọc ổn định.</td><td>Ghi lại dữ liệu nhiều lần khi đẩy xuống tầng (WA cao), tốn I/O và CPU.</td></tr>
+<tr><td><b>TWCS</b><br>Time-Window</td><td>Chia SSTable theo cửa sổ thời gian ghi; trong cửa sổ hiện tại gộp kiểu STCS, cửa sổ đã đóng được gộp thành một tệp và không đụng tới nữa.</td><td>Chuỗi thời gian chỉ ghi thêm, có TTL: cả tệp hết hạn được xoá nguyên tệp, không tốn compaction.</td><td>Rất tệ nếu dữ liệu cũ bị cập nhật hay xoá lẻ tẻ: các mảnh nằm rải ở mọi cửa sổ và không bao giờ được gộp.</td></tr>
+<tr><td><b>ICS</b><br>Incremental</td><td>Như STCS, nhưng mỗi “tệp lớn” là một dãy mảnh nhỏ (sstable run). Gộp xong mảnh nào thì xoá mảnh đầu vào tương ứng ngay.</td><td>Thay cho STCS khi đĩa đầy dần: giữ WA thấp mà không cần để trống một nửa đĩa.</td><td>RA vẫn như STCS. Trước 2025 chỉ có ở bản Enterprise.</td></tr>
+</table>
+
+<div class="widget" id="w-compact">
+  <div class="widget-head"><span class="widget-title">So sánh chiến lược compaction</span></div>
+  <p class="widget-hint">Mỗi hình chữ nhật là một SSTable, bề rộng theo số mục trong tệp. Chọn kiểu tải và chiến lược rồi để chạy một lúc, quan sát WA, RA và SA. Thử TWCS với tải “cập nhật ngẫu nhiên” và với tải “chuỗi thời gian + TTL”; thử STCS và ICS rồi so <b>SA đỉnh</b>. Mô hình thu nhỏ: 1 500 khoá, memtable 60 mục, TTL bằng 3 000 lượt ghi, mỗi cửa sổ TWCS 300 lượt ghi.</p>
+  <svg class="kf" viewBox="0 0 760 270"></svg>
+  <div class="controls">
+    <div class="seg" data-k="cs"><button data-v="stcs" class="on">STCS</button><button data-v="lcs">LCS</button><button data-v="twcs">TWCS</button><button data-v="ics">ICS</button></div>
+    <div class="seg" data-k="wl"><button data-v="upd" class="on">Cập nhật ngẫu nhiên</button><button data-v="ts">Chuỗi thời gian + TTL</button></div>
+  </div>
+  <div class="controls">
+    <label class="rg">Tốc độ <input type="range" min="1" max="10" value="4" data-k="speed"><output></output></label>
+    <button class="btn" data-a="reset">Làm lại</button>
+  </div>
+  <div class="readout"><div class="stats"></div><div class="small msg"></div></div>
+</div>
+
+<div class="callout ok"><div class="icon">✅</div><div>
+Quy tắc chọn nhanh: <b>chuỗi thời gian có TTL, chỉ ghi thêm</b> thì dùng TWCS; <b>đọc nhiều, cập nhật nhiều, cần p99 đọc ổn định</b> thì LCS (nếu đĩa và CPU chịu được WA); còn lại dùng STCS, hoặc ICS nếu bản ScyllaDB của bạn có và đĩa không còn dư dả. Đổi chiến lược bằng <code>ALTER TABLE ... WITH compaction = {...}</code>, dữ liệu sẽ được gộp lại dần theo chiến lược mới.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="tombstones"><span class="num">10</span>Xoá là ghi: tombstone và gc_grace_seconds</h2>
+
+<p>Vì SSTable bất biến, không thể xoá một hàng ra khỏi tệp cũ. <code>DELETE</code> thực chất ghi một <b>tombstone</b>: một dấu hiệu “ô/hàng/partition này đã bị xoá lúc timestamp $t$”. Khi đọc, tombstone che mọi dữ liệu cũ hơn nó. Khi compaction gộp tombstone với dữ liệu cũ, cả hai mới thật sự biến mất. TTL hết hạn cũng biến thành tombstone.</p>
+
+<p>Nhưng tombstone không thể bị xoá ngay sau khi gộp. Giả sử một replica đang chết lúc lệnh xoá xảy ra, nên nó vẫn giữ dữ liệu cũ. Nếu các replica khác đã dọn sạch cả tombstone, thì khi replica kia sống lại và repair chạy, dữ liệu cũ của nó trông như “dữ liệu mà người khác thiếu”, và được chép ngược lại khắp nơi. Hàng đã xoá <b>sống lại</b> (data resurrection, hay “zombie”).</p>
+
+<p>Vì vậy tombstone được giữ ít nhất <code>gc_grace_seconds</code> (mặc định 864 000 giây, tức 10 ngày) rồi compaction mới được dọn. Điều kiện an toàn là:</p>
+
+<div class="eq">$$\text{khoảng cách giữa hai lần repair thành công của mọi replica} \;<\; \texttt{gc\_grace\_seconds}$$</div>
+
+<div class="widget" id="w-tomb">
+  <div class="widget-head"><span class="widget-title">Hàng đã xoá sống lại: gc_grace và repair</span></div>
+  <p class="widget-hint">Ba replica A, B, C. Ngày 1, C chết; ngày 2 hàng <code>x</code> bị xoá ở QUORUM (A, B nhận tombstone, hint cho C đã hết hạn sau 3 giờ). Chỉnh số ngày C chết, gc_grace, chu kỳ repair rồi bấm ▶. Thử tắt repair, rồi bật repair mỗi 7 ngày, rồi đổi <code>tombstone_gc</code> sang chế độ <code>repair</code>.</p>
+  <svg class="kf" viewBox="0 0 760 250"></svg>
+  <div class="controls">
+    <label class="rg">C chết (ngày) <input type="range" min="1" max="25" value="14" data-k="down"><output></output></label>
+    <label class="rg">gc_grace (ngày) <input type="range" min="1" max="20" value="10" data-k="gc"><output></output></label>
+    <label class="rg">Repair mỗi <input type="range" min="0" max="14" value="0" data-k="rep"><output></output></label>
+  </div>
+  <div class="controls">
+    <span>tombstone_gc</span><div class="seg" data-k="mode"><button data-v="timeout" class="on">timeout</button><button data-v="repair">repair</button></div>
+    <button class="btn primary" data-a="play">▶ Chạy 30 ngày</button>
+  </div>
+  <div class="readout"><div class="small msg"></div><div class="evlog"></div></div>
+</div>
+
+<div class="callout warn"><div class="icon">🧟</div><div>
+<ul>
+<li>Node chết lâu hơn <code>gc_grace_seconds</code> thì <b>không được</b> bật lại như bình thường: phải xoá dữ liệu của nó và thay node (replace), để nó nhận lại dữ liệu từ các replica khác.</li>
+<li>ScyllaDB có tuỳ chọn bảng <code>tombstone_gc = {'mode': 'repair'}</code>: tombstone chỉ được dọn sau khi một lần repair bao phủ nó đã hoàn tất, nên không còn phụ thuộc vào việc repair kịp trong 10 ngày. Đổi lại, không repair thì tombstone tích tụ mãi.</li>
+<li>Quá nhiều tombstone trong một partition (ví dụ dùng bảng như một hàng đợi: ghi rồi xoá liên tục) làm đọc phải quét qua hàng nghìn dấu xoá, rất chậm. Đây là một anti-pattern kinh điển.</li>
+</ul>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="repair"><span class="num">11</span>Giữ các bản sao khớp nhau: hint, read repair, repair, gossip, Raft</h2>
+
+<p>Với replication không có leader, các bản sao <b>sẽ</b> lệch nhau: node chết, mạng chập chờn, request bị bỏ khi quá tải. ScyllaDB có ba lớp sửa lệch, từ nhanh và rẻ tới chậm và chắc chắn:</p>
+
+<table class="t">
+<tr><th>Cơ chế</th><th>Khi nào</th><th>Làm gì</th><th>Giới hạn</th></tr>
+<tr><td><b>Hinted handoff</b></td><td>Lúc ghi, có replica không trả lời</td><td>Coordinator giữ lại một “hint” và gửi lại khi replica sống lại</td><td>Chỉ giữ hint trong <code>max_hint_window_in_ms</code> (mặc định 3 giờ); coordinator chết thì hint có thể mất</td></tr>
+<tr><td><b>Read repair</b></td><td>Lúc đọc với CL &gt; ONE, các replica được hỏi trả lời khác nhau</td><td>Chọn bản mới nhất, ghi đè lên replica cũ vừa hỏi</td><td>Chỉ sửa những partition có người đọc, và chỉ trên replica được hỏi</td></tr>
+<tr><td><b>Repair</b> (anti-entropy)</td><td>Chạy định kỳ, thường do ScyllaDB Manager lên lịch</td><td>So toàn bộ dữ liệu giữa các replica theo từng đoạn token, chép phần thiếu</td><td>Tốn I/O, CPU, mạng; phải hoàn tất trong <code>gc_grace_seconds</code></td></tr>
+</table>
+
+<h3 id="merkle">Từ cây Merkle tới repair theo hàng</h3>
+
+<p>Cassandra so sánh replica bằng <b>cây Merkle</b>: mỗi replica băm dữ liệu của từng đoạn token nhỏ, gộp dần thành một cây băm; hai replica so cây từ gốc xuống để tìm đoạn lệch, rồi gửi <b>cả đoạn</b> đó. Một hàng lệch cũng kéo theo cả đoạn chứa nhiều partition, gây “overstreaming”. ScyllaDB từ bản 3.1 (2019) dùng <b>row-level repair</b>: các replica trao đổi giá trị băm của từng <b>hàng</b> trong một đoạn, tìm đúng những hàng khác nhau rồi chỉ gửi những hàng đó, và đọc dữ liệu một lần thay vì hai lần (một lần để dựng cây, một lần để gửi).</p>
+
+<h3 id="gossip">Gossip và phát hiện lỗi</h3>
+
+<p>Các node trao đổi trạng thái (còn sống, đang tham gia, đang rời cluster, phiên bản schema, tải…) qua <b>gossip</b>: mỗi giây, một node chọn ngẫu nhiên vài node khác để trao đổi thông tin, và tin tức lan ra cả cluster sau vài vòng, giống tin đồn. Cassandra dùng bộ phát hiện lỗi <b>phi accrual</b>: thay vì “quá X giây là chết”, nó tính một mức nghi ngờ $\varphi$ dựa trên phân phối thời gian giữa các nhịp gossip, và coi node là chết khi $\varphi$ vượt ngưỡng. ScyllaDB kế thừa gossip, và các bản gần đây bổ sung cơ chế kiểm tra trực tiếp giữa các node đi kèm với Raft.</p>
+
+<h3 id="raft">Raft cho schema và topology</h3>
+
+<p>Gossip là nhất quán sau cùng, nên với Cassandra cổ điển, hai người cùng sửa schema hay cùng thêm node một lúc có thể làm cluster rơi vào trạng thái mâu thuẫn; quy tắc vận hành là “mỗi lần chỉ thêm một node, chờ ổn định”. ScyllaDB đưa thuật toán đồng thuận <b>Raft</b> vào để quản lý <b>metadata</b> của cluster:</p>
+<ul>
+<li>Dòng 5.x (2022–2023): thay đổi <b>schema</b> đi qua Raft, các lệnh DDL đồng thời được xếp thứ tự rõ ràng.</li>
+<li>Dòng 6.x (2024): thay đổi <b>topology</b> (thêm, bớt, thay node) cũng đi qua Raft, cho phép thêm nhiều node đồng thời và là nền cho tablets.</li>
+</ul>
+<p>Lưu ý: Raft ở đây chỉ dành cho metadata. <b>Dữ liệu người dùng vẫn được nhân bản không leader</b> với tunable consistency như mục 6, trừ khi dùng LWT.</p>
+
+<!-- ======================================================= -->
+<h2 id="lwt"><span class="num">12</span>Những tính năng đắt giá: LWT, chỉ mục phụ, materialized view</h2>
+
+<h3 id="paxos">Lightweight transaction (LWT)</h3>
+
+<p>Last-write-wins không đủ cho những thao tác kiểu “chỉ tạo tài khoản nếu tên chưa ai dùng”. CQL có <b>LWT</b> cho trường hợp này:</p>
+
+<pre class="code">INSERT INTO users (username, email) VALUES ('an', 'an@example.com') IF NOT EXISTS;
+UPDATE accounts SET balance = 90 WHERE id = 7 IF balance = 100;   <span class="c">-- compare-and-set</span></pre>
+
+<p>LWT chạy giao thức đồng thuận <b>Paxos</b> giữa các replica của partition: chuẩn bị và hứa, đọc giá trị hiện tại, đề xuất và chấp nhận, rồi commit. Cassandra cần bốn lượt khứ hồi giữa coordinator và replica; ScyllaDB tối ưu còn ba. Dù vậy, LWT vẫn chậm hơn nhiều lần so với một lượt ghi thường, và các LWT tranh nhau cùng một partition sẽ phải thử lại. Dùng LWT cho số ít thao tác thật sự cần, và đừng trộn ghi thường với LWT trên cùng dữ liệu.</p>
+
+<h3 id="indexes">Chỉ mục phụ và materialized view</h3>
+
+<ul>
+<li><b>Materialized view</b>: ScyllaDB tự duy trì một bảng thứ hai với partition key khác (ví dụ tra người dùng theo email), thay vì ứng dụng phải ghi hai bảng. Tiện, nhưng mỗi lượt ghi vào bảng gốc kéo theo đọc trước rồi ghi sang view, và view được cập nhật bất đồng bộ.</li>
+<li><b>Secondary index</b> của ScyllaDB được xây trên materialized view: chỉ mục <i>global</i> (mặc định) là một view theo cột được đánh chỉ mục, và chỉ mục <i>local</i> giữ partition key gốc, hữu ích khi truy vấn đã biết partition. Chỉ mục trên cột có quá ít giá trị khác nhau (ví dụ <code>status</code>) hay quá nhiều (gần như duy nhất) đều cho hiệu năng kém.</li>
+<li><b>ALLOW FILTERING</b>: cho phép một truy vấn phải quét và lọc. Trên bảng lớn, nó có thể đọc toàn bộ cluster. Gần như luôn là dấu hiệu cần thêm một bảng thiết kế cho đúng truy vấn đó.</li>
+</ul>
+
+<!-- ======================================================= -->
+<h2 id="compare"><span class="num">13</span>So sánh và khi nào nên dùng</h2>
+
+<table class="t">
+<tr><th></th><th>ScyllaDB</th><th>Apache Cassandra</th><th>Amazon DynamoDB</th></tr>
+<tr><td>Ngôn ngữ, runtime</td><td>C++ trên Seastar, shard-per-core</td><td>Java trên JVM</td><td>Dịch vụ quản lý, không thấy máy chủ</td></tr>
+<tr><td>Giao thức</td><td>CQL (tương thích Cassandra) và API DynamoDB (Alternator)</td><td>CQL</td><td>API DynamoDB</td></tr>
+<tr><td>Mô hình dữ liệu</td><td>partition key + clustering key</td><td>giống ScyllaDB</td><td>partition key + sort key, tương tự</td></tr>
+<tr><td>Phân chia dữ liệu</td><td>vnodes hoặc tablets</td><td>vnodes (từ 4.0 mặc định 16 token mỗi node, cấp token theo thuật toán chia đều)</td><td>tự chia partition nội bộ</td></tr>
+<tr><td>Nhất quán</td><td>tunable, LWT bằng Paxos</td><td>tunable, LWT bằng Paxos (Accord đang phát triển)</td><td>sau cùng hoặc mạnh theo từng lệnh đọc, có transaction</td></tr>
+<tr><td>Tinh chỉnh</td><td>ít: tự lập lịch compaction, không có GC</td><td>nhiều: heap, GC, thread pool, tốc độ compaction</td><td>gần như không, nhưng phải chọn mô hình capacity</td></tr>
+<tr><td>Giấy phép</td><td>source-available từ 2025</td><td>Apache 2.0</td><td>dịch vụ trả tiền theo dùng</td></tr>
+</table>
+
+<p>Các tổ chức dùng ScyllaDB ở quy mô lớn thường nêu lý do giống nhau: <b>ít node hơn</b> cho cùng tải và <b>p99 ổn định hơn</b>. Ví dụ được nhắc nhiều là Discord, theo bài viết của họ năm 2023, đã chuyển kho tin nhắn (hàng nghìn tỷ tin) từ Cassandra sang ScyllaDB với số node giảm đáng kể. Mức chênh cụ thể phụ thuộc rất nhiều vào tải và phần cứng, nên cần tự đo với dữ liệu của mình.</p>
+
+<h3 id="when">Khi nào nên dùng, khi nào không</h3>
+
+<div class="bencards">
+  <div style="--c:var(--c3)"><b>✅ Hợp</b><p>Ghi rất nhiều, dữ liệu lớn hơn một máy; truy vấn đã biết trước và đi theo khoá; cần p99 thấp và ổn định; cần chạy nhiều datacenter, chịu mất một máy, một rack, một DC. Ví dụ: tin nhắn, lịch sử hoạt động, IoT, feature store, hồ sơ người dùng, chống gian lận.</p></div>
+  <div style="--c:var(--red)"><b>⛔ Không hợp</b><p>Truy vấn tuỳ ý, JOIN, báo cáo tổng hợp (dùng SQL hoặc kho phân tích như ClickHouse); transaction nhiều hàng, nhiều bảng (dùng PostgreSQL, hoặc NewSQL); dữ liệu nhỏ vừa một máy; hàng đợi ghi rồi xoá liên tục.</p></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="cheatsheet"><span class="num">14</span>Tóm tắt và cẩm nang</h2>
+
+<div class="summary">
+  <h3>Mười hai câu nhớ về ScyllaDB</h3>
+  <ol>
+    <li>ScyllaDB là Cassandra viết lại bằng C++ trên Seastar: cùng CQL, cùng mô hình dữ liệu và vận hành.</li>
+    <li>Mỗi lõi CPU là một shard, sở hữu một phần dữ liệu, không khoá, giao tiếp bằng tin nhắn.</li>
+    <li>Partition key quyết định nơi ở; clustering key quyết định thứ tự trong partition.</li>
+    <li>Thiết kế bảng theo truy vấn. Không JOIN, phi chuẩn hoá là bình thường.</li>
+    <li>Token = Murmur3(partition key). Replica là RF node kế tiếp trên vòng (vnodes) hoặc theo bảng tablet.</li>
+    <li>CL chọn theo từng câu lệnh. $R + W > \text{RF}$ thì đọc thấy bản ghi mới nhất đã được xác nhận.</li>
+    <li>Ghi: commitlog → memtable → flush thành SSTable bất biến. Insert, update, delete đều là ghi.</li>
+    <li>Đọc: cache, memtable, bloom filter, chỉ mục, rồi mới tới đĩa; gộp theo timestamp.</li>
+    <li>Compaction đánh đổi WA, RA, SA. TWCS cho chuỗi thời gian có TTL, LCS cho đọc nhiều.</li>
+    <li>Xoá ghi tombstone. Repair phải xong trong <code>gc_grace_seconds</code>, nếu không dữ liệu đã xoá có thể sống lại.</li>
+    <li>Raft quản lý schema và topology; dữ liệu vẫn nhân bản không leader.</li>
+    <li>Tránh partition quá lớn, partition nóng, <code>ALLOW FILTERING</code>, bảng làm hàng đợi, LWT tràn lan.</li>
+  </ol>
+</div>
+
+<h3 id="cql">CQL thường dùng</h3>
+<pre class="code"><span class="c">-- keyspace nhiều DC, RF 3 mỗi DC</span>
+CREATE KEYSPACE chat WITH replication = {'class': 'NetworkTopologyStrategy', 'dc1': 3, 'dc2': 3};
+
+<span class="c">-- bảng chuỗi thời gian: bucket theo ngày, TWCS, TTL 30 ngày</span>
+CREATE TABLE chat.events (
+  device_id uuid, day date, ts timestamp, value double,
+  PRIMARY KEY ((device_id, day), ts)
+) WITH CLUSTERING ORDER BY (ts DESC)
+  AND compaction = {'class': 'TimeWindowCompactionStrategy',
+                    'compaction_window_unit': 'DAYS', 'compaction_window_size': 1}
+  AND default_time_to_live = 2592000;
+
+<span class="c">-- truy vấn tốt: chỉ rõ partition key, giới hạn theo clustering key</span>
+SELECT ts, value FROM chat.events
+ WHERE device_id = ? AND day = '2026-12-19' AND ts &gt; '2026-12-19 08:00' LIMIT 100;
+
+<span class="c">-- mức nhất quán trong cqlsh (driver đặt theo từng câu lệnh)</span>
+CONSISTENCY LOCAL_QUORUM;
+
+<span class="c">-- token của một partition</span>
+SELECT token(device_id, day) FROM chat.events WHERE device_id = ? AND day = ?;
+
+<span class="c">-- ghi có TTL riêng và timestamp tự đặt</span>
+INSERT INTO chat.events (device_id, day, ts, value) VALUES (?, ?, ?, ?) USING TTL 86400;
+
+<span class="c">-- LWT: chỉ khi thật cần</span>
+INSERT INTO users (username, email) VALUES ('an', 'an@example.com') IF NOT EXISTS;</pre>
+
+<h3 id="configs">Cấu hình hay gặp</h3>
+<table class="t">
+<tr><th>Cấu hình</th><th>Ở đâu</th><th>Ý nghĩa</th></tr>
+<tr><td><code>replication</code></td><td>keyspace</td><td>chiến lược và RF theo từng DC; dùng <code>NetworkTopologyStrategy</code></td></tr>
+<tr><td><code>compaction</code></td><td>bảng</td><td>STCS, LCS, TWCS, ICS và tham số của từng loại</td></tr>
+<tr><td><code>gc_grace_seconds</code></td><td>bảng</td><td>giữ tombstone tối thiểu bao lâu, mặc định 864 000 (10 ngày)</td></tr>
+<tr><td><code>tombstone_gc</code></td><td>bảng</td><td><code>timeout</code>, <code>repair</code>, <code>disabled</code>, <code>immediate</code></td></tr>
+<tr><td><code>default_time_to_live</code></td><td>bảng</td><td>TTL mặc định cho mọi lượt ghi (giây)</td></tr>
+<tr><td><code>bloom_filter_fp_chance</code></td><td>bảng</td><td>tỉ lệ báo nhầm mục tiêu của bloom filter, mặc định 0.01</td></tr>
+<tr><td><code>caching</code></td><td>bảng</td><td>bật hay tắt cache cho bảng</td></tr>
+<tr><td><code>num_tokens</code></td><td><code>scylla.yaml</code></td><td>số vnode mỗi node (khi không dùng tablets)</td></tr>
+<tr><td><code>endpoint_snitch</code></td><td><code>scylla.yaml</code></td><td>cách node biết DC và rack của mình, ví dụ <code>GossipingPropertyFileSnitch</code></td></tr>
+<tr><td><code>commitlog_sync</code></td><td><code>scylla.yaml</code></td><td><code>periodic</code> (mặc định) hoặc <code>batch</code></td></tr>
+<tr><td><code>hinted_handoff_enabled</code>, <code>max_hint_window_in_ms</code></td><td><code>scylla.yaml</code></td><td>bật hint và thời gian giữ hint (mặc định 3 giờ)</td></tr>
+</table>
+
+<h3 id="ops">Lệnh vận hành</h3>
+<pre class="code"><span class="c"># trạng thái các node: UN = Up/Normal, DN = Down/Normal</span>
+nodetool status
+
+<span class="c"># replica nào giữ một partition</span>
+nodetool getendpoints chat events 'some-key'
+
+<span class="c"># thống kê bảng: số SSTable, kích thước partition, tombstone mỗi lượt đọc</span>
+nodetool tablestats chat.events
+nodetool tablehistograms chat events
+
+<span class="c"># chụp nhanh để sao lưu (hard link, rất nhanh)</span>
+nodetool snapshot chat
+
+<span class="c"># tinh chỉnh I/O khi cài đặt (đo khả năng của đĩa)</span>
+scylla_setup        <span class="c"># chạy iotune, cấu hình RAID, NTP, …</span>
+
+<span class="c"># repair định kỳ: nên dùng ScyllaDB Manager</span>
+sctool repair -c my-cluster</pre>
+
+<h3 id="antipatterns">Anti-pattern hay gặp</h3>
+<table class="t">
+<tr><th>Anti-pattern</th><th>Hậu quả</th><th>Thay bằng</th></tr>
+<tr><td>Partition không giới hạn (mọi sự kiện của một thiết bị từ trước tới nay)</td><td>partition hàng GB, compaction và repair chậm, đọc có p99 cao</td><td>thêm bucket thời gian vào partition key</td></tr>
+<tr><td>Partition key ít giá trị (quốc gia, trạng thái, ngày)</td><td>vài node gánh hết tải, cluster to mà không nhanh</td><td>khoá có nhiều giá trị và phân bố đều</td></tr>
+<tr><td><code>ALLOW FILTERING</code> trên bảng lớn</td><td>quét toàn bộ dữ liệu, timeout</td><td>một bảng mới thiết kế cho truy vấn đó</td></tr>
+<tr><td>Bảng làm hàng đợi (ghi, đọc, xoá liên tục)</td><td>tombstone chồng chất, đọc rất chậm</td><td>Kafka hoặc một hệ hàng đợi thật</td></tr>
+<tr><td>Batch nhiều partition để “ghi nhanh hơn”</td><td>coordinator phải gánh cả lô, chậm hơn ghi song song</td><td>ghi song song bất đồng bộ; batch chỉ dùng cho cùng partition hoặc khi cần tính nguyên tử</td></tr>
+<tr><td>Đọc trước rồi mới ghi để kiểm tra</td><td>chậm gấp đôi, vẫn có tranh chấp</td><td>thiết kế để ghi đè là đúng, hoặc LWT nếu thật cần</td></tr>
+<tr><td>Không chạy repair</td><td>bản sao lệch dần, dữ liệu đã xoá sống lại</td><td>repair định kỳ qua ScyllaDB Manager</td></tr>
+</table>
+
+<!-- ======================================================= -->
+<h2 id="references">Tài liệu tham khảo</h2>
+<ol class="refs">
+<li>F. Chang et al., “Bigtable: A Distributed Storage System for Structured Data”, <em>OSDI</em>, 2006. (Mục 1, 7, 9.)</li>
+<li>G. DeCandia et al., “Dynamo: Amazon's Highly Available Key-value Store”, <em>SOSP</em>, 2007. (Mục 1, 5, 6, 11.)</li>
+<li>A. Lakshman, P. Malik, “Cassandra: A Decentralized Structured Storage System”, <em>ACM SIGOPS Operating Systems Review</em>, 2010. (Mục 1.)</li>
+<li>J. Dean, L. A. Barroso, “The Tail at Scale”, <em>Communications of the ACM</em>, 2013. (Mục 2.)</li>
+<li>Seastar: seastar.io và mã nguồn github.com/scylladb/seastar. (Mục 3.)</li>
+<li>ScyllaDB Documentation (docs.scylladb.com): Architecture, Data Modeling, Compaction Strategies, Tablets, Raft, Repair, Tombstone GC. (Mục 3–12.)</li>
+<li>B. H. Bloom, “Space/Time Trade-offs in Hash Coding with Allowable Errors”, <em>CACM</em>, 1970; A. Kirsch, M. Mitzenmacher, “Less Hashing, Same Performance: Building a Better Bloom Filter”, 2006. (Mục 8.)</li>
+<li>N. Hayashibara et al., “The φ Accrual Failure Detector”, <em>SRDS</em>, 2004. (Mục 11.)</li>
+<li>D. Ongaro, J. Ousterhout, “In Search of an Understandable Consensus Algorithm (Raft)”, <em>USENIX ATC</em>, 2014. (Mục 11.)</li>
+<li>L. Lamport, “Paxos Made Simple”, 2001. (Mục 12.)</li>
+<li>Discord Engineering, “How Discord Stores Trillions of Messages”, 2023. (Mục 13.)</li>
+<li>A. Appleby, MurmurHash3 và bộ kiểm thử SMHasher. (Mục 5, 8.)</li>
+</ol>
+
+<footer class="page">
+Hàm Murmur3 trong mô phỏng token ring và bloom filter đã được đối chiếu với các giá trị kiểm thử chuẩn của MurmurHash3 x64_128 (gồm giá trị kiểm tra 0x6384BA69 của SMHasher), và xử lý byte cuối theo cách của Cassandra. Các mô phỏng khác là mô hình đơn giản hoá để nhìn thấy cơ chế, thời gian và kích thước được thu nhỏ, không phải số đo hiệu năng.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>

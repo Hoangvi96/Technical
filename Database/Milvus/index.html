@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="milvus" data-page="milvus">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Milvus: tìm theo ý nghĩa trong hàng tỷ vector</title>
+<meta name="description" content="Milvus hoạt động thế nào: embedding, độ đo L2, IP, cosine, lời nguyền số chiều, ANN và recall, IVF, product quantization, HNSW, DiskANN, GPU, BM25 và hybrid search với RRF, kiến trúc proxy, coordinator, streaming node, query node, segment, compaction, mức nhất quán và RAG. Có mô phỏng tương tác chạy thuật toán thật.">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="milvus.css?v=10">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="milvus.js?v=11"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <h4>Milvus</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Kỹ thuật · Cơ sở dữ liệu · Tìm kiếm vector</p>
+  <h1>Milvus: tìm theo ý nghĩa trong hàng tỷ vector</h1>
+  <p class="lead">Hãy tưởng tượng một thư viện không xếp sách theo tên mà theo nội dung: sách nấu ăn đứng cạnh nhau, sách về mèo nằm sát sách về chó, còn một cuốn vừa nói về Kafka vừa nói về Python thì đứng đâu đó giữa hai kệ. Muốn tìm "sách giống cuốn này", bạn chỉ cần đi tới chỗ nó đứng rồi nhìn quanh. Mô hình embedding chính là người xếp sách: nó biến mỗi đoạn văn, bức ảnh, đoạn âm thanh thành một điểm trong không gian hàng trăm chiều. Milvus là cái thư viện đó, được dựng sao cho việc "nhìn quanh" vẫn mất vài mili giây khi số sách lên tới hàng tỷ.</p>
+  <p class="byline">Tác giả: <span class="author">hoangvifx</span></p>
+</header>
+
+<figure class="cover mcover" aria-hidden="true"><svg class="kf" id="cover" viewBox="0 0 780 230" preserveAspectRatio="xMidYMid meet"></svg></figure>
+<p class="cover-cap">Mỗi chấm là một vector dữ liệu, tô màu theo cụm. Truy vấn <b>q</b> trôi qua không gian, và năm đường vàng luôn nối nó tới năm láng giềng gần nhất. Vòng tròn nét đứt có bán kính bằng khoảng cách tới láng giềng thứ năm. Toàn bộ bài này xoay quanh một câu hỏi: làm sao vẽ được năm đường đó thật nhanh khi có một tỷ chấm.</p>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="flow">
+    <span class="box">Văn bản, ảnh → model embedding → vector</span><span class="arr">→</span>
+    <span class="box">Độ đo: L2, IP, cosine</span><span class="arr">→</span>
+    <span class="box">Index gần đúng: IVF, PQ, HNSW, DiskANN</span><span class="arr">→</span>
+    <span class="box">Segment, WAL, object storage</span><span class="arr">→</span>
+    <span class="box">Search có lọc, hybrid với BM25, RRF</span><span class="arr">→</span>
+    <span class="box">RAG cho LLM</span>
+  </div>
+</div>
+
+<div class="callout info"><div class="icon">🎨</div><div>
+<b>Quy ước màu</b> dùng trong mọi hình:
+<span class="sym sym-q">truy vấn</span> ·
+<span class="sym sym-vec">vector dữ liệu, vector được quét</span> ·
+<span class="sym sym-res">kết quả tìm được</span> ·
+<span class="sym sym-idx">cấu trúc index (tâm cụm, đồ thị)</span> ·
+<span class="sym sym-miss">láng giềng thật bị bỏ sót</span>.
+Mọi khung có dấu ▶ đều chạy thuật toán thật trên dữ liệu sinh ngẫu nhiên có seed: k-means, HNSW, product quantization, RRF đều được tính ngay trong trình duyệt của bạn.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="history"><span class="num">1</span>Lịch sử: từ tìm ảnh giống nhau tới RAG</h2>
+
+<p>Tìm kiếm theo vector không mới. Từ thập niên 1970, ngành thị giác máy tính và truy hồi thông tin đã biểu diễn ảnh và văn bản bằng vector đặc trưng rồi đi tìm "láng giềng gần nhất". Cái mới là quy mô và chất lượng của vector.</p>
+
+<h3 id="lineage">Ba dòng chảy gặp nhau</h3>
+<ol class="steps">
+<li><b>Thuật toán tìm láng giềng gần đúng (ANN).</b> Cây k-d (1975) chạy tốt ở vài chiều nhưng sụp đổ khi số chiều lên hàng chục. Từ cuối thập niên 1990 có locality-sensitive hashing, năm 2011 có product quantization của Jégou, Douze và Schmid, năm 2016 có đồ thị HNSW của Malkov và Yashunin. Năm 2017 Facebook mở mã <b>Faiss</b>, gom các kỹ thuật này thành một thư viện C++ chạy được cả trên GPU.</li>
+<li><b>Embedding từ học sâu.</b> word2vec (2013) cho thấy một mạng nơ-ron có thể đặt các từ cùng nghĩa gần nhau trong không gian vector. Rồi tới embedding câu, embedding ảnh (CNN, sau này CLIP), và các model embedding dựa trên Transformer. Vector bỗng mang được <i>ý nghĩa</i>, không còn chỉ là đặc trưng thủ công.</li>
+<li><b>Hệ quản trị dữ liệu.</b> Faiss là một thư viện: nó không lo chuyện thêm, xoá, lưu bền, chia nhiều máy, lọc theo thuộc tính hay phân quyền. Đem Faiss vào production nghĩa là tự viết lại gần hết một database xung quanh nó.</li>
+</ol>
+
+<h3 id="zilliz">Milvus ra đời</h3>
+<p>Công ty <b>Zilliz</b> bắt đầu xây Milvus để lấp khoảng trống thứ ba: một hệ thống quản lý dữ liệu vector hoàn chỉnh, dùng các thư viện ANN như Faiss, hnswlib, Annoy làm "động cơ" bên dưới. Milvus được mở mã nguồn theo giấy phép Apache 2.0 vào tháng 10 năm 2019, gia nhập LF AI &amp; Data Foundation năm 2020 và "tốt nghiệp" thành dự án cấp cao nhất của quỹ năm 2021. Bài báo mô tả thiết kế đầu tiên được trình bày tại SIGMOD 2021.</p>
+
+<table class="t">
+<tr><th>Mốc</th><th>Điều gì thay đổi</th></tr>
+<tr><td>2019</td><td>Milvus mở mã nguồn. Kiến trúc một máy, bọc Faiss và các thư viện ANN khác, có REST/gRPC, thêm và xoá vector.</td></tr>
+<tr><td>2021</td><td>Milvus 1.x ổn định; Zilliz công bố bản viết lại <b>Milvus 2.0</b> theo kiến trúc cloud-native: tách lưu trữ khỏi tính toán, mọi thay đổi đi qua một log, dữ liệu bền nằm trên object storage (bài báo Manu, VLDB 2022). Bản 2.0 chính thức ra đầu năm 2022.</td></tr>
+<tr><td>2022–2023</td><td>DiskANN cho dữ liệu lớn hơn RAM, độ đo COSINE, upsert, range search, index trên GPU qua thư viện RAFT của NVIDIA.</td></tr>
+<tr><td>2024</td><td>Milvus 2.4: sparse vector, nhiều trường vector trong một collection, <b>hybrid search</b> với RRF, index GPU CAGRA, Milvus Lite chạy nhúng trong Python.</td></tr>
+<tr><td>Cuối 2024</td><td>Milvus 2.5: <b>full-text search</b> với BM25 tích hợp sẵn, không cần tự sinh sparse vector bên ngoài.</td></tr>
+<tr><td>2025</td><td>Milvus 2.6: streaming node mới, WAL <b>Woodpecker</b> ghi thẳng lên object storage (không bắt buộc Kafka hay Pulsar), các coordinator gộp làm một, thêm các kiểu lượng tử hoá mới như RaBitQ.</td></tr>
+</table>
+
+<h3 id="ragwave">Làn sóng LLM</h3>
+<p>Cuối năm 2022, ChatGPT làm bùng nổ nhu cầu cho một kiểu ứng dụng mới: <b>RAG</b> (retrieval-augmented generation). Model ngôn ngữ không biết tài liệu nội bộ của bạn và hay bịa khi không biết. Cách chữa là trước khi hỏi model, tìm vài đoạn tài liệu liên quan nhất rồi nhét vào prompt. Bước "tìm đoạn liên quan nhất" chính là tìm láng giềng gần nhất trong không gian embedding, và vector database từ một ngách nhỏ bỗng thành hạ tầng phổ biến. Mục 14 đi qua một pipeline RAG hoàn chỉnh.</p>
+
+<div class="callout key"><div class="icon">🔑</div><div>
+<p><b>Động lực ra đời của Milvus</b> gói trong ba yêu cầu mà một thư viện ANN đơn thuần không đáp ứng:</p>
+<ol>
+<li><b>Quy mô</b>: hàng trăm triệu tới hàng tỷ vector, nhiều hơn RAM của một máy, vẫn trả lời trong vài chục mili giây.</li>
+<li><b>Là một database thật</b>: thêm, xoá, cập nhật liên tục; lưu bền; lọc theo thuộc tính; nhiều collection, nhiều tenant.</li>
+<li><b>Co giãn độc lập</b>: cần đọc nhiều thì thêm nút đọc, cần ghi nhiều thì thêm nút ghi, không phải chia lại toàn bộ dữ liệu.</li>
+</ol>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="embeddings"><span class="num">2</span>Embedding: biến ý nghĩa thành toạ độ</h2>
+
+<p>Một <b>embedding</b> là một vector số thực, thường có từ vài trăm tới vài nghìn chiều, do một model học máy sinh ra từ dữ liệu đầu vào. Model được huấn luyện sao cho hai đầu vào giống nhau về ý nghĩa cho ra hai vector gần nhau. "Con mèo ngủ trên ghế" và "chú mèo nằm trên sofa" không chung nhiều chữ, nhưng vector của chúng nằm sát nhau. "Mèo" và "Kafka" nằm xa nhau.</p>
+
+<pre class="code"><span class="c"># một model embedding câu, ví dụ 768 chiều</span>
+embed("Con mèo ngủ trên ghế")   → [ 0.021, -0.113, 0.087, …, 0.034 ]   <span class="c"># 768 số</span>
+embed("Chú mèo nằm trên sofa")  → [ 0.019, -0.098, 0.091, …, 0.029 ]   <span class="c"># rất gần vector trên</span>
+embed("Kafka dùng log chỉ ghi thêm") → [ -0.072, 0.044, -0.015, …, 0.101 ]</pre>
+
+<p>Không có chiều nào mang một nghĩa đọc được như "độ mèo" hay "độ lập trình". Ý nghĩa nằm ở <b>vị trí tương đối</b>: cái gì gần cái gì. Vì thế mọi thao tác trên embedding quy về một phép toán: đo khoảng cách và tìm các điểm gần nhất.</p>
+
+<h3 id="keyword">Vì sao tìm theo từ khoá không đủ</h3>
+
+<p>Câu SQL quen thuộc <code>WHERE title LIKE '%pin trâu%'</code> chỉ tìm được những dòng chứa đúng chuỗi ký tự đó. Các hệ full-text như Elasticsearch với BM25 tốt hơn nhiều: tách từ, đếm tần suất, ưu tiên từ hiếm. Nhưng chúng vẫn so <b>từ</b>, không so <b>nghĩa</b>:</p>
+
+<table class="t">
+<tr><th>Truy vấn</th><th>Tài liệu đáng tìm thấy</th><th>Từ khoá</th><th>Embedding</th></tr>
+<tr><td>điện thoại pin trâu</td><td>smartphone thời lượng sử dụng hai ngày</td><td class="n">không chung từ nào</td><td class="y">gần nhau</td></tr>
+<tr><td>cách huỷ đơn hàng</td><td>Hướng dẫn hoàn tiền và trả lại sản phẩm</td><td class="n">trượt</td><td class="y">gần nhau</td></tr>
+<tr><td>ảnh một chú chó trên bãi biển</td><td>(một bức ảnh, không có chữ)</td><td class="n">không làm được</td><td class="y">được, nếu dùng model ảnh và chữ chung không gian như CLIP</td></tr>
+<tr><td>mã lỗi <code>E1047</code></td><td>tài liệu nhắc đúng <code>E1047</code></td><td class="y">khớp chính xác</td><td class="n">có thể trượt: model không hiểu mã hiếm</td></tr>
+</table>
+
+<p>Dòng cuối quan trọng: embedding không thay thế hoàn toàn từ khoá. Mã sản phẩm, tên riêng, số hiệu lỗi là chỗ BM25 mạnh hơn. Vì vậy các hệ thống hiện đại kết hợp cả hai, gọi là <b>hybrid search</b> (mục 10).</p>
+
+<!-- ======================================================= -->
+<h2 id="metrics"><span class="num">3</span>Đo độ giống nhau: L2, IP và cosine</h2>
+
+<p>Với hai vector $\mathbf{a}, \mathbf{b} \in \mathbb{R}^d$, Milvus hỗ trợ ba độ đo chính cho vector thực:</p>
+
+<div class="eq">$$\text{L2:}\;\; \|\mathbf{a}-\mathbf{b}\|_2 = \sqrt{\textstyle\sum_{i=1}^{d} (a_i - b_i)^2} \qquad \text{IP:}\;\; \mathbf{a}\cdot\mathbf{b} = \textstyle\sum_{i=1}^{d} a_i b_i \qquad \text{COSINE:}\;\; \cos\theta = \dfrac{\mathbf{a}\cdot\mathbf{b}}{\|\mathbf{a}\|\,\|\mathbf{b}\|}$$</div>
+
+<p>L2 càng <b>nhỏ</b> càng giống. IP và cosine càng <b>lớn</b> càng giống. Cosine chỉ quan tâm tới <b>góc</b> giữa hai vector, bỏ qua độ dài. IP vừa nhìn góc vừa thưởng cho vector dài. L2 so vị trí hai đầu mút, nên vừa nhạy với góc vừa nhạy với độ dài.</p>
+
+<p>Khi mọi vector đều được <b>chuẩn hoá</b> về độ dài 1 ($\|\mathbf{a}\| = \|\mathbf{b}\| = 1$), ba độ đo trở thành một:</p>
+
+<div class="eq">$$\|\mathbf{a}-\mathbf{b}\|^2 = \|\mathbf{a}\|^2 + \|\mathbf{b}\|^2 - 2\,\mathbf{a}\cdot\mathbf{b} = 2 - 2\cos\theta, \qquad \mathbf{a}\cdot\mathbf{b} = \cos\theta$$</div>
+
+<p>Tức là chúng xếp hạng kết quả <b>giống hệt nhau</b>. Đây là lý do nhiều model embedding trả về vector đã chuẩn hoá, và nhiều hệ thống dùng IP cho nhanh (bỏ được phép chia).</p>
+
+<div class="widget" id="w-embed">
+  <div class="widget-head"><span class="widget-title">Không gian embedding đồ chơi: ba độ đo cho ba kết quả</span></div>
+  <p class="widget-hint">Mỗi từ là một vector 2 chiều, hướng thể hiện chủ đề, độ dài khác nhau. Bấm vào một từ để chọn làm truy vấn, hoặc bấm chỗ trống để đặt một truy vấn tự do. Thử truy vấn "mèo con" (vector ngắn) với L2, rồi chuyển sang COSINE và IP. Cuối cùng tick "Chuẩn hoá" và xem ba cột bên phải trở nên giống nhau.</p>
+  <svg class="kf clickable" viewBox="0 0 760 340"></svg>
+  <div class="controls">
+    <div class="seg" data-k="metric"><button data-v="l2" class="on">L2</button><button data-v="cos">COSINE</button><button data-v="ip">IP</button></div>
+    <label class="ck"><input type="checkbox" data-k="norm"> Chuẩn hoá mọi vector về độ dài 1</label>
+    <button class="btn" data-a="reset">Về truy vấn "mèo con"</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<div class="callout warn"><div class="icon">⚠️</div><div>
+<p><b>Dùng đúng độ đo mà model được huấn luyện.</b> Model huấn luyện với cosine thì dùng COSINE (hoặc chuẩn hoá rồi dùng IP). Chọn sai độ đo không báo lỗi gì, chỉ âm thầm cho kết quả kém hơn.</p>
+<p>Một chi tiết của Milvus: với L2, giá trị trả về là <b>bình phương</b> khoảng cách (bỏ phép căn cho nhanh, thứ tự không đổi). Đừng ngạc nhiên khi thấy "khoảng cách" lớn hơn mong đợi.</p>
+</div></div>
+
+<p>Ngoài ba độ đo trên, Milvus còn có HAMMING và JACCARD cho vector nhị phân (ví dụ dấu vân tay hoá học, MinHash), và BM25 cho sparse vector (mục 10).</p>
+
+<h3 id="curse">Lời nguyền số chiều</h3>
+
+<p>Trực giác hình học của ta được rèn trong 2 và 3 chiều, và nó sai ở 768 chiều. Lấy $N$ điểm ngẫu nhiên đều trong khối lập phương $[0,1]^d$ và một điểm truy vấn $q$. Khi $d$ tăng, khoảng cách từ $q$ tới điểm gần nhất và tới điểm xa nhất <b>xích lại gần nhau</b>:</p>
+
+<div class="eq">$$\lim_{d\to\infty} \frac{\text{dist}_{\max} - \text{dist}_{\min}}{\text{dist}_{\min}} \;=\; 0 \qquad (\text{với dữ liệu ngẫu nhiên độc lập theo từng chiều})$$</div>
+
+<p>Lý do: bình phương khoảng cách là tổng của $d$ số hạng độc lập. Trung bình của tổng tăng tỷ lệ với $d$, còn độ lệch chuẩn chỉ tăng theo $\sqrt{d}$. Chia cho nhau, độ phân tán tương đối giảm như $1/\sqrt{d}$.</p>
+
+<div class="widget" id="w-curse">
+  <div class="widget-head"><span class="widget-title">Khoảng cách co cụm lại khi số chiều tăng</span></div>
+  <p class="widget-hint">500 điểm ngẫu nhiên đều trong $[0,1]^d$. Biểu đồ là phân bố khoảng cách từ một truy vấn tới chúng, chia cho khoảng cách trung bình. Kéo số chiều từ 2 lên 1000 và xem biểu đồ co lại thành một cột nhọn quanh 1×.</p>
+  <svg class="kf" viewBox="0 0 760 220"></svg>
+  <div class="controls">
+    <label class="rg">Số chiều d <input type="range" min="0" max="11" value="1" data-k="d"><output></output></label>
+    <button class="btn" data-a="again">Lấy mẫu khác</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<p>Vậy tại sao tìm láng giềng trên embedding vẫn có nghĩa? Vì embedding <b>không ngẫu nhiên đều</b>. Chúng nằm gần những "mặt cong" có số chiều nội tại thấp hơn nhiều, và tụ thành cụm theo chủ đề. Láng giềng gần nhất vẫn gần hơn hẳn phần còn lại. Nhưng lời nguyền vẫn để lại hai hậu quả thực tế:</p>
+<ul>
+<li>Các cấu trúc chia không gian theo từng trục như cây k-d hay R-tree mất tác dụng khi số chiều vượt vài chục: gần như nhánh nào cũng phải ghé.</li>
+<li>Tìm <b>chính xác</b> nhanh hơn brute force trong nhiều chiều là bài toán rất khó. Lối thoát là chấp nhận <b>gần đúng</b>: đó là ANN, chủ đề của các mục 5 tới 9.</li>
+</ul>
+
+<!-- ======================================================= -->
+<h2 id="bruteforce"><span class="num">4</span>Nếu chỉ tính hết thì sao?</h2>
+
+<p>Cách đơn giản nhất là <b>brute force</b>: tính khoảng cách từ truy vấn tới mọi vector, giữ lại $k$ cái nhỏ nhất. Bằng numpy chỉ mất ba dòng:</p>
+
+<pre class="code">scores = X @ q                         <span class="c"># X: N×d đã chuẩn hoá, q: d → N điểm cosine</span>
+top = np.argpartition(-scores, k)[:k]  <span class="c"># k chỉ số lớn nhất, chưa sắp xếp</span>
+top = top[np.argsort(-scores[top])]</pre>
+
+<p>Hoặc trong Postgres với pgvector mà không tạo index: <code>ORDER BY embedding &lt;=&gt; :q LIMIT 10</code>, Postgres sẽ quét tuần tự cả bảng. Chi phí mỗi truy vấn là:</p>
+
+<div class="eq">$$T_{\text{brute}} = \Theta(N \cdot d) \text{ phép nhân-cộng}, \qquad \text{và phải đọc } N \cdot d \cdot 4 \text{ byte (float32)}$$</div>
+
+<p>Ước lượng thô cho $N = 10^7$ đoạn văn, $d = 768$:</p>
+<ul>
+<li>Dữ liệu: $10^7 \times 768 \times 4 \approx 30{,}7$ GB. Mỗi truy vấn phải đọc hết chừng đó byte từ RAM.</li>
+<li>Băng thông bộ nhớ của một máy chủ cỡ vài chục GB/s, nên một truy vấn tốn cỡ <b>một giây hoặc hơn</b> chỉ để đọc dữ liệu, chưa kể tính toán.</li>
+<li>Muốn phục vụ 100 truy vấn mỗi giây thì cần băng thông gấp trăm lần. Với $N = 10^9$, dữ liệu là 3 TB, không còn nằm vừa RAM một máy.</li>
+</ul>
+
+<p>Với $N = 10^5$ thì brute force lại hoàn toàn ổn: 300 MB, vài mili giây mỗi truy vấn. Bài toán chỉ thật sự xuất hiện khi $N$ lên hàng chục triệu trở lên, hoặc khi cần thông lượng cao.</p>
+
+<h3 id="vectordb">Một vector database mang lại gì</h3>
+
+<div class="bencards">
+  <div style="--c:var(--c1)"><b>⚡ Index gần đúng</b><p>Chỉ tính khoảng cách tới một phần nhỏ dữ liệu, đổi lại một chút recall. Từ $O(Nd)$ xuống còn vài phần trăm, thậm chí vài phần nghìn số phép tính.</p></div>
+  <div style="--c:var(--c2)"><b>🗜️ Nén vector</b><p>Lượng tử hoá (SQ8, PQ, RaBitQ) giảm bộ nhớ 4 tới vài chục lần, để một tỷ vector vừa RAM hoặc vừa SSD.</p></div>
+  <div style="--c:var(--c3)"><b>✍️ Ghi liên tục</b><p>Thêm, xoá, upsert trong lúc vẫn đang phục vụ truy vấn, không phải dựng lại index từ đầu.</p></div>
+  <div style="--c:var(--c4)"><b>🔎 Lọc và kết hợp</b><p>Tìm vector gần nhất <i>trong số</i> sản phẩm còn hàng, giá dưới 500 nghìn, thuộc tenant A. Kết hợp với BM25.</p></div>
+  <div style="--c:var(--c5)"><b>📈 Mở rộng ngang</b><p>Dữ liệu chia thành segment rải trên nhiều nút. Thêm nút đọc khi tải tăng.</p></div>
+  <div style="--c:var(--gold)"><b>🛟 Bền và phục hồi</b><p>Mọi thay đổi ghi qua WAL, dữ liệu nằm trên object storage. Nút chết thì nút khác nạp lại.</p></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="ann"><span class="num">5</span>ANN: chấp nhận gần đúng để nhanh hơn</h2>
+
+<p>Bài toán <b>k láng giềng gần nhất</b> (kNN): cho tập $X = \{x_1, \dots, x_N\} \subset \mathbb{R}^d$ và truy vấn $q$, tìm tập $G$ gồm $k$ điểm có khoảng cách tới $q$ nhỏ nhất. Bài toán <b>gần đúng</b> (ANN, approximate nearest neighbor) cho phép trả về một tập $R$ cũng có $k$ điểm nhưng không nhất thiết trùng $G$. Chất lượng được đo bằng <b>recall@k</b>:</p>
+
+<div class="eq">$$\text{recall@}k \;=\; \frac{|\htmlClass{sym sym-res}{R} \cap G|}{k}$$</div>
+
+<p>Recall@10 = 0,95 nghĩa là trung bình 9,5 trong 10 kết quả trả về nằm trong top-10 thật. Với RAG hay gợi ý sản phẩm, bỏ sót láng giềng thứ 8 hiếm khi gây hậu quả gì, vì bản thân embedding cũng đã là một phép xấp xỉ của "ý nghĩa". Đổi lại, truy vấn nhanh hơn hàng chục tới hàng nghìn lần.</p>
+
+<p>Mọi index ANN đều là một cách <b>tránh tính khoảng cách tới phần lớn dữ liệu</b>. Có ba ý tưởng chính, và các index thực tế là tổ hợp của chúng:</p>
+
+<table class="t">
+<tr><th>Ý tưởng</th><th>Cách làm</th><th>Index trong Milvus</th></tr>
+<tr><td><b>Chia vùng</b> (partitioning)</td><td>Gom dữ liệu thành cụm, chỉ tìm trong vài cụm gần truy vấn</td><td>IVF_FLAT, IVF_SQ8, IVF_PQ, IVF_RABITQ</td></tr>
+<tr><td><b>Nén</b> (quantization)</td><td>Thay vector gốc bằng mã ngắn, tính khoảng cách gần đúng trên mã</td><td>SQ8, PQ, RaBitQ (đi kèm IVF hoặc HNSW)</td></tr>
+<tr><td><b>Đồ thị</b> (graph)</td><td>Nối mỗi điểm với vài láng giềng, đi tham lam trên đồ thị về phía truy vấn</td><td>HNSW, DiskANN, GPU_CAGRA</td></tr>
+</table>
+
+<div class="callout idea"><div class="icon">🧭</div><div>
+Mọi index đều có một hoặc vài <b>núm vặn lúc tìm kiếm</b> (nprobe của IVF, ef của HNSW, search_list của DiskANN) quyết định "tìm kỹ tới đâu". Vặn lên thì recall tăng, độ trễ tăng. Mục 9 vẽ đường cong đánh đổi này cho nhiều index trên cùng một bộ dữ liệu.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="ivf"><span class="num">6</span>IVF: chia không gian thành ô</h2>
+
+<p><b>IVF</b> (inverted file index) mượn ý tưởng của chỉ mục đảo ngược trong máy tìm kiếm văn bản. Lúc dựng index:</p>
+<ol class="steps">
+<li>Chạy <b>k-means</b> trên dữ liệu (hoặc một mẫu) để tìm $n_{\text{list}}$ tâm cụm $c_1, \dots, c_{n_{\text{list}}}$. Mỗi tâm "sở hữu" một ô Voronoi: phần không gian gần nó hơn mọi tâm khác.</li>
+<li>Gán mỗi vector vào tâm gần nhất, và lưu một <b>danh sách</b> (inverted list) các vector của từng ô.</li>
+</ol>
+<p>Lúc tìm kiếm: tính khoảng cách từ $q$ tới $n_{\text{list}}$ tâm, chọn $n_{\text{probe}}$ tâm gần nhất, rồi chỉ quét brute force các vector trong những ô đó. Nếu các cụm cân bằng, số phép tính khoảng cách là:</p>
+
+<div class="eq">$$\text{cost} \;\approx\; n_{\text{list}} \;+\; n_{\text{probe}} \cdot \frac{N}{n_{\text{list}}}$$</div>
+
+<p>Biểu thức nhỏ nhất khi $n_{\text{list}} \approx \sqrt{n_{\text{probe}} \cdot N}$. Tài liệu Milvus gợi ý điểm xuất phát $n_{\text{list}} \approx 4\sqrt{N}$.</p>
+
+<div class="widget" id="w-ivf">
+  <div class="widget-head"><span class="widget-title">IVF_FLAT: k-means, ô Voronoi và nprobe</span></div>
+  <p class="widget-hint">Khi đổi nlist, k-means chạy lại và bạn thấy các tâm (◆ tím) dịch chuyển qua từng vòng lặp. Sau đó bấm bất kỳ đâu để đặt truy vấn. Thử đặt truy vấn <b>sát ranh giới</b> giữa hai ô với nprobe = 1: láng giềng thật nằm bên kia ranh giới bị bỏ sót (vòng đỏ). Tăng nprobe để thấy recall lên 1 và cột "inverted lists" bên phải sáng dần.</p>
+  <svg class="kf clickable" viewBox="0 0 760 330"></svg>
+  <div class="controls">
+    <label class="rg">nlist <input type="range" min="2" max="32" value="12" data-k="nlist"><output></output></label>
+    <label class="rg">nprobe <input type="range" min="1" max="12" value="1" data-k="nprobe"><output></output></label>
+    <button class="btn" data-a="retrain">↻ Chạy lại k-means</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<p>Mô phỏng cho thấy điểm yếu cố hữu của IVF: <b>hiệu ứng biên</b>. Láng giềng thật của một truy vấn nằm gần ranh giới ô có thể thuộc ô bên cạnh. nprobe lớn hơn là cách chữa trực tiếp nhất. Ngoài ra:</p>
+<ul>
+<li><b>Cụm lệch</b>: dữ liệu thật thường có vài cụm rất to. Truy vấn rơi vào cụm to thì phải quét nhiều hơn hẳn trung bình.</li>
+<li><b>Phân phối trôi</b>: tâm cụm học từ dữ liệu lúc dựng index. Nếu dữ liệu mới khác hẳn (chủ đề mới, model embedding mới), các ô không còn hợp. Trong Milvus điều này đỡ hơn vì index được dựng theo từng segment (mục 12).</li>
+<li>IVF_FLAT vẫn giữ nguyên vector gốc, nên bộ nhớ không giảm. Muốn giảm phải nén, là chủ đề của mục tiếp theo.</li>
+</ul>
+
+<!-- ======================================================= -->
+<h2 id="pq"><span class="num">7</span>Nén vector: SQ8 và product quantization</h2>
+
+<p>Một vector 768 chiều float32 chiếm 3 KB. Một tỷ vector là 3 TB. Ngay cả khi tìm nhanh, giữ chừng ấy trong RAM cũng rất đắt. <b>Lượng tử hoá</b> (quantization) thay mỗi vector bằng một mã ngắn hơn nhiều, chấp nhận mất một ít thông tin.</p>
+
+<h3 id="sq8">SQ8: mỗi chiều một byte</h3>
+<p><b>Scalar quantization</b> nén từng chiều độc lập: tìm khoảng $[\min_i, \max_i]$ của chiều $i$, chia thành 256 mức đều nhau và lưu chỉ số mức bằng một byte:</p>
+<div class="eq">$$\hat{x}_i = \min_i + \frac{\max_i - \min_i}{255}\cdot \operatorname{round}\!\left(255\cdot\frac{x_i - \min_i}{\max_i - \min_i}\right)$$</div>
+<p>Nén đúng 4 lần, sai số thường nhỏ, tính toán vẫn đơn giản. IVF_SQ8 và HNSW_SQ trong Milvus dùng kiểu nén này.</p>
+
+<h3 id="pqidea">Product quantization: chia nhỏ rồi lượng tử hoá từng phần</h3>
+
+<p>PQ nén mạnh hơn nhiều. Cắt vector $x \in \mathbb{R}^d$ thành $m$ vector con, mỗi cái $d/m$ chiều:</p>
+
+<div class="eq">$$x = \big[\, \underbrace{x_1, \dots, x_{d/m}}_{u_1(x)} \;\big|\; \underbrace{x_{d/m+1}, \dots, x_{2d/m}}_{u_2(x)} \;\big|\; \cdots \;\big|\; \underbrace{\dots, x_d}_{u_m(x)} \,\big]$$</div>
+
+<p>Với mỗi không gian con $j$, chạy k-means để có một <b>codebook</b> $C_j$ gồm $K = 2^{\text{nbits}}$ tâm. Vector con $u_j(x)$ được thay bằng <b>chỉ số</b> của tâm gần nhất trong $C_j$. Cả vector giờ chỉ còn $m$ chỉ số:</p>
+
+<div class="eq">$$x \;\mapsto\; \big(\, i_1, i_2, \dots, i_m \big), \qquad i_j = \arg\min_{c \in C_j} \|u_j(x) - c\|, \qquad \text{kích thước} = m \cdot \text{nbits} \text{ bit}$$</div>
+
+<p>Điều kỳ diệu nằm ở tổ hợp: $m$ codebook, mỗi cái chỉ $K$ tâm, nhưng biểu diễn được $K^m$ vector khác nhau. Với $m = 96$, $K = 256$, đó là $256^{96}$ điểm, trong khi bộ nhớ cho codebook chỉ là $K \cdot d \cdot 4$ byte, khoảng 786 KB.</p>
+
+<div class="widget" id="w-pq">
+  <div class="widget-head"><span class="widget-title">Product quantization trên vector 8 chiều, m = 4</span></div>
+  <p class="widget-hint">Cột xanh là vector gốc, cột cam là bản dựng lại từ 4 mã. Bên phải là không gian con đang chọn: chấm mờ là dữ liệu huấn luyện, chấm tím là codebook do k-means học được, đường cam nối vector con tới tâm đại diện cho nó. Kéo nbits từ 1 lên 8 để thấy codebook dày lên và sai số giảm, trong khi mã chỉ dài thêm vài bit. Bên dưới là phép tính bộ nhớ cho quy mô thật.</p>
+  <svg class="kf" viewBox="0 0 760 300"></svg>
+  <div class="controls">
+    <label class="rg">nbits <input type="range" min="1" max="8" value="4" data-k="nbits"><output></output></label>
+    <span>Không gian con:</span>
+    <div class="seg" data-k="sub"><button data-v="0" class="on">1</button><button data-v="1">2</button><button data-v="2">3</button><button data-v="3">4</button></div>
+    <button class="btn" data-a="next">Vector khác</button>
+  </div>
+  <div class="controls">
+    <span>Quy mô thật, d = 768:</span>
+    <label class="rg">N <input type="range" min="0" max="3" value="2" data-k="n"><output></output></label>
+    <span>m</span><div class="seg" data-k="m"><button data-v="48">48</button><button data-v="96" class="on">96</button><button data-v="192">192</button></div>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<h3 id="adc">Tính khoảng cách mà không giải nén: ADC</h3>
+
+<p>Lúc tìm kiếm, truy vấn $q$ được giữ nguyên dạng float (không nén). Khoảng cách tới một vector đã nén $x$ được xấp xỉ bằng khoảng cách tới bản dựng lại của nó, và vì bình phương L2 tách được theo từng khối:</p>
+
+<div class="eq">$$\|q - \hat{x}\|^2 \;=\; \sum_{j=1}^{m} \big\| u_j(q) - C_j[i_j] \big\|^2 \;=\; \sum_{j=1}^{m} T_j[i_j]$$</div>
+
+<p>Trong đó bảng $T_j[c] = \|u_j(q) - C_j[c]\|^2$ được tính <b>một lần</b> cho mỗi truy vấn: $m \times K$ giá trị. Sau đó khoảng cách tới mỗi vector chỉ là $m$ lần tra bảng và cộng, thay vì $d$ phép nhân-cộng trên dữ liệu gốc. Kỹ thuật này gọi là <b>asymmetric distance computation</b> (ADC): bất đối xứng vì truy vấn chính xác còn dữ liệu bị nén.</p>
+
+<p>Trong IVF_PQ, PQ thường mã hoá <b>phần dư</b> $x - c_{\text{cụm}}$ thay vì $x$, vì phần dư nhỏ và đồng đều hơn nên nén ít sai hơn. Tham số trong Milvus: <code>nlist</code>, <code>m</code> (phải chia hết số chiều), <code>nbits</code> (mặc định 8).</p>
+
+<div class="callout warn"><div class="icon">⚠️</div><div>
+<p><b>Nén có trần recall.</b> Khoảng cách tính trên mã là gần đúng, nên dù quét hết dữ liệu, thứ tự vẫn có thể sai. Cách chữa phổ biến là <b>refine</b> (rerank): lấy dư ra, ví dụ 100 ứng viên theo khoảng cách nén, rồi tính lại khoảng cách chính xác bằng vector gốc (lưu trên đĩa hoặc RAM rẻ hơn) để chọn top-10. Nhiều index của Milvus như HNSW_SQ, HNSW_PQ hay IVF_RABITQ có sẵn tuỳ chọn refine.</p>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="hnsw"><span class="num">8</span>HNSW: đồ thị nhiều tầng</h2>
+
+<p>Hãy nghĩ tới cách bạn tìm một địa chỉ lạ: đi đường cao tốc tới đúng thành phố, rẽ vào quốc lộ tới đúng quận, rồi đi đường nhỏ tới đúng nhà. <b>HNSW</b> (Hierarchical Navigable Small World) làm y như vậy trên một đồ thị.</p>
+
+<ul>
+<li><b>Tầng 0</b> chứa mọi điểm. Mỗi điểm nối với tối đa $2M$ láng giềng gần.</li>
+<li>Mỗi điểm được rút thăm một <b>tầng cao nhất</b> $\ell$ theo phân phối mũ: $\ell = \lfloor -\ln U \cdot m_L \rfloor$ với $U \sim \text{Uniform}(0,1)$ và $m_L = 1/\ln M$, nên
+<div class="eq">$$P(\ell \ge l) = M^{-l}$$</div>
+Với $M = 16$, khoảng 1/16 số điểm có mặt ở tầng 1, 1/256 ở tầng 2, và cứ thế. Tầng càng cao càng thưa, các cạnh càng dài: đó là "đường cao tốc".</li>
+<li>Ở mỗi tầng $\ge 1$, mỗi điểm nối với tối đa $M$ láng giềng.</li>
+</ul>
+
+<p><b>Tìm kiếm</b> bắt đầu từ một điểm vào cố định ở tầng cao nhất. Ở mỗi tầng phía trên, đi <b>tham lam</b>: nhảy sang láng giềng nào gần $q$ hơn, cho tới khi không còn láng giềng nào gần hơn. Rồi xuống tầng dưới, bắt đầu từ điểm vừa tìm được. Tới tầng 0, chuyển sang <b>beam search</b>: giữ một danh sách $ef$ ứng viên tốt nhất, mở rộng dần từ ứng viên gần nhất, dừng khi ứng viên gần nhất chưa mở rộng còn xa hơn ứng viên xa nhất trong danh sách. Trả về $k$ điểm đầu danh sách.</p>
+
+<div class="widget" id="w-hnsw">
+  <div class="widget-head"><span class="widget-title">HNSW thật trên 170 điểm: xem tìm kiếm đi xuống từng tầng</span></div>
+  <p class="widget-hint">Chấm tím là các điểm có mặt ở tầng 1 trở lên, chấm to hơn là tầng cao hơn. Bấm vào một chỗ bất kỳ để đặt truy vấn và xem thuật toán chạy: đường vàng là bước được chấp nhận, nét đứt đỏ là láng giềng đã xét nhưng bị loại, chấm cam là điểm đã tính khoảng cách. Đổi M để dựng lại đồ thị. Trong 2 chiều HNSW rất hiếm khi trượt; muốn thấy vòng đỏ (bỏ sót), đặt M = 2, ef = 5 rồi thử vài truy vấn ở vùng thưa, sau đó tăng ef và xem số phép tính tăng còn recall trung bình tiến về 1. Đường cong đánh đổi ở số chiều cao hơn nằm ở mục 9.</p>
+  <svg class="kf clickable" viewBox="0 0 760 330"></svg>
+  <div class="controls">
+    <label class="rg">M <input type="range" min="2" max="10" value="3" data-k="m"><output></output></label>
+    <label class="rg">ef <input type="range" min="5" max="60" value="8" data-k="ef"><output></output></label>
+    <button class="btn primary" data-a="go">▶ Chạy lại tìm kiếm</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<h3 id="hnswbuild">Dựng đồ thị</h3>
+<p>Mỗi điểm mới được chèn bằng chính thuật toán tìm kiếm: đi xuống tới tầng $\ell$ của nó, rồi ở mỗi tầng từ $\ell$ về 0, tìm $ef_{\text{construction}}$ ứng viên gần nhất và chọn $M$ cái làm láng giềng. Việc chọn không đơn giản là lấy $M$ điểm gần nhất: một <b>heuristic</b> bỏ qua ứng viên nào đã gần một láng giềng được chọn hơn là gần điểm mới. Nhờ vậy các cạnh toả ra nhiều hướng, đồ thị không bị "dồn cục" trong một cụm và vẫn có cạnh bắc cầu sang cụm khác. Nếu một láng giềng có quá nhiều cạnh, danh sách của nó được cắt bớt bằng cùng heuristic.</p>
+
+<table class="t">
+<tr><th>Tham số</th><th>Lúc nào</th><th>Ý nghĩa</th><th>Tăng lên thì</th></tr>
+<tr><td><code>M</code></td><td>build</td><td>số cạnh tối đa mỗi nút (tầng 0 là $2M$)</td><td>recall tốt hơn với dữ liệu nhiều chiều, tốn bộ nhớ và build lâu hơn. Thường 8 tới 64</td></tr>
+<tr><td><code>efConstruction</code></td><td>build</td><td>độ rộng tìm kiếm khi chèn</td><td>đồ thị chất lượng hơn, build chậm hơn. Thường 100 tới 500</td></tr>
+<tr><td><code>ef</code></td><td>search</td><td>độ rộng beam ở tầng 0, phải $\ge k$</td><td>recall tăng, độ trễ tăng</td></tr>
+</table>
+
+<p>Bộ nhớ của HNSW là vector gốc cộng các danh sách cạnh: khoảng $N\,(4d + 8M)$ byte cho tầng 0 (mỗi cạnh là một số nguyên 4 byte), các tầng trên không đáng kể. Với $d = 768$, $M = 16$: khoảng 3,2 KB mỗi vector, gần như toàn bộ là vector gốc. Vì thế HNSW nhanh và recall cao nhưng đắt RAM; muốn rẻ hơn thì ghép với SQ hoặc PQ.</p>
+
+<div class="callout info"><div class="icon">📐</div><div>
+Thực nghiệm cho thấy số bước của HNSW tăng xấp xỉ theo $\log N$, nhờ tầng trên cho phép nhảy xa. Nhưng xoá là điểm yếu của đồ thị: gỡ một nút có thể làm đứt đường đi. Milvus né vấn đề này bằng cách không sửa đồ thị khi xoá, chỉ đánh dấu bản ghi đã xoá trong bitset và dựng lại index khi compaction (mục 12).
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="indexes"><span class="num">9</span>DiskANN, GPU và cách chọn index</h2>
+
+<h3 id="diskann">DiskANN: khi dữ liệu lớn hơn RAM</h3>
+<p>DiskANN (Microsoft Research, NeurIPS 2019) dựng một đồ thị một tầng tên <b>Vamana</b>, được tối ưu để mỗi bước nhảy đi được xa, nên số bước, cũng là số lần đọc SSD, ít. Đồ thị và vector gốc nằm trên <b>SSD NVMe</b>; trong RAM chỉ giữ các mã PQ nhỏ để định hướng. Mỗi bước tìm kiếm đọc một khối nhỏ từ SSD chứa cả vector đầy đủ và danh sách láng giềng của một nút. Kết quả là chi phí RAM giảm nhiều lần trong khi độ trễ vẫn ở mức mili giây. Tham số tìm kiếm chính trong Milvus là <code>search_list</code>, tương tự <code>ef</code> của HNSW.</p>
+
+<h3 id="gpu">Index trên GPU</h3>
+<p>Từ các bản 2.3 và 2.4, Milvus tích hợp thư viện cuVS (trước đây là RAFT) của NVIDIA với GPU_IVF_FLAT, GPU_IVF_PQ, GPU_BRUTE_FORCE và <b>GPU_CAGRA</b>, một index đồ thị được thiết kế cho kiến trúc song song của GPU. GPU có lợi rõ khi thông lượng truy vấn rất cao hoặc khi cần build index nhanh; với tải nhỏ, chi phí GPU khó bù lại.</p>
+
+<h3 id="choose">Đường cong đánh đổi</h3>
+
+<div class="widget" id="w-tradeoff">
+  <div class="widget-head"><span class="widget-title">Recall và chi phí: bốn index trên cùng 4.000 vector</span></div>
+  <p class="widget-hint">Ba chỉ mục được dựng thật trong trình duyệt khi bạn cuộn tới đây (mất khoảng một giây). Mỗi đường là một index, mỗi chấm là một giá trị nprobe hoặc ef. Chọn index rồi kéo thanh trượt để đi dọc đường cong. Để ý đường IVF_PQ chững lại dưới 1: đó là trần recall do nén.</p>
+  <svg class="kf" viewBox="0 0 760 290"></svg>
+  <div class="controls">
+    <div class="seg" data-k="idx"><button data-v="ivf">IVF_FLAT</button><button data-v="pq">IVF_PQ</button><button data-v="hnsw" class="on">HNSW</button></div>
+    <label class="rg">Điểm trên đường cong <input type="range" min="0" max="10" value="3" data-k="pos"><output></output></label>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<p class="small muted">Trục ngang là số phép tính khoảng cách, một đại diện cho độ trễ, không phải mili giây đo thật. Trên dữ liệu thật và phần cứng thật, hình dạng các đường cong tương tự nhưng con số khác: hãy tự đo trên dữ liệu của bạn (ví dụ bằng bộ VectorDBBench do Zilliz mở mã).</p>
+
+<table class="t">
+<tr><th>Index</th><th>Bộ nhớ</th><th>Mạnh</th><th>Yếu / lưu ý</th></tr>
+<tr><td><b>FLAT</b></td><td>$N \cdot d \cdot 4$</td><td>recall 100%, không cần build</td><td>chậm khi $N$ lớn; hợp với dữ liệu nhỏ hoặc làm chuẩn để đo recall</td></tr>
+<tr><td><b>IVF_FLAT</b></td><td>≈ FLAT</td><td>đơn giản, build nhanh</td><td>không tiết kiệm bộ nhớ, recall nhạy với nprobe</td></tr>
+<tr><td><b>IVF_SQ8</b></td><td>≈ FLAT / 4</td><td>rẻ RAM, recall vẫn tốt</td><td>sai số nhỏ do nén</td></tr>
+<tr><td><b>IVF_PQ</b></td><td>rất nhỏ ($m \cdot \text{nbits}/8$ byte mỗi vector)</td><td>hàng tỷ vector trong RAM</td><td>trần recall; cần refine</td></tr>
+<tr><td><b>HNSW</b></td><td>FLAT + cạnh đồ thị</td><td>độ trễ thấp, recall cao, ổn định</td><td>đắt RAM, build chậm hơn IVF</td></tr>
+<tr><td><b>HNSW_SQ / HNSW_PQ</b></td><td>nhỏ hơn HNSW nhiều</td><td>cân bằng tốt</td><td>cần refine nếu muốn recall rất cao</td></tr>
+<tr><td><b>DiskANN</b></td><td>mã PQ trong RAM, còn lại trên SSD</td><td>dữ liệu lớn hơn RAM</td><td>cần SSD NVMe nhanh; độ trễ cao hơn HNSW trong RAM</td></tr>
+<tr><td><b>GPU_CAGRA</b></td><td>bộ nhớ GPU</td><td>thông lượng rất cao, build nhanh</td><td>chi phí GPU</td></tr>
+<tr><td><b>AUTOINDEX</b></td><td>tuỳ</td><td>để Milvus (hoặc Zilliz Cloud) tự chọn</td><td>ít kiểm soát</td></tr>
+</table>
+
+<!-- ======================================================= -->
+<h2 id="hybrid"><span class="num">10</span>Sparse vector, BM25 và hybrid search</h2>
+
+<p>Embedding thông thường là <b>dense</b>: 768 số, hầu hết khác 0. Một <b>sparse vector</b> thì có số chiều rất lớn (bằng cỡ từ điển, hàng chục nghìn tới hàng triệu) nhưng chỉ vài chục chiều khác 0, mỗi chiều ứng với một từ. Điểm <b>BM25</b> quen thuộc của máy tìm kiếm văn bản viết được dưới dạng tích vô hướng giữa sparse vector của truy vấn và của tài liệu:</p>
+
+<div class="eq">$$\text{BM25}(q, D) = \sum_{t \in q} \operatorname{IDF}(t)\cdot \frac{f(t, D)\,(k_1 + 1)}{f(t, D) + k_1\left(1 - b + b\,\dfrac{|D|}{\text{avgdl}}\right)}$$</div>
+
+<p>với $f(t,D)$ là số lần từ $t$ xuất hiện trong tài liệu $D$, $|D|$ là độ dài tài liệu, avgdl là độ dài trung bình, $k_1$ và $b$ là hai hằng số (thường $k_1 \approx 1{,}2$, $b \approx 0{,}75$). Từ Milvus 2.5, chỉ cần khai báo một trường VARCHAR có bật analyzer và một <b>function BM25</b>: Milvus tự tách từ, tự tính sparse vector khi insert, tự cập nhật thống kê IDF, và cho phép tìm bằng chính câu truy vấn dạng chữ. Index tương ứng là <code>SPARSE_INVERTED_INDEX</code> với độ đo <code>BM25</code>.</p>
+
+<h3 id="rrf">Hợp nhất hai danh sách: RRF</h3>
+
+<p>Hybrid search chạy song song nhiều truy vấn ANN (ví dụ một trên trường dense, một trên trường sparse BM25), mỗi cái trả về một danh sách xếp hạng, rồi <b>hợp nhất</b>. Khó khăn là điểm của hai bên không cùng thang đo: cosine nằm trong $[-1, 1]$, BM25 có thể là 3 hay 30. <b>Reciprocal Rank Fusion</b> (Cormack và cộng sự, SIGIR 2009) bỏ qua điểm, chỉ dùng thứ hạng:</p>
+
+<div class="eq">$$\text{RRF}(d) \;=\; \sum_{i \,=\, 1}^{n} \frac{1}{k + \operatorname{rank}_i(d)}, \qquad k = 60$$</div>
+
+<p>Tài liệu không có trong danh sách $i$ thì số hạng tương ứng bằng 0. Hằng số $k$ làm mềm phần thưởng cho hạng đầu: với $k = 60$, hạng 1 được $1/61$, hạng 10 vẫn được $1/70$, chênh nhau không nhiều. Tài liệu xuất hiện khá cao ở <b>cả hai</b> danh sách thường thắng tài liệu đứng đầu ở chỉ một danh sách.</p>
+
+<div class="widget" id="w-rrf">
+  <div class="widget-head"><span class="widget-title">Hybrid search: dense + BM25, hợp nhất bằng RRF hoặc trọng số</span></div>
+  <p class="widget-hint">Câu hỏi: "cách sửa lỗi Kafka client không kết nối được broker". Cột trái là kết quả theo embedding, cột giữa theo BM25, cột phải là danh sách hợp nhất (đường nối cho biết mỗi tài liệu đến từ đâu). Để ý D8 về MySQL: BM25 vẫn đưa nó vào top-6 chỉ vì trùng các từ "sửa lỗi kết nối", còn RRF đẩy nó xuống cuối. Ngược lại D3 không đứng đầu ở bên nào nhưng khá cao ở cả hai, nên được kéo lên. Kéo k về 1 rồi lên 200, tắt một danh sách, hoặc chuyển sang kiểu trọng số.</p>
+  <svg class="kf" viewBox="0 0 760 296"></svg>
+  <div class="controls">
+    <div class="seg" data-k="mode"><button data-v="rrf" class="on">RRFRanker</button><button data-v="weighted">WeightedRanker</button></div>
+    <label class="rg">k (RRF) <input type="range" min="1" max="200" value="60" data-k="k"><output></output></label>
+    <label class="rg">trọng số dense <input type="range" min="0" max="100" step="5" value="50" data-k="w"><output></output></label>
+  </div>
+  <div class="controls">
+    <label class="ck"><input type="checkbox" data-k="dense" checked> Dùng dense</label>
+    <label class="ck"><input type="checkbox" data-k="sparse" checked> Dùng BM25</label>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<p>Sau bước hợp nhất, nhiều hệ thống còn chạy thêm một model <b>reranker</b> (cross-encoder) trên vài chục ứng viên đầu: model đọc cùng lúc câu hỏi và từng đoạn văn nên chấm điểm chính xác hơn embedding, nhưng quá chậm để chạy trên cả kho dữ liệu. Milvus làm phần "tìm ứng viên nhanh"; reranker là bước tuỳ chọn phía sau.</p>
+
+<h3 id="filter">Tìm có lọc theo thuộc tính</h3>
+
+<p>Ngoài vector, mỗi bản ghi có các trường vô hướng (scalar): giá, danh mục, ngày tạo, tenant, cùng một trường JSON tuỳ ý. Một truy vấn kiểu "sản phẩm giống ảnh này, còn hàng, giá dưới 500 nghìn" viết là:</p>
+
+<pre class="code">client.search("products", data=[img_vec], limit=10,
+              filter='in_stock == true and price &lt; 500000 and category in ["giày", "dép"]')</pre>
+
+<p>Milvus làm theo kiểu <b>lọc trước</b> (pre-filtering): đánh giá biểu thức lọc trên từng segment để có một <b>bitset</b> đánh dấu bản ghi nào bị loại, gộp luôn với bitset của các bản ghi đã xoá, rồi chạy tìm kiếm vector và bỏ qua mọi bản ghi bị đánh dấu. Lọc trước bảo đảm luôn trả đủ $k$ kết quả hợp lệ nếu có, khác với lọc sau (tìm top-$k$ rồi mới lọc, có thể còn lại 2 kết quả).</p>
+
+<div class="callout warn"><div class="icon">🕸️</div><div>
+<p><b>Lọc và đồ thị không hợp nhau lắm.</b> HNSW vẫn phải đi qua các nút bị lọc làm "bàn đạp", chỉ không trả chúng về. Khi bộ lọc loại gần hết dữ liệu, beam search phải đi rất xa mới gom đủ $k$ nút hợp lệ, độ trễ tăng vọt và recall có thể giảm. Milvus tự xử lý trường hợp này: khi tỷ lệ bị lọc rất cao, nó chuyển sang quét brute force trên phần ít ỏi còn lại, vốn rẻ hơn.</p>
+<p>Các cách giúp lọc nhanh: tạo <b>scalar index</b> (INVERTED, BITMAP cho trường ít giá trị, STL_SORT cho số) trên trường hay lọc; dùng <b>partition key</b> cho trường gần như luôn có trong bộ lọc, như tenant (mục 12).</p>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="arch"><span class="num">11</span>Kiến trúc Milvus</h2>
+
+<p>Milvus có ba cách chạy, cùng một API: <b>Milvus Lite</b> (thư viện Python, dữ liệu trong một tệp, hợp để thử nghiệm), <b>Standalone</b> (một container Docker gồm mọi thành phần) và <b>Distributed</b> (nhiều nút trên Kubernetes). Zilliz Cloud là bản dịch vụ được quản lý. Kiến trúc dưới đây là bản Distributed của dòng 2.6; các bản trước có nhiều loại coordinator và node riêng hơn, nhưng ý tưởng giống nhau.</p>
+
+<div class="widget" id="w-arch">
+  <div class="widget-head"><span class="widget-title">Bốn lớp: truy cập, điều phối, xử lý, lưu trữ</span></div>
+  <p class="widget-hint">Bấm vào từng hộp để đọc vai trò của nó. Chọn chỉ xem đường ghi (chấm cam), đường đọc (chấm xanh) hoặc cả hai. Hộp mờ sau Query Node nhắc rằng có thể có nhiều query node.</p>
+  <svg class="kf" viewBox="0 0 760 345"></svg>
+  <div class="controls">
+    <div class="seg" data-k="mode"><button data-v="w">Đường ghi</button><button data-v="r">Đường đọc</button><button data-v="both" class="on">Cả hai</button></div>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<p>Ba nguyên tắc thiết kế đáng nhớ:</p>
+<ol class="steps">
+<li><b>Log là xương sống.</b> Mọi insert và delete được ghi vào WAL trước, kèm timestamp toàn cục. Nút nào cần dữ liệu thì đọc lại log: streaming node dựng growing segment từ log, nút mới khởi động thì phát lại log từ checkpoint. Đây chính là ý tưởng "log là nguồn sự thật" mà Kafka đã đưa ra cho cả hệ thống.</li>
+<li><b>Tách lưu trữ khỏi tính toán.</b> Dữ liệu bền nằm trên object storage; các nút tính toán gần như không giữ trạng thái riêng. Một query node chết thì coordinator giao segment của nó cho nút khác, nút đó tải lại từ S3.</li>
+<li><b>Tách đọc khỏi ghi.</b> Đường ghi (proxy → streaming node → WAL) và đường đọc (proxy → query node) co giãn độc lập. Việc nặng như build index và compaction chạy ở data node, không tranh tài nguyên với truy vấn.</li>
+</ol>
+
+<div class="callout info"><div class="icon">🧩</div><div>
+Dữ liệu của một collection được chia thành các <b>shard</b>, mỗi shard ứng với một kênh trong WAL (virtual channel). Insert được chia theo hash của khoá chính vào các shard. Số shard đặt lúc tạo collection; nó quyết định độ song song của đường ghi chứ không phải của đường đọc, nên đa số trường hợp để mặc định là đủ.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="data"><span class="num">12</span>Collection, partition và segment</h2>
+
+<p>Mô hình dữ liệu của Milvus quen thuộc với người dùng database:</p>
+<ul>
+<li><b>Collection</b> giống một bảng, có <b>schema</b>: một khoá chính (INT64 hoặc VARCHAR), một hay nhiều trường vector (FLOAT_VECTOR, FLOAT16/BFLOAT16, INT8, BINARY, SPARSE_FLOAT_VECTOR), và các trường scalar (số, chuỗi, bool, mảng, JSON). Có thể bật dynamic field để nhận thêm trường ngoài schema.</li>
+<li><b>Partition</b> chia collection theo logic, ví dụ theo tháng. Tìm kiếm có thể chỉ định partition để bỏ qua phần còn lại.</li>
+<li><b>Partition key</b> là cách tự động hơn: chọn một trường (thường là <code>tenant_id</code>), Milvus băm giá trị trường đó vào một số partition cố định. Truy vấn có <code>filter='tenant_id == "acme"'</code> chỉ chạm tới partition chứa acme. Đây là cách phổ biến để phục vụ hàng nghìn tới hàng triệu tenant trong một collection.</li>
+</ul>
+
+<h3 id="segment">Segment: đơn vị lưu trữ thật</h3>
+
+<p>Bên dưới, mỗi partition của mỗi shard là một dãy <b>segment</b>, mỗi segment là một khối vài trăm MB tới khoảng 1 GB dữ liệu. Vòng đời của một segment:</p>
+<ol class="steps">
+<li><b>Growing</b>: segment đang nhận dữ liệu mới, nằm trong bộ nhớ của streaming node. Chưa có index đầy đủ: tìm kiếm trên nó là quét tuần tự, hoặc dùng một index tạm (interim index) nhẹ.</li>
+<li><b>Sealed</b>: khi đủ lớn, khi để lâu không ai ghi, hoặc khi ai đó gọi <code>flush()</code>, segment bị đóng lại, không nhận thêm dữ liệu.</li>
+<li><b>Flushed</b>: dữ liệu được ghi xuống object storage dưới dạng <b>binlog</b>, lưu theo cột (mỗi trường một tệp).</li>
+<li><b>Indexed</b>: data node build index (HNSW, IVF…) cho riêng segment đó, lưu file index lên object storage, rồi query node nạp segment và index để phục vụ tìm kiếm.</li>
+</ol>
+
+<p>Một truy vấn chạy trên <b>mọi segment</b> liên quan, mỗi segment trả về top-$k$ của riêng nó, rồi các kết quả được gộp lại. Index theo từng segment là thiết kế chủ chốt: dữ liệu mới không bắt index cũ dựng lại, và build index được chia nhỏ ra nhiều máy.</p>
+
+<div class="widget" id="w-segment">
+  <div class="widget-head"><span class="widget-title">Vòng đời segment, xoá và compaction</span></div>
+  <p class="widget-hint">Mỗi ô cam là một bản ghi, mỗi segment chứa tối đa 10 bản ghi. Bật "Tự ghi" và xem segment được seal, flush, build index. Rồi bấm "Xoá 2 bản ghi" vài lần: bản ghi chỉ bị gạch chéo, file deltalog đỏ xuất hiện dưới object storage. Bấm "Flush" nhiều lần liền để tạo các segment nhỏ, rồi chạy compaction.</p>
+  <svg class="kf" viewBox="0 0 760 300"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="write">✎ Ghi 3 bản ghi</button>
+    <label class="ck"><input type="checkbox" data-k="auto"> Tự ghi</label>
+    <button class="btn" data-a="del">🗑 Xoá 2 bản ghi</button>
+    <button class="btn" data-a="flush">⤓ Flush</button>
+    <button class="btn" data-a="compact">🧹 Compaction</button>
+    <button class="btn" data-a="search">🔎 Tìm</button>
+    <button class="btn" data-a="reset">Làm lại</button>
+  </div>
+  <div class="readout"><div class="stats"></div><div class="evlog"></div></div>
+</div>
+
+<h3 id="delete">Xoá và compaction</h3>
+
+<p>Segment đã seal là <b>bất biến</b>: không sửa tại chỗ. Một lệnh delete được ghi vào WAL như mọi thay đổi khác, rồi lưu thành <b>deltalog</b> (từ 2.4, các bản ghi xoá được gom vào một loại segment riêng gọi là L0). Lúc tìm kiếm, các khoá đã xoá được chuyển thành bitset để bỏ qua, giống hệt cơ chế lọc. <b>Upsert</b> là delete cộng insert.</p>
+
+<p><b>Compaction</b> chạy nền ở data node và giải quyết hai vấn đề:</p>
+<ul>
+<li>Segment có nhiều bản ghi đã xoá vẫn tốn chỗ và làm tìm kiếm chậm (phải duyệt rồi bỏ qua). Compaction viết lại segment không còn các bản ghi đó.</li>
+<li>Nhiều segment nhỏ (do flush quá thường xuyên, hoặc sau khi xoá nhiều) nghĩa là nhiều index nhỏ, mỗi truy vấn phải tìm trên nhiều segment hơn. Compaction gộp chúng lại.</li>
+</ul>
+<p>Segment mới sinh ra từ compaction được build index lại, rồi thay thế segment cũ một cách nguyên tử.</p>
+
+<div class="callout warn"><div class="icon">⚠️</div><div>
+<p><b>Đừng gọi <code>flush()</code> sau mỗi lần insert.</b> Milvus tự seal segment khi đủ lớn. Gọi flush liên tục tạo ra vô số segment tí hon, compaction chạy không kịp, tìm kiếm chậm đi. Dữ liệu vừa insert vẫn tìm thấy được mà không cần flush (xem mục 13).</p>
+<p><b>Phải <code>load</code> trước khi tìm.</b> Collection cần được nạp lên query node trước khi search hoặc query. Collection lớn mà chỉ thỉnh thoảng dùng thì có thể <code>release</code> để trả lại bộ nhớ, hoặc bật mmap để dữ liệu nằm trên đĩa.</p>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="consistency"><span class="num">13</span>Nhất quán: vừa ghi xong có tìm thấy không?</h2>
+
+<p>Trong một hệ phân tán, nút nhận ghi và nút phục vụ đọc là hai máy khác nhau. Dữ liệu cần một chút thời gian để chảy từ WAL tới nút đọc. Câu hỏi "vừa insert xong, search ngay có thấy không?" có câu trả lời: <b>tuỳ mức nhất quán bạn chọn</b>.</p>
+
+<h3 id="tso">Timestamp và service time</h3>
+<p>Mọi thao tác ghi được gán một <b>timestamp</b> từ bộ cấp phát toàn cục (TSO) của coordinator. Timestamp của Milvus là dạng lai: phần vật lý là thời gian tính bằng mili giây, dịch trái 18 bit, cộng một bộ đếm logic cho các sự kiện trong cùng mili giây. Bên cạnh dữ liệu, WAL định kỳ mang các <b>time tick</b>: lời hứa "mọi ghi có timestamp nhỏ hơn $t$ đều đã ở trong log". Mỗi nút đọc theo dõi <b>service time</b> của mình: timestamp lớn nhất mà nó chắc chắn đã áp dụng đủ dữ liệu.</p>
+
+<p>Mỗi truy vấn mang một <b>guarantee timestamp</b> $t_g$. Nút đọc chỉ thực thi truy vấn khi</p>
+<div class="eq">$$t_{\text{service}} \;\ge\; t_g$$</div>
+<p>và chờ nếu chưa đủ. Bốn mức nhất quán chỉ khác nhau ở cách chọn $t_g$:</p>
+
+<table class="t">
+<tr><th>Mức</th><th>Guarantee timestamp $t_g$</th><th>Bảo đảm</th><th>Cái giá</th></tr>
+<tr><td><b>Strong</b></td><td>timestamp mới nhất từ TSO lúc gửi truy vấn</td><td>thấy mọi ghi đã hoàn tất trước khi truy vấn được gửi</td><td>luôn phải chờ nút đọc đuổi kịp</td></tr>
+<tr><td><b>Bounded</b> (mặc định)</td><td>thời điểm gửi trừ một khoảng dung sai (<code>gracefulTime</code>, mặc định vài giây)</td><td>dữ liệu cũ tối đa bằng khoảng dung sai</td><td>có thể chưa thấy ghi rất mới</td></tr>
+<tr><td><b>Session</b></td><td>timestamp lần ghi cuối của chính client này</td><td>đọc được dữ liệu mình vừa ghi (read your writes)</td><td>không bảo đảm thấy ghi của client khác</td></tr>
+<tr><td><b>Eventually</b></td><td>rất nhỏ (gần như 0)</td><td>không chờ gì, sớm muộn cũng thấy</td><td>nhanh nhất, có thể cũ nhất</td></tr>
+</table>
+
+<div class="widget" id="w-consistency">
+  <div class="widget-head"><span class="widget-title">Guarantee timestamp và service time trên một dòng thời gian</span></div>
+  <p class="widget-hint">Thời gian trôi từ trái sang phải. Thanh xanh lá là phần dữ liệu query node đã áp dụng, luôn trễ sau "bây giờ" một khoảng bằng độ trễ đồng bộ. Bấm <b>A ghi rồi tìm ngay</b> với từng mức. Strong luôn thấy nhưng phải chờ; Eventually không chờ nhưng thường không thấy; Session thấy bản ghi của A mà vẫn không phải chờ ghi của B; Bounded tuỳ dung sai so với độ trễ.</p>
+  <svg class="kf" viewBox="0 0 760 285"></svg>
+  <div class="controls">
+    <div class="seg" data-k="lvl"><button data-v="strong">Strong</button><button data-v="bounded" class="on">Bounded</button><button data-v="session">Session</button><button data-v="eventually">Eventually</button></div>
+  </div>
+  <div class="controls">
+    <button class="btn primary" data-a="ws">✎🔎 A ghi rồi tìm ngay</button>
+    <button class="btn" data-a="write">✎ A ghi</button>
+    <button class="btn" data-a="search">🔎 A tìm</button>
+    <label class="ck"><input type="checkbox" data-k="autob" checked> B ghi liên tục</label>
+  </div>
+  <div class="controls">
+    <label class="rg">Độ trễ đồng bộ <input type="range" min="1" max="30" value="10" data-k="lag"><output></output></label>
+    <label class="rg">Dung sai Bounded <input type="range" min="0" max="50" value="20" data-k="grace"><output></output></label>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<div class="callout tip"><div class="icon">💡</div><div>
+Mức nhất quán có thể đặt khi tạo collection và ghi đè cho từng truy vấn. Với RAG hay tìm kiếm sản phẩm, Bounded hoặc Eventually là hợp lý: vài giây chậm trễ không ai nhận ra. Dùng Session khi luồng nghiệp vụ là "người dùng vừa tải tài liệu lên và hỏi ngay về nó". Dùng Strong cho test tự động và những chỗ thật sự cần, vì mọi truy vấn đều phải chờ.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="rag"><span class="num">14</span>RAG từ đầu tới cuối</h2>
+
+<p>Ghép mọi thứ lại, một hệ thống hỏi đáp trên tài liệu nội bộ trông như sau:</p>
+
+<div class="flow">
+  <span class="box">Tài liệu (PDF, wiki, ticket)</span><span class="arr">→</span>
+  <span class="box">Cắt thành đoạn 200–800 token, có chồng lấn</span><span class="arr">→</span>
+  <span class="box">Model embedding → vector</span><span class="arr">→</span>
+  <span class="box">Insert vào Milvus: vector + text + metadata</span>
+</div>
+<div class="flow" style="margin-top:10px">
+  <span class="box">Câu hỏi</span><span class="arr">→</span>
+  <span class="box">Cùng model embedding → $q$</span><span class="arr">→</span>
+  <span class="box">Hybrid search (dense + BM25), lọc theo quyền</span><span class="arr">→</span>
+  <span class="box">Rerank (tuỳ chọn)</span><span class="arr">→</span>
+  <span class="box">Top 5–10 đoạn vào prompt</span><span class="arr">→</span>
+  <span class="box">LLM trả lời, trích nguồn</span>
+</div>
+
+<p>Những chỗ hay hỏng, xếp theo mức độ thường gặp:</p>
+<ol class="steps">
+<li><b>Cắt đoạn kém.</b> Đoạn quá dài thì vector bị "loãng" vì trộn nhiều ý; quá ngắn thì mất ngữ cảnh. Cắt giữa bảng hay giữa câu thì đoạn vô nghĩa. Đây thường là nguyên nhân số một của câu trả lời tệ, trước cả chuyện chọn index.</li>
+<li><b>Lệch model.</b> Truy vấn và tài liệu phải được embed bằng <b>cùng một model</b>, cùng phiên bản. Đổi model là phải embed lại toàn bộ kho; vector của hai model khác nhau không so được với nhau. Một cách làm an toàn là tạo collection mới, nạp song song, rồi chuyển truy cập bằng alias.</li>
+<li><b>Thiếu từ khoá.</b> Câu hỏi chứa mã sản phẩm, tên riêng, số hiệu lỗi thì dense search hay trượt. Thêm BM25 và RRF.</li>
+<li><b>Quên phân quyền.</b> Lọc theo tenant hoặc nhóm quyền phải nằm <b>trong</b> truy vấn Milvus (filter, partition key), không phải lọc sau khi đã lấy top-$k$, nếu không vừa lộ dữ liệu vừa thiếu kết quả.</li>
+<li><b>Recall của index.</b> Chỉ đáng lo khi các điểm trên đã ổn. Đo recall bằng cách so với FLAT trên một mẫu truy vấn, rồi vặn ef hoặc nprobe.</li>
+</ol>
+
+<!-- ======================================================= -->
+<h2 id="cheatsheet"><span class="num">15</span>Tóm tắt và cẩm nang</h2>
+
+<div class="summary">
+  <h3>Mười câu nhớ về Milvus</h3>
+  <ol>
+    <li>Embedding biến ý nghĩa thành vị trí; tìm kiếm ngữ nghĩa là tìm láng giềng gần nhất.</li>
+    <li>Dùng đúng độ đo của model. Vector đã chuẩn hoá thì L2, IP và cosine cho cùng thứ tự.</li>
+    <li>Brute force tốn $O(Nd)$ mỗi truy vấn: ổn tới vài trăm nghìn vector, không ổn ở hàng chục triệu.</li>
+    <li>ANN đổi một chút recall lấy tốc độ. recall@$k$ = $|R \cap G|/k$, đo bằng cách so với FLAT.</li>
+    <li>IVF chia ô bằng k-means, nprobe là số ô được dò. Sai ở biên ô.</li>
+    <li>PQ cắt vector thành $m$ khúc, mỗi khúc thay bằng một chỉ số; ADC tra bảng thay vì nhân. Có trần recall, cần refine.</li>
+    <li>HNSW đi tham lam từ tầng thưa xuống tầng dày; ef là độ rộng beam. Nhanh, chính xác, đắt RAM.</li>
+    <li>Hybrid search = dense + BM25, hợp nhất bằng RRF $\sum 1/(60 + \text{rank})$.</li>
+    <li>Dữ liệu sống trong segment: growing → sealed → flushed → indexed; xoá là bitset, dọn thật nhờ compaction.</li>
+    <li>Mức nhất quán chọn guarantee timestamp: Strong chờ, Eventually không chờ, Session đọc được chính mình, Bounded ở giữa.</li>
+  </ol>
+</div>
+
+<h3 id="code">pymilvus: một collection cho RAG có hybrid search</h3>
+<pre class="code">from pymilvus import (MilvusClient, DataType, Function, FunctionType,
+                      AnnSearchRequest, RRFRanker)
+
+client = MilvusClient(uri="http://localhost:19530")   <span class="c"># hoặc "rag.db" để chạy Milvus Lite</span>
+
+<span class="c"># 1. Schema: khoá chính, text (có analyzer cho BM25), tenant làm partition key, 2 trường vector</span>
+schema = client.create_schema(auto_id=True)
+schema.add_field("id", DataType.INT64, is_primary=True)
+schema.add_field("text", DataType.VARCHAR, max_length=8192, enable_analyzer=True)
+schema.add_field("tenant", DataType.VARCHAR, max_length=64, is_partition_key=True)
+schema.add_field("dense", DataType.FLOAT_VECTOR, dim=768)
+schema.add_field("sparse", DataType.SPARSE_FLOAT_VECTOR)
+schema.add_function(Function(name="bm25", function_type=FunctionType.BM25,
+                             input_field_names=["text"], output_field_names=["sparse"]))
+
+<span class="c"># 2. Index: HNSW cho dense, inverted index cho BM25</span>
+idx = client.prepare_index_params()
+idx.add_index(field_name="dense", index_type="HNSW", metric_type="COSINE",
+              params={"M": 16, "efConstruction": 200})
+idx.add_index(field_name="sparse", index_type="SPARSE_INVERTED_INDEX", metric_type="BM25")
+client.create_collection("docs", schema=schema, index_params=idx,
+                         consistency_level="Bounded")       <span class="c"># tạo xong là đã load</span>
+
+<span class="c"># 3. Insert: không cần đưa "sparse", Milvus tự tính từ "text"</span>
+client.insert("docs", [{"text": chunk, "tenant": "acme", "dense": embed(chunk)}
+                       for chunk in chunks])
+
+<span class="c"># 4. Tìm dense có lọc</span>
+hits = client.search("docs", data=[embed(question)], anns_field="dense", limit=10,
+                     filter='tenant == "acme"',
+                     search_params={"metric_type": "COSINE", "params": {"ef": 64}},
+                     output_fields=["text"])
+
+<span class="c"># 5. Hybrid: dense + BM25 (truy vấn BM25 là chính câu hỏi dạng chữ), hợp nhất bằng RRF</span>
+reqs = [AnnSearchRequest(data=[embed(question)], anns_field="dense",
+                         param={"metric_type": "COSINE", "params": {"ef": 64}},
+                         limit=30, expr='tenant == "acme"'),
+        AnnSearchRequest(data=[question], anns_field="sparse",
+                         param={"metric_type": "BM25"}, limit=30, expr='tenant == "acme"')]
+hits = client.hybrid_search("docs", reqs, ranker=RRFRanker(60), limit=10,
+                            output_fields=["text"])</pre>
+
+<p class="small muted">Tên tham số có thể thay đổi nhẹ giữa các bản pymilvus; hãy đối chiếu với tài liệu của đúng phiên bản bạn dùng. <code>embed()</code> là hàm gọi model embedding của bạn.</p>
+
+<h3 id="params">Chọn tham số: điểm xuất phát</h3>
+<table class="t">
+<tr><th>Index</th><th>Build</th><th>Search</th><th>Gợi ý ban đầu</th></tr>
+<tr><td>HNSW</td><td><code>M</code>, <code>efConstruction</code></td><td><code>ef</code> (≥ limit)</td><td>M = 16–32, efConstruction = 200, ef bắt đầu từ 64 rồi đo recall</td></tr>
+<tr><td>IVF_FLAT / IVF_SQ8</td><td><code>nlist</code></td><td><code>nprobe</code></td><td>nlist ≈ $4\sqrt{N}$ của mỗi segment, nprobe bắt đầu từ 16–32</td></tr>
+<tr><td>IVF_PQ</td><td><code>nlist</code>, <code>m</code>, <code>nbits</code></td><td><code>nprobe</code></td><td>m sao cho $d/m$ từ 4 tới 16, nbits = 8; bật refine nếu cần recall cao</td></tr>
+<tr><td>DiskANN</td><td>(mặc định)</td><td><code>search_list</code></td><td>search_list ≥ limit, tăng dần tới khi đạt recall</td></tr>
+<tr><td>GPU_CAGRA</td><td><code>intermediate_graph_degree</code>, <code>graph_degree</code></td><td><code>itopk_size</code></td><td>để mặc định, chỉnh itopk_size theo recall</td></tr>
+<tr><td>SPARSE_INVERTED_INDEX</td><td>—</td><td><code>drop_ratio_search</code></td><td>để 0, tăng nhẹ nếu cần nhanh hơn</td></tr>
+</table>
+
+<h3 id="whennot">Khi nào không cần Milvus</h3>
+<table class="t">
+<tr><th>Tình huống</th><th>Lựa chọn hợp lý hơn</th></tr>
+<tr><td>Vài chục nghìn tới vài trăm nghìn vector, một tiến trình</td><td>numpy hoặc Faiss trong bộ nhớ, brute force. Đơn giản, chính xác 100%.</td></tr>
+<tr><td>Đã dùng Postgres, dữ liệu vector vừa phải, cần join với bảng nghiệp vụ và transaction</td><td><b>pgvector</b> (có HNSW và IVFFlat). Một hệ thống thay vì hai, không phải đồng bộ dữ liệu.</td></tr>
+<tr><td>Đã có Elasticsearch / OpenSearch cho full-text, vector chỉ là phần phụ</td><td>Dùng kNN có sẵn của chúng.</td></tr>
+<tr><td>Thử nghiệm, notebook, demo</td><td>Milvus Lite: cùng API, chuyển lên Standalone hay Distributed về sau không phải sửa code.</td></tr>
+<tr><td>Hàng chục triệu tới hàng tỷ vector, ghi liên tục, nhiều tenant, cần co giãn đọc và ghi riêng</td><td>Đây là chỗ Milvus (hoặc Zilliz Cloud) đáng công vận hành.</td></tr>
+</table>
+
+<div class="callout ok"><div class="icon">✅</div><div>
+Bất kể chọn gì: giữ một tập truy vấn mẫu, tính top-$k$ chính xác bằng brute force một lần, và đo recall@$k$ của hệ thống thật trên tập đó mỗi khi đổi model, đổi index hay đổi tham số. Không có con số này thì mọi quyết định về index đều là đoán.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="references">Tài liệu tham khảo</h2>
+<ol class="refs">
+<li>J. Wang và cộng sự, “Milvus: A Purpose-Built Vector Data Management System”, <em>SIGMOD</em>, 2021. (Mục 1, 11.)</li>
+<li>R. Guo và cộng sự, “Manu: A Cloud Native Vector Database Management System”, <em>VLDB</em>, 2022. (Mục 1, 11, 12, 13: kiến trúc Milvus 2.x, log làm xương sống, mức nhất quán.)</li>
+<li>Tài liệu Milvus: milvus.io/docs, các phần <em>Architecture</em>, <em>Consistency Level</em>, <em>Index Explained</em>, <em>Full Text Search</em>, <em>Hybrid Search</em>, <em>Filtered Search</em>. (Mục 6–15.)</li>
+<li>H. Jégou, M. Douze, C. Schmid, “Product Quantization for Nearest Neighbor Search”, <em>IEEE TPAMI</em>, 2011. (Mục 6, 7.)</li>
+<li>Y. A. Malkov, D. A. Yashunin, “Efficient and Robust Approximate Nearest Neighbor Search Using Hierarchical Navigable Small World Graphs”, <em>IEEE TPAMI</em>, 2018 (arXiv 2016). (Mục 8.)</li>
+<li>S. J. Subramanya và cộng sự, “DiskANN: Fast Accurate Billion-point Nearest Neighbor Search on a Single Node”, <em>NeurIPS</em>, 2019. (Mục 9.)</li>
+<li>J. Johnson, M. Douze, H. Jégou, “Billion-scale similarity search with GPUs”, <em>IEEE Transactions on Big Data</em>, 2019 (Faiss). (Mục 1, 9.)</li>
+<li>K. Beyer, J. Goldstein, R. Ramakrishnan, U. Shaft, “When Is ‘Nearest Neighbor’ Meaningful?”, <em>ICDT</em>, 1999. (Mục 3.)</li>
+<li>G. V. Cormack, C. L. A. Clarke, S. Büttcher, “Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods”, <em>SIGIR</em>, 2009. (Mục 10.)</li>
+<li>S. Robertson, H. Zaragoza, “The Probabilistic Relevance Framework: BM25 and Beyond”, <em>Foundations and Trends in IR</em>, 2009. (Mục 10.)</li>
+<li>P. Lewis và cộng sự, “Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks”, <em>NeurIPS</em>, 2020. (Mục 1, 14.)</li>
+<li>T. Mikolov và cộng sự, “Efficient Estimation of Word Representations in Vector Space”, 2013. (Mục 1, 2.)</li>
+</ol>
+
+<footer class="page">
+Các mô phỏng chạy thuật toán thật (k-means, IVF, product quantization với ADC, HNSW với heuristic chọn láng giềng, RRF) trên dữ liệu tổng hợp ít chiều, sinh từ bộ sinh số ngẫu nhiên có seed. Chúng cho thấy cơ chế và hình dạng các đánh đổi, không phải số đo hiệu năng của Milvus. Mô phỏng kiến trúc, segment và nhất quán là mô hình đơn giản hoá, thời gian được thu nhỏ.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>

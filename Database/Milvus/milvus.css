@@ -1,0 +1,35 @@
+/* ==========================================================
+   Milvus — style riêng của bài
+   Quy ước màu:  truy vấn --c1 xanh dương · vector dữ liệu --c2 cam
+                 kết quả tìm được --c3 xanh lá · cấu trúc index (tâm cụm, đồ thị) --c4 tím
+                 bỏ sót / lỗi --red · bước hiện tại --gold
+   ========================================================== */
+:root { --c5: #0f9d8f; --on-fill: #fff; }
+
+.sym-q { color: var(--c1); } .sym-vec { color: var(--c2); } .sym-res { color: var(--c3); } .sym-idx { color: var(--c4); }
+.sym-miss { color: var(--red); }
+
+   
+   
+   
+
+    
+
+  
+
+ 
+
+.cover.mcover { background: var(--paper); }
+.cover.mcover svg { width: 100%; height: 100%; }
+@media (prefers-reduced-motion: reduce) { .cover.mcover svg * { transition: none !important; } }
+
+/* thẻ lợi ích */
+.bencards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 18px 0 24px; }
+.bencards > div { background: var(--paper); border: 1px solid var(--faint); border-top: 3px solid var(--c); border-radius: 12px; padding: 12px 16px; box-shadow: var(--shadow); }
+.bencards b { display: block; margin-bottom: 4px; }
+.bencards p { margin: 0; font-size: 15px; color: var(--muted); line-height: 1.55; }
+@media (max-width: 640px) { .bencards { grid-template-columns: 1fr; } }
+
+/* khung có thể bấm vào */
+.widget svg.kf.clickable { cursor: crosshair; }
+.readout .small + .small { margin-top: 3px; }

@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="mongo" data-page="mongo">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>MongoDB: cơ sở dữ liệu lưu cả hồ sơ trong một tập</title>
+<meta name="description" content="MongoDB hoạt động thế nào: mô hình document và BSON, ObjectId, nhúng hay tham chiếu, WiredTiger với cache, MVCC, checkpoint và journal, index B-tree và quy tắc ESR, query planner và explain, aggregation pipeline, replica set với oplog, write concern, bầu primary và rollback, sharding với shard key, chunk và balancer, transaction và change stream. Có mô phỏng tương tác.">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="mongo.css?v=10">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="mongo.js?v=10"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <h4>MongoDB</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Kỹ thuật · Cơ sở dữ liệu · Hệ phân tán</p>
+  <h1>MongoDB: cơ sở dữ liệu lưu cả hồ sơ trong một tập</h1>
+  <p class="lead">Ở một phòng khám kiểu cũ, thông tin của bạn nằm rải rác: tên tuổi ở sổ tiếp đón, đơn thuốc ở quầy dược, kết quả xét nghiệm ở phòng lab, muốn xem đủ thì phải đi gom từ ba nơi. Ở phòng khám kiểu mới, mỗi bệnh nhân có một tập hồ sơ, mọi thứ liên quan kẹp chung vào đó, rút ra một lần là đọc được hết. MongoDB là phòng khám kiểu thứ hai: dữ liệu được cất thành từng <b>document</b> trọn vẹn, có cấu trúc lồng nhau giống hệt đối tượng trong code. Phần còn lại của bài là chuyện làm sao để những tập hồ sơ ấy tìm được nhanh, không mất khi mất điện, được chép sang nhiều máy và chia ra cho cả trăm máy cùng giữ.</p>
+  <p class="byline">Tác giả: <span class="author">hoangvifx</span></p>
+</header>
+
+<figure class="cover mcover" aria-hidden="true"><svg class="kf" id="cover" viewBox="0 0 780 230" preserveAspectRatio="xMidYMid meet"></svg></figure>
+<p class="cover-cap">Ứng dụng ghi các document vào primary. Primary ghi mỗi thay đổi thành một dòng trong oplog, và hai secondary liên tục kéo oplog về để phát lại, nên ba máy giữ cùng một dữ liệu.</p>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="flow">
+    <span class="box">Vì sao cần: đối tượng lồng nhau ≠ bảng phẳng</span><span class="arr">→</span>
+    <span class="box">Document BSON, nhúng dữ liệu đọc cùng nhau</span><span class="arr">→</span>
+    <span class="box">WiredTiger: B-tree, cache, journal, checkpoint</span><span class="arr">→</span>
+    <span class="box">Index đúng thứ tự (ESR) + explain</span><span class="arr">→</span>
+    <span class="box">Replica set: oplog, write concern, bầu primary</span><span class="arr">→</span>
+    <span class="box">Sharding: shard key quyết định tất cả</span>
+  </div>
+</div>
+
+<div class="callout info"><div class="icon">🎨</div><div>
+<b>Quy ước màu</b> dùng trong mọi hình:
+<span class="sym sym-app">ứng dụng, truy vấn</span> ·
+<span class="sym sym-doc">document</span> ·
+<span class="sym sym-pri">primary, kết quả</span> ·
+<span class="sym sym-sec">secondary, shard</span> ·
+<span class="sym sym-idx">index</span> ·
+<span class="sym sym-log">oplog, journal</span> ·
+<span class="sym sym-err">lỗi, rollback</span>.
+Mọi khung có nút bấm đều là mô phỏng chạy được: đổi tham số, làm sập máy, xem số liệu thay đổi.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="history"><span class="num">1</span>Lịch sử: từ quảng cáo trực tuyến tới "humongous"</h2>
+
+<p>MongoDB ra đời từ nỗi khổ của những người đã từng phải kéo cơ sở dữ liệu quan hệ đi xa hơn sức của nó.</p>
+
+<h3 id="doubleclick">DoubleClick và công ty 10gen</h3>
+
+<p>Cuối thập niên 1990, <b>DoubleClick</b> là một trong những mạng quảng cáo trực tuyến lớn nhất, theo lời kể của chính những người sáng lập thì phải phục vụ hàng trăm nghìn lượt hiển thị quảng cáo mỗi giây. Dwight Merriman (đồng sáng lập, CTO) và Kevin Ryan (CEO) đã chứng kiến đội ngũ của mình phải tự viết đủ loại kho dữ liệu riêng vì các hệ quan hệ thời đó không mở rộng ngang được. Năm 2007, khi DoubleClick đang được bán cho Google (thương vụ hoàn tất năm 2008), hai người cùng Eliot Horowitz lập công ty <b>10gen</b>.</p>
+
+<p>Ý định ban đầu của 10gen là làm một nền tảng đám mây kiểu "platform as a service", trong đó có một cơ sở dữ liệu tự viết. Nền tảng không thành, còn cơ sở dữ liệu thì được nhiều người hỏi tới hơn cả. Năm 2009 họ tách phần đó ra, mở mã nguồn và đặt tên <b>MongoDB</b>, lấy từ chữ <i>humongous</i> (khổng lồ). Năm 2013 công ty đổi tên thành MongoDB Inc., và năm 2017 lên sàn chứng khoán.</p>
+
+<p>Thời điểm ấy trùng với làn sóng <b>NoSQL</b>: Google đã công bố Bigtable (2006), Amazon công bố Dynamo (2007), Facebook mở mã Cassandra (2008). Web 2.0 và điện thoại thông minh tạo ra lượng dữ liệu và lượng người dùng mà một máy chủ quan hệ to không gánh nổi. Trong làn sóng đó, MongoDB chọn một vị trí riêng: không chỉ là kho key–value tối giản, mà giữ lại những thứ lập trình viên quen dùng như truy vấn theo trường bất kỳ, index phụ, cập nhật từng phần, chỉ bỏ đi join và schema cứng.</p>
+
+<div class="widget" id="w-history">
+  <div class="widget-head"><span class="widget-title">Dòng thời gian của MongoDB</span></div>
+  <p class="widget-hint">Bấm vào từng mốc, hoặc bấm ▶ để tự chạy. Màu cho biết loại mốc: tím là công ty và giấy phép, xanh dương là lưu trữ và độ bền, cam là tính năng truy vấn, xanh ngọc là phân tán và vận hành.</p>
+  <svg class="kf" viewBox="0 0 760 210"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="play">▶ Tự chạy</button>
+    <button class="btn" data-a="prev">← Trước</button>
+    <button class="btn" data-a="next">Sau →</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<h3 id="growing">Những năm tranh cãi và quá trình trưởng thành</h3>
+
+<p>MongoDB những năm đầu nổi tiếng vì dễ dùng, nhưng cũng mang tiếng vì vài lựa chọn mặc định rất mạo hiểm:</p>
+<ul>
+<li><b>Ghi kiểu "bắn rồi quên"</b>: trước cuối năm 2012, driver mặc định không chờ server xác nhận lượt ghi. Benchmark trông rất đẹp, nhưng lỗi ghi có thể trôi qua mà ứng dụng không hề biết. Từ cuối 2012, driver mới mặc định chờ xác nhận, và từ bản 5.0 (2021) mặc định là chờ <b>đa số</b> replica xác nhận.</li>
+<li><b>Khoá toàn cục</b>: engine lưu trữ đầu tiên (MMAPv1, ánh xạ thẳng tệp vào bộ nhớ) có một khoá cho cả tiến trình, sau đó thu lại thành khoá theo database (2.2) rồi theo collection (3.0). Chỉ khi có WiredTiger thì mới có khoá theo từng document.</li>
+<li><b>Các bài kiểm thử Jepsen</b> (2013, 2015, 2020) của Kyle Kingsbury chỉ ra những trường hợp mất dữ liệu hoặc đọc dữ liệu bẩn khi mạng bị chia cắt, chủ yếu với cấu hình đọc ghi yếu. Mỗi lần như vậy MongoDB lại siết lại giao thức và mặc định.</li>
+</ul>
+
+<p>Bước ngoặt kỹ thuật lớn nhất là năm 2014, MongoDB mua lại <b>WiredTiger</b>, công ty của Keith Bostic và Michael Cahill, hai người từng làm Berkeley DB. WiredTiger thành storage engine tuỳ chọn ở bản 3.0 và <b>mặc định từ bản 3.2</b> (2015). Nhờ nền móng đó, bản 4.0 (2018) có <b>transaction nhiều document</b> trên replica set, bản 4.2 (2019) mở rộng ra cluster nhiều shard.</p>
+
+<h3 id="license">Chuyện giấy phép</h3>
+
+<p>Tháng 10 năm 2018, MongoDB đổi từ AGPL sang <b>SSPL</b> (Server Side Public License), một giấy phép tự soạn: ai đem MongoDB ra bán thành dịch vụ thì phải công bố mã nguồn của toàn bộ phần mềm vận hành dịch vụ đó. Mục tiêu là chặn các nhà cung cấp đám mây bán lại MongoDB mà không đóng góp. Open Source Initiative không công nhận SSPL là giấy phép nguồn mở, và một số bản phân phối Linux đã gỡ MongoDB khỏi kho gói. Với người dùng bình thường tự chạy MongoDB cho ứng dụng của mình, SSPL hầu như không có ảnh hưởng gì. Song song đó, các hệ "tương thích MongoDB" như Amazon DocumentDB hay FerretDB ra đời, dùng giao thức của MongoDB nhưng có lõi khác hẳn.</p>
+
+<div class="callout key"><div class="icon">🔑</div><div>
+<p><b>Động lực ra đời, gói trong ba mong muốn</b>:</p>
+<ol>
+<li><b>Dữ liệu có hình dạng giống đối tượng trong code</b>, lồng nhau, có mảng, không phải băm nhỏ thành nhiều bảng rồi ghép lại.</li>
+<li><b>Schema linh hoạt</b>: thêm trường mới không cần khoá bảng để <code>ALTER TABLE</code>, các document trong cùng collection có thể khác nhau một chút.</li>
+<li><b>Mở rộng ngang</b> bằng cách thêm máy, với nhân bản và chia mảnh có sẵn chứ không phải tự viết ở tầng ứng dụng.</li>
+</ol>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="why"><span class="num">2</span>Khi bảng cứng gặp đối tượng mềm</h2>
+
+<p>Trong code, một đơn hàng là một đối tượng: có khách hàng, địa chỉ giao, danh sách món, mỗi món có tuỳ chọn riêng. Cơ sở dữ liệu quan hệ lại chỉ biết bảng phẳng với các cột có kiểu cố định. Để lưu một đối tượng lồng nhau, ta phải <b>chuẩn hoá</b>: tách mảng ra bảng con, tách đối tượng dùng chung ra bảng riêng, nối với nhau bằng khoá ngoại. Khoảng cách giữa hai cách nhìn này có tên là <b>object–relational impedance mismatch</b>, và lớp ORM (Hibernate, ActiveRecord, Entity Framework…) sinh ra để lấp nó.</p>
+
+<figure>
+<svg class="kf" id="fig-mismatch" viewBox="0 0 760 270"></svg>
+<figcaption>Cùng một đơn hàng. Bên trái: chuẩn hoá thành bốn bảng, đọc lại phải join. Bên phải: một document, đọc một lần là đủ. Các chấm cam là những lần ghi khi tạo đơn hàng.</figcaption>
+</figure>
+
+<p>Cách làm quan hệ không sai, nó chỉ trả giá ở những chỗ cụ thể:</p>
+
+<table class="t">
+<tr><th>Tình huống</th><th>Với bảng và ORM</th><th>Với document</th></tr>
+<tr><td><b>Đọc một đơn hàng đầy đủ</b></td><td>Join 3–4 bảng, hoặc ORM tải lười từng quan hệ và rơi vào lỗi <b>N+1 truy vấn</b>: 1 truy vấn lấy 50 đơn, rồi 50 truy vấn lấy món của từng đơn.</td><td>Một lần đọc theo <code>_id</code>, dữ liệu nằm liền nhau trên đĩa.</td></tr>
+<tr><td><b>Thêm một trường mới</b></td><td><code>ALTER TABLE</code> trên bảng trăm triệu dòng có thể khoá bảng hoặc phải dùng công cụ di chuyển trực tuyến. Phải phối hợp triển khai giữa code và database.</td><td>Ghi document mới có thêm trường là xong. Code phải xử lý được document cũ chưa có trường đó.</td></tr>
+<tr><td><b>Dữ liệu có hình dạng khác nhau</b></td><td>Sản phẩm điện thoại có "dung lượng pin", áo có "cỡ": hoặc bảng thưa nhiều cột NULL, hoặc mô hình EAV rất khó truy vấn.</td><td>Mỗi document có đúng các trường của nó.</td></tr>
+<tr><td><b>Mở rộng ra nhiều máy</b></td><td>Join và khoá ngoại giữa các máy rất đắt, nên thường chỉ mở rộng theo chiều dọc (máy to hơn) hoặc tự chia ở tầng ứng dụng.</td><td>Document là một khối độc lập, chia theo shard key được ngay.</td></tr>
+</table>
+
+<div class="callout warn"><div class="icon">⚖️</div><div>
+<p>Công bằng mà nói, ranh giới ngày nay đã mờ đi nhiều. PostgreSQL có kiểu <code>JSONB</code> với index GIN, MySQL có kiểu <code>JSON</code>. Ngược lại MongoDB đã có transaction ACID nhiều document, <code>$lookup</code> để join, và schema validation để ép cấu trúc. Câu hỏi thực tế không còn là "SQL hay NoSQL" mà là: <b>dữ liệu của bạn được đọc theo khối nào?</b> Nếu phần lớn truy vấn lấy trọn một thực thể cùng các thứ con của nó, document là lựa chọn tự nhiên. Nếu dữ liệu là một mạng quan hệ chằng chịt được truy vấn theo đủ mọi chiều, bảng quan hệ vẫn mạnh hơn.</p>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="document"><span class="num">3</span>Document, BSON và <code>_id</code></h2>
+
+<p>Một <b>document</b> là một tập các cặp trường–giá trị, giá trị có thể là số, chuỗi, ngày, mảng, hoặc một document con. Các document được gom vào <b>collection</b> (tương tự bảng), các collection nằm trong <b>database</b>. Không cần khai báo collection trước: ghi document đầu tiên là collection tự xuất hiện.</p>
+
+<pre class="code">{
+  _id: ObjectId("6b264e989c3e4d5f6a7b8c9d"),
+  customer: { name: "Lan", tier: "gold" },
+  ship_to:  { city: "Đà Nẵng", street: "12 Bạch Đằng" },
+  items: [
+    { sku: "BOOK-17", qty: 2, price: 120000 },
+    { sku: "PEN-03",  qty: 5, price: 8000, color: "blue" }   <span class="c">// trường chỉ món này có</span>
+  ],
+  status: "paid",
+  created_at: ISODate("2026-12-19T09:30:00Z")
+}</pre>
+
+<h3 id="bson">BSON: JSON nhị phân có kiểu</h3>
+
+<p>Bên trong, MongoDB không lưu chuỗi JSON mà lưu <b>BSON</b> (Binary JSON). Mỗi phần tử gồm một byte kiểu, tên trường kết thúc bằng byte 0, rồi giá trị. Mỗi document và mỗi document con mở đầu bằng 4 byte độ dài, nhờ vậy khi đọc có thể nhảy qua cả một document con mà không phải phân tích bên trong. So với JSON, BSON có thêm các kiểu mà JSON không có:</p>
+<ul>
+<li>số nguyên 32 bit và 64 bit, số thực 64 bit, và <code>Decimal128</code> cho tiền tệ (JSON chỉ có một kiểu "number");</li>
+<li><code>Date</code> (mili giây từ 1970), <code>ObjectId</code>, dữ liệu nhị phân <code>BinData</code>, biểu thức chính quy, <code>Timestamp</code> nội bộ dùng cho oplog.</li>
+</ul>
+
+<p>Vài giới hạn cần nhớ: một document BSON tối đa <b>16 MiB</b>, và lồng nhau tối đa 100 cấp. Giới hạn 16 MiB không phải để làm khó, mà để chặn thiết kế sai: một document to như vậy thì mỗi lần đọc, mỗi lần sửa, mỗi lần chép sang secondary đều phải kéo theo cả khối. Tệp lớn thì dùng GridFS (chia tệp thành nhiều document 255 KB) hoặc để trong kho đối tượng như S3.</p>
+
+<h3 id="objectid">ObjectId: khoá chính tự sinh ở phía client</h3>
+
+<p>Mỗi document bắt buộc có trường <code>_id</code> duy nhất trong collection, và luôn có một index duy nhất trên nó. Nếu không tự đặt, driver sẽ sinh một <b>ObjectId</b> 12 byte:</p>
+
+<div class="oid">
+  <div class="ts"><b>4 byte · thời điểm</b><code>6b264e98</code><br><span class="small muted">số giây từ 1970 (Unix time), big-endian</span></div>
+  <div class="rn"><b>5 byte · ngẫu nhiên</b><code>9c3e4d5f6a</code><br><span class="small muted">sinh một lần cho mỗi tiến trình</span></div>
+  <div class="ct"><b>3 byte · bộ đếm</b><code>7b8c9d</code><br><span class="small muted">tăng dần, khởi đầu từ một số ngẫu nhiên</span></div>
+</div>
+
+<p>Thiết kế này cho phép mọi client tự sinh khoá mà không cần hỏi server hay phối hợp với nhau: hai tiến trình khác nhau gần như chắc chắn có 5 byte ngẫu nhiên khác nhau, còn trong một tiến trình thì bộ đếm 24 bit cho phép sinh khoảng 16,7 triệu id mỗi giây mà không trùng. Phiên bản cũ dùng 3 byte mã máy và 2 byte mã tiến trình thay cho 5 byte ngẫu nhiên. Hệ quả phụ: ObjectId <b>gần như tăng dần theo thời gian</b>, và có thể đọc ra thời điểm tạo document mà không cần trường <code>created_at</code>.</p>
+
+<div class="widget" id="w-oid">
+  <div class="widget-head"><span class="widget-title">Giải mã và sinh ObjectId</span></div>
+  <p class="widget-hint">Dán một ObjectId (24 ký tự hex) để xem nó được tạo lúc nào, hoặc bấm "Sinh mới" vài lần liên tiếp: phần ngẫu nhiên giữ nguyên trong cùng tiến trình, bộ đếm tăng 1. Bấm "Tiến trình khác" để đổi phần ngẫu nhiên.</p>
+  <svg class="kf" viewBox="0 0 760 170"></svg>
+  <div class="controls">
+    <input type="text" value="6b264e989c3e4d5f6a7b8c9d" data-k="hex" aria-label="ObjectId" style="width:260px">
+    <button class="btn primary" data-a="gen">Sinh mới</button>
+    <button class="btn" data-a="gen5">Sinh 5 cái liền</button>
+    <button class="btn" data-a="proc">Tiến trình khác</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<div class="callout tip"><div class="icon">💡</div><div>
+Vì ObjectId tăng gần đều theo thời gian, sắp xếp theo <code>_id</code> gần giống sắp xếp theo thời điểm tạo (chỉ chính xác tới từng giây, và các máy có đồng hồ lệch nhau thì có thể đảo thứ tự). Nhưng chính tính chất tăng dần này lại là cái bẫy khi chọn shard key (mục 10).
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="modeling"><span class="num">4</span>Thiết kế schema: nhúng hay tham chiếu</h2>
+
+<p>Với cơ sở dữ liệu quan hệ, ta thiết kế bảng theo <b>dữ liệu là gì</b> rồi viết truy vấn sau. Với MongoDB thì làm ngược lại: thiết kế theo <b>dữ liệu được dùng thế nào</b>. Câu thần chú của MongoDB là:</p>
+
+<div class="callout key"><div class="icon">🔑</div><div>
+<b>Dữ liệu được đọc cùng nhau thì nên được lưu cùng nhau.</b> Trước khi vẽ schema, hãy liệt kê các truy vấn quan trọng nhất, tần suất của từng truy vấn, và tỉ lệ đọc so với ghi.
+</div></div>
+
+<p>Với mỗi quan hệ giữa hai loại dữ liệu, có hai lựa chọn cơ bản:</p>
+<ul>
+<li><b>Nhúng</b> (embed): đặt dữ liệu con vào trong document cha, như mảng <code>items</code> trong đơn hàng. Đọc một lần, cập nhật nguyên tử trong một document, nhưng document to dần theo dữ liệu con.</li>
+<li><b>Tham chiếu</b> (reference): lưu dữ liệu con ở collection riêng, giữ <code>_id</code> để nối. Document nhỏ, dữ liệu con tăng bao nhiêu cũng được, nhưng đọc phải hai lần hoặc dùng <code>$lookup</code>.</li>
+</ul>
+
+<p>Quy tắc thô theo số lượng phía "nhiều": <b>một–vài</b> (vài địa chỉ của một người) thì nhúng; <b>một–nhiều</b> (vài trăm món trong một danh mục) thì nhúng mảng id hoặc tham chiếu; <b>một–rất nhiều</b> (hàng triệu dòng log của một máy chủ) thì để phía con giữ id của cha. Nhưng con số chỉ là một nửa câu chuyện, nửa kia là tần suất đọc và ghi. Mô phỏng dưới đây tính chi phí cho một trang bài viết có bình luận.</p>
+
+<div class="widget" id="w-embed">
+  <div class="widget-head"><span class="widget-title">Bài viết và bình luận: nhúng, tham chiếu hay subset?</span></div>
+  <p class="widget-hint">Trang bài viết hiển thị nội dung cùng 10 bình luận mới nhất. Kéo số bình luận mỗi bài từ vài chục lên vài chục nghìn, rồi đổi giữa ba thiết kế. Để ý cột "byte đọc mỗi lượt xem" và thanh 16 MiB.</p>
+  <svg class="kf" viewBox="0 0 760 270"></svg>
+  <div class="controls">
+    <div class="seg" data-k="mode"><button data-v="embed" class="on">Nhúng tất cả</button><button data-v="ref">Tham chiếu</button><button data-v="subset">Subset (nhúng 10 mới nhất)</button></div>
+  </div>
+  <div class="controls">
+    <label class="rg">Bình luận mỗi bài <input type="range" min="0" max="100" value="40" data-k="n"><output></output></label>
+    <label class="rg">Lượt xem / bình luận mới <input type="range" min="1" max="200" value="50" data-k="ratio"><output></output></label>
+  </div>
+  <div class="readout"><div class="stats"></div><div class="small msg"></div></div>
+</div>
+
+<h3 id="patterns">Các mẫu thiết kế hay dùng</h3>
+
+<table class="t">
+<tr><th>Mẫu</th><th>Ý tưởng</th><th>Ví dụ</th></tr>
+<tr><td><b>Subset</b></td><td>Nhúng phần hay dùng nhất, phần còn lại để ở collection riêng.</td><td>10 bình luận mới nhất trong bài viết, toàn bộ bình luận trong <code>comments</code>.</td></tr>
+<tr><td><b>Extended reference</b></td><td>Tham chiếu nhưng chép kèm vài trường hay hiển thị để khỏi phải join.</td><td>Đơn hàng giữ <code>customer_id</code> cùng tên và số điện thoại của khách.</td></tr>
+<tr><td><b>Bucket</b></td><td>Gom nhiều điểm dữ liệu nhỏ vào một document theo khoảng thời gian.</td><td>Một document cho mỗi cảm biến mỗi giờ, mảng 3600 số đo. Time series collection (từ 5.0) làm việc này tự động.</td></tr>
+<tr><td><b>Computed</b></td><td>Tính sẵn khi ghi thay vì tính lại mỗi lần đọc.</td><td>Lưu <code>comment_count</code> và <code>avg_rating</code>, tăng bằng <code>$inc</code> khi có bình luận mới.</td></tr>
+<tr><td><b>Outlier</b></td><td>Thiết kế cho trường hợp thường gặp, xử lý riêng vài document ngoại lệ.</td><td>Sách bình thường nhúng danh sách người mua, sách bán chạy đánh cờ <code>has_overflow</code> và đẩy phần thừa sang document phụ.</td></tr>
+<tr><td><b>Schema versioning</b></td><td>Ghi số phiên bản schema vào document, nâng cấp dần khi đọc hoặc chạy nền.</td><td><code>schema_version: 2</code>, code đọc được cả bản 1 và bản 2.</td></tr>
+</table>
+
+<div class="callout warn"><div class="icon">⚠️</div><div>
+<p><b>Mảng không giới hạn</b> là lỗi thiết kế phổ biến nhất. Nhúng mọi bình luận, mọi lượt thích, mọi dòng log vào một document thì sớm muộn document chạm 16 MiB. Nhưng nó gây hại từ lâu trước đó: mỗi lần thêm một phần tử, document lớn hơn phải được ghi lại, chép sang secondary qua oplog, và mỗi lần đọc bài viết phải kéo cả khối vào cache. Index trên trường trong mảng lớn cũng phình to theo số phần tử.</p>
+<p>Một số lỗi khác: quá nhiều collection (mỗi collection và mỗi index là một tệp WiredTiger, hàng chục nghìn tệp làm chậm khởi động và checkpoint), và tách quá vụn theo thói quen quan hệ rồi phải <code>$lookup</code> khắp nơi.</p>
+</div></div>
+
+<p>Schema linh hoạt không có nghĩa là không có schema. Có thể bắt MongoDB kiểm tra cấu trúc khi ghi bằng <code>$jsonSchema</code>:</p>
+
+<pre class="code">db.createCollection("orders", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["customer", "items", "status"],
+    properties: {
+      status: { enum: ["new", "paid", "shipped", "cancelled"] },
+      items:  { bsonType: "array", minItems: 1, maxItems: 500 }   <span class="c">// chặn mảng không giới hạn</span>
+    }
+  }},
+  validationAction: "error"     <span class="c">// "warn" thì chỉ ghi log</span>
+})</pre>
+
+<!-- ======================================================= -->
+<h2 id="wiredtiger"><span class="num">5</span>Bên trong: storage engine WiredTiger</h2>
+
+<p>Phần trên của MongoDB (giao thức, truy vấn, nhân bản) nói chuyện với đĩa qua một lớp gọi là <b>storage engine</b>. Từ bản 3.2 engine mặc định là WiredTiger, và từ 4.2 thì là engine duy nhất (cùng với bản in-memory trong bản Enterprise).</p>
+
+<ul>
+<li><b>Mỗi collection và mỗi index là một B-tree</b> trong một tệp riêng. Collection được sắp theo một khoá nội bộ <code>RecordId</code>; index <code>_id</code> và các index phụ ánh xạ giá trị khoá sang <code>RecordId</code>. (Collection có <i>clustered index</i>, từ 5.3, thì sắp thẳng theo <code>_id</code>.)</li>
+<li><b>Cache trong RAM</b>: các trang B-tree được đọc vào cache của WiredTiger, mặc định lấy giá trị lớn hơn trong hai số: 50% của (RAM − 1 GB), hoặc 256 MB. Phần RAM còn lại không bỏ phí: hệ điều hành dùng làm page cache cho các tệp đã nén trên đĩa.</li>
+<li><b>MVCC</b>: mỗi thao tác đọc nhìn một <b>snapshot</b> nhất quán; bản cập nhật mới được ghi thành phiên bản mới thay vì đè lên bản cũ, nên người đọc không chặn người ghi. Hai lượt ghi cùng sửa một document thì một bên gặp <code>WriteConflict</code> và được MongoDB tự thử lại. Đây là khoá ở mức document.</li>
+<li><b>Nén</b>: dữ liệu collection nén bằng snappy theo mặc định (có thể chọn zstd hoặc zlib), index dùng <b>nén tiền tố</b> (các khoá liền nhau có chung phần đầu chỉ lưu một lần). Trên đĩa dữ liệu thường nhỏ hơn nhiều so với kích thước BSON.</li>
+</ul>
+
+<div class="eq">$$\text{cache}_{\text{WT}} \;=\; \max\!\big(0.5\,(\text{RAM} - 1\,\text{GB}),\; 256\,\text{MB}\big)$$</div>
+
+<h3 id="durability">Checkpoint và journal: không mất dữ liệu khi mất điện</h3>
+
+<p>Ghi thẳng mọi thay đổi xuống tệp B-tree thì chậm, vì một thay đổi nhỏ có thể làm bẩn cả một trang và phải ghi ngẫu nhiên. WiredTiger làm hai việc song song:</p>
+<ol class="steps">
+<li>Sửa trang B-tree <b>trong cache</b>, đánh dấu trang đó là bẩn (dirty).</li>
+<li>Ghi một bản tóm tắt thay đổi vào <b>journal</b>, tức write-ahead log, chỉ ghi thêm vào cuối tệp nên rất rẻ. Journal được đẩy xuống đĩa theo nhóm, mặc định mỗi 100 ms, hoặc ngay lập tức khi có lượt ghi yêu cầu <code>j: true</code>.</li>
+</ol>
+<p>Cứ <b>mỗi 60 giây</b>, WiredTiger tạo một <b>checkpoint</b>: ghi mọi trang bẩn xuống tệp dữ liệu sao cho tệp trên đĩa là một ảnh chụp nhất quán. Khi máy sập, MongoDB khởi động lại từ checkpoint gần nhất rồi <b>phát lại journal</b> từ sau checkpoint đó. Phần journal đã được đẩy xuống đĩa thì được phục hồi, phần còn nằm trong bộ đệm thì mất.</p>
+
+<div class="widget" id="w-wt">
+  <div class="widget-head"><span class="widget-title">Đường đi của một lượt ghi trong WiredTiger</span></div>
+  <p class="widget-hint">Thời gian được kéo giãn: journal được đẩy xuống đĩa mỗi "100 ms" (1 giây trên hình), checkpoint mỗi "60 s" (8 giây). Để <code>j: false</code>, bật tự ghi rồi làm sập máy ngay sau vài lượt ghi. Sau đó chọn <code>j: true</code> và thử lại.</p>
+  <svg class="kf" viewBox="0 0 760 280"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="write">✎ Ghi</button>
+    <label class="ck"><input type="checkbox" data-k="auto" checked> Tự ghi</label>
+    <div class="seg" data-k="j"><button data-v="0" class="on">j: false</button><button data-v="1">j: true</button></div>
+    <button class="btn" data-a="crash">💥 Mất điện</button>
+    <button class="btn" data-a="reset">Làm lại</button>
+  </div>
+  <div class="readout"><div class="stats"></div><div class="evlog"></div></div>
+</div>
+
+<div class="callout info"><div class="icon">ℹ️</div><div>
+Trên replica set, độ bền thật sự đến từ việc dữ liệu đã nằm trên <b>đa số</b> máy (mục 9), không chỉ trên journal của một máy. Với <code>w: "majority"</code>, MongoDB chờ các thành viên đã ghi journal xong theo mặc định (<code>writeConcernMajorityJournalDefault: true</code>). Từ bản 6.1 không còn tắt được journal trên các node dùng WiredTiger.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="indexes"><span class="num">6</span>Index</h2>
+
+<p>Không có index phù hợp, MongoDB chỉ còn một cách để trả lời truy vấn: đọc <b>mọi</b> document trong collection rồi kiểm tra từng cái. Kế hoạch đó gọi là <b>COLLSCAN</b>. Có index thì MongoDB đi xuống B-tree của index để tới thẳng khoảng khoá cần tìm (<b>IXSCAN</b>), lấy các <code>RecordId</code> ở đó rồi mới đọc đúng những document ấy (<b>FETCH</b>).</p>
+
+<h3 id="btree">COLLSCAN và IXSCAN</h3>
+
+<div class="widget" id="w-scan">
+  <div class="widget-head"><span class="widget-title">Tìm khách hàng theo tuổi: quét cả collection hay đi theo index?</span></div>
+  <p class="widget-hint">Truy vấn <code>find({ age: { $gte: a, $lte: b } })</code> trên 40 document. Chọn khoảng tuổi rồi bấm "Chạy truy vấn". Đổi giữa không có index và có index <code>{ age: 1 }</code>, so ba con số <code>keysExamined</code>, <code>docsExamined</code>, <code>nReturned</code>.</p>
+  <svg class="kf" viewBox="0 0 760 320"></svg>
+  <div class="controls">
+    <div class="seg" data-k="idx"><button data-v="0">Không index (COLLSCAN)</button><button data-v="1" class="on">Index { age: 1 } (IXSCAN)</button></div>
+    <label class="rg">a <input type="range" min="18" max="70" value="30" data-k="lo"><output></output></label>
+    <label class="rg">b <input type="range" min="18" max="70" value="36" data-k="hi"><output></output></label>
+    <button class="btn primary" data-a="run">▶ Chạy truy vấn</button>
+  </div>
+  <div class="readout"><div class="stats"></div><div class="small msg"></div></div>
+</div>
+
+<p>Con số quan trọng nhất trong <code>explain</code> là tỉ lệ giữa số thứ phải xem và số kết quả trả về. Một truy vấn khoẻ mạnh có:</p>
+
+<div class="eq">$$\frac{\texttt{keysExamined}}{\texttt{nReturned}} \approx 1, \qquad \frac{\texttt{docsExamined}}{\texttt{nReturned}} \approx 1$$</div>
+
+<p>Tỉ lệ hàng trăm, hàng nghìn nghĩa là MongoDB đang đọc rất nhiều thứ để rồi vứt đi. Đặc biệt, nếu <code>docsExamined</code> bằng cả số document trong collection thì đó là COLLSCAN.</p>
+
+<h3 id="esr">Index ghép và quy tắc ESR</h3>
+
+<p>Một <b>index ghép</b> (compound index) như <code>{ status: 1, date: 1, qty: 1 }</code> sắp khoá theo trường thứ nhất, trong cùng giá trị trường thứ nhất thì sắp theo trường thứ hai, và cứ thế, như danh bạ sắp theo họ rồi tới tên. Hệ quả:</p>
+<ul>
+<li>Index dùng được cho mọi <b>tiền tố</b> của nó: <code>{status}</code>, <code>{status, date}</code>, nhưng không dùng hiệu quả cho truy vấn chỉ có <code>date</code>.</li>
+<li>Sau một điều kiện <b>khoảng</b> (<code>$gt</code>, <code>$lt</code>, <code>$ne</code>…), các khoá không còn liền nhau theo trường tiếp theo, nên index không còn sắp xếp sẵn cho trường đó.</li>
+</ul>
+
+<p>Từ đó có quy tắc <b>ESR</b> để xếp thứ tự trường trong index ghép: trường so sánh <b>bằng</b> (Equality) trước, rồi tới trường <b>sắp xếp</b> (Sort), cuối cùng là trường <b>khoảng</b> (Range). Equality trước để thu hẹp vùng quét nhất; Sort đứng ngay sau để thứ tự trong index chính là thứ tự kết quả, khỏi phải sắp xếp trong bộ nhớ; Range đặt cuối vì đặt nó trước Sort sẽ phá thứ tự đó.</p>
+
+<div class="widget" id="w-esr">
+  <div class="widget-head"><span class="widget-title">Thứ tự trường trong index ghép</span></div>
+  <p class="widget-hint">Truy vấn: <code>find({ status: "A", qty: { $gt: 10 } }).sort({ date: 1 })</code>. Mỗi ô là một khoá trong index, ghi theo thứ tự trường của index đang chọn. Đổi thứ tự trường, bật tắt <code>limit(3)</code>, rồi bấm Chạy và xem số khoá phải xem cùng việc có phải sắp xếp trong bộ nhớ (SORT) hay không.</p>
+  <svg class="kf" viewBox="0 0 760 300"></svg>
+  <div class="controls">
+    <div class="seg" data-k="ord"><button data-v="sdq" class="on">{status, date, qty} · ESR</button><button data-v="sqd">{status, qty, date} · ERS</button><button data-v="qsd">{qty, status, date} · RES</button><button data-v="dsq">{date, status, qty} · SER</button></div>
+  </div>
+  <div class="controls">
+    <label class="ck"><input type="checkbox" data-k="limit"> .limit(3)</label>
+    <button class="btn primary" data-a="run">▶ Chạy</button>
+  </div>
+  <div class="readout"><div class="stats"></div><div class="small msg"></div></div>
+</div>
+
+<p>Mô phỏng cho thấy ESR không phải lúc nào cũng xem ít khoá nhất: ERS xem đúng những khoá thoả điều kiện nhưng phải sắp xếp lại toàn bộ. Cái lợi lớn của ESR là <b>không có giai đoạn SORT chặn</b>: kết quả chảy ra ngay theo thứ tự index, nên với <code>limit</code> hoặc phân trang, MongoDB dừng sớm sau vài khoá. Một giai đoạn SORT trong bộ nhớ phải đọc hết mọi ứng viên trước khi trả được kết quả đầu tiên, và bị giới hạn 100 MB bộ nhớ (vượt quá thì phải ghi tạm ra đĩa nếu được phép, mặc định được phép từ bản 6.0).</p>
+
+<h3 id="covered">Covered query</h3>
+
+<p>Nếu mọi trường trong điều kiện lọc và mọi trường trả về đều nằm trong index, MongoDB trả lời <b>chỉ bằng index</b>, không cần FETCH document nào: <code>docsExamined = 0</code>. Ví dụ với index <code>{ status: 1, date: 1 }</code>, truy vấn <code>find({ status: "A" }, { _id: 0, status: 1, date: 1 })</code> là covered. Nhớ loại <code>_id</code> khỏi projection, vì <code>_id</code> mặc định luôn được trả về mà lại không nằm trong index này.</p>
+
+<h3 id="idxtypes">Các loại index</h3>
+
+<table class="t">
+<tr><th>Loại</th><th>Dùng khi</th><th>Lưu ý</th></tr>
+<tr><td><b>Một trường, ghép</b></td><td>Hầu hết truy vấn.</td><td>Thứ tự trường theo ESR. Hướng <code>1</code>/<code>-1</code> chỉ quan trọng khi sắp xếp nhiều trường ngược chiều.</td></tr>
+<tr><td><b>Multikey</b></td><td>Trường là mảng: mỗi phần tử thành một khoá riêng.</td><td>Tự động khi gặp mảng. Một index ghép không được có hai trường cùng là mảng trong một document.</td></tr>
+<tr><td><b>Unique</b></td><td>Chặn trùng (email, mã đơn).</td><td>Trên cluster nhiều shard, chỉ bảo đảm được nếu index bắt đầu bằng shard key.</td></tr>
+<tr><td><b>TTL</b></td><td>Tự xoá document cũ: phiên đăng nhập, log.</td><td>Trên một trường ngày. Một tiến trình nền chạy mỗi 60 giây để xoá, nên không xoá đúng từng giây.</td></tr>
+<tr><td><b>Partial</b></td><td>Chỉ index một phần document, ví dụ <code>{ status: "active" }</code>.</td><td>Index nhỏ hơn. Truy vấn phải có điều kiện khớp với bộ lọc của index thì mới dùng được.</td></tr>
+<tr><td><b>Hashed</b></td><td>Băm giá trị trước khi index, chủ yếu cho hashed sharding.</td><td>Chỉ hỗ trợ so sánh bằng, không hỗ trợ truy vấn khoảng.</td></tr>
+<tr><td><b>Wildcard</b></td><td>Document có trường tuỳ ý (thuộc tính sản phẩm).</td><td><code>{ "attrs.$**": 1 }</code>. Tiện nhưng kém hơn index đúng trường.</td></tr>
+<tr><td><b>2dsphere</b></td><td>Toạ độ địa lý: tìm quán ăn trong bán kính 2 km.</td><td>Dữ liệu dạng GeoJSON.</td></tr>
+<tr><td><b>Text, Atlas Search, Vector Search</b></td><td>Tìm kiếm toàn văn, tìm theo vector embedding.</td><td>Text index có sẵn nhưng đơn giản. Atlas Search (dựa trên Lucene) và Vector Search mạnh hơn nhiều; vốn chỉ có trên Atlas, gần đây bắt đầu có bản xem trước cho bản tự cài.</td></tr>
+</table>
+
+<div class="callout warn"><div class="icon">⚠️</div><div>
+Index không miễn phí. Mỗi lượt ghi phải cập nhật <b>mọi</b> index của collection, và các index được dùng thường xuyên nên nằm trong cache RAM. Collection có 15 index thì mỗi lượt insert là 16 lần cập nhật B-tree. Dùng <code>$indexStats</code> để tìm index không ai dùng rồi xoá đi. Mỗi collection có tối đa 64 index.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="planner"><span class="num">7</span>Query planner và explain</h2>
+
+<p>Khi một <b>dạng truy vấn</b> (query shape: cùng các trường, cùng toán tử, cùng kiểu sắp xếp, không tính giá trị cụ thể) xuất hiện lần đầu, planner liệt kê các kế hoạch khả thi, mỗi index phù hợp cho một kế hoạch. Rồi nó cho các kế hoạch <b>chạy đua</b> trong một giai đoạn thử ngắn: kế hoạch nào sinh ra nhiều kết quả nhất với ít công sức nhất thì thắng. Kế hoạch thắng được lưu vào <b>plan cache</b> để lần sau dùng ngay. Nếu sau đó kế hoạch trong cache chạy tệ hơn nhiều so với lúc thắng, MongoDB bỏ nó và chạy đua lại.</p>
+
+<pre class="code">db.orders.find({ status: "A", qty: { $gt: 10 } }).sort({ date: 1 })
+         .explain("executionStats")
+
+<span class="c">// rút gọn</span>
+{
+  queryPlanner: {
+    winningPlan: { stage: "FETCH",
+      inputStage: { stage: "IXSCAN", indexName: "status_1_date_1_qty_1",
+                    indexBounds: { status: ['["A", "A"]'], date: ["[MinKey, MaxKey]"],
+                                   qty: ["(10, inf.0]"] } } },
+    rejectedPlans: [ { stage: "SORT", ... } ]       <span class="c">// kế hoạch thua cuộc đua</span>
+  },
+  executionStats: {
+    nReturned: 120, totalKeysExamined: 310, totalDocsExamined: 120,
+    executionTimeMillis: 2
+  }
+}</pre>
+
+<p>Cách đọc nhanh một kết quả explain:</p>
+<ul>
+<li>Thấy <code>COLLSCAN</code> trên collection lớn: thiếu index.</li>
+<li>Thấy stage <code>SORT</code> trong kế hoạch thắng: index không cho sẵn thứ tự, kết quả phải sắp xếp trong bộ nhớ, xem lại ESR.</li>
+<li><code>totalDocsExamined</code> lớn hơn nhiều so với <code>nReturned</code>: index chỉ khớp một phần điều kiện, phần còn lại phải lọc sau khi FETCH.</li>
+<li><code>totalDocsExamined: 0</code>: covered query, tốt nhất có thể.</li>
+</ul>
+
+<p>Trên production, bật <b>profiler</b> mức 1 với ngưỡng <code>slowms</code> (mặc định 100 ms) để ghi lại truy vấn chậm, hoặc xem log có dòng <code>Slow query</code>. Atlas có thêm Performance Advisor tự gợi ý index. Khi planner chọn sai và bạn chắc chắn hơn nó, có thể ép bằng <code>.hint({ status: 1, date: 1, qty: 1 })</code>, nhưng nên coi đó là biện pháp cuối cùng.</p>
+
+<!-- ======================================================= -->
+<h2 id="aggregation"><span class="num">8</span>Aggregation pipeline</h2>
+
+<p>Với những câu hỏi phức tạp hơn "tìm document thoả điều kiện", như "mỗi sản phẩm bán được bao nhiêu trong các đơn đã thanh toán", MongoDB dùng <b>aggregation pipeline</b>: một dãy <b>stage</b>, document chảy qua từng stage như nước qua các bộ lọc, đầu ra của stage này là đầu vào của stage sau. Đây là chỗ tương đương với <code>WHERE</code>, <code>GROUP BY</code>, <code>JOIN</code> của SQL.</p>
+
+<table class="t">
+<tr><th>Stage</th><th>Làm gì</th><th>Tương đương SQL</th></tr>
+<tr><td><code>$match</code></td><td>Giữ document thoả điều kiện</td><td><code>WHERE</code></td></tr>
+<tr><td><code>$project</code>, <code>$set</code></td><td>Chọn, đổi tên, tính trường mới</td><td><code>SELECT</code> biểu thức</td></tr>
+<tr><td><code>$unwind</code></td><td>Tách mỗi phần tử mảng thành một document riêng</td><td>(join với bảng con)</td></tr>
+<tr><td><code>$group</code></td><td>Gom theo khoá, tính <code>$sum</code>, <code>$avg</code>, <code>$push</code>…</td><td><code>GROUP BY</code></td></tr>
+<tr><td><code>$sort</code>, <code>$limit</code>, <code>$skip</code></td><td>Sắp xếp và cắt</td><td><code>ORDER BY</code>, <code>LIMIT</code></td></tr>
+<tr><td><code>$lookup</code></td><td>Ghép với collection khác</td><td><code>LEFT OUTER JOIN</code></td></tr>
+<tr><td><code>$facet</code>, <code>$bucket</code></td><td>Nhiều pipeline con song song, chia nhóm theo khoảng</td><td>nhiều truy vấn gộp</td></tr>
+<tr><td><code>$merge</code>, <code>$out</code></td><td>Ghi kết quả ra collection</td><td><code>INSERT … SELECT</code></td></tr>
+</table>
+
+<div class="widget" id="w-agg">
+  <div class="widget-head"><span class="widget-title">Document chảy qua pipeline</span></div>
+  <p class="widget-hint">10 đơn hàng, mỗi đơn có vài món. Bấm "Bước tiếp" để đẩy dữ liệu qua từng stage, xem số document sau mỗi stage và nội dung đầu ra. Rồi đổi sang đặt <code>$match</code> sau <code>$unwind</code>: kết quả y hệt, nhưng tổng số document phải xử lý tăng lên.</p>
+  <svg class="kf" viewBox="0 0 760 290"></svg>
+  <div class="controls">
+    <div class="seg" data-k="order"><button data-v="early" class="on"><code>$match</code> đặt đầu</button><button data-v="late"><code>$match</code> sau <code>$unwind</code></button></div>
+    <button class="btn primary" data-a="step">Bước tiếp →</button>
+    <button class="btn" data-a="all">Chạy hết</button>
+    <button class="btn" data-a="reset">Làm lại</button>
+  </div>
+  <div class="readout"><div class="stats"></div><pre class="json"></pre></div>
+</div>
+
+<h3 id="aggtips">Viết pipeline cho nhanh</h3>
+<ul>
+<li><b><code>$match</code> và <code>$sort</code> đặt càng sớm càng tốt.</b> Chỉ khi chúng đứng ở đầu pipeline thì MongoDB mới dùng được index cho chúng. Mọi stage sau đó làm việc trên document trong bộ nhớ, không còn index. Trình tối ưu tự đẩy một số <code>$match</code> lên trước (ví dụ qua <code>$project</code> hay <code>$addFields</code> khi điều kiện không phụ thuộc trường vừa tính), nhưng đừng trông chờ vào điều đó: hãy tự viết đúng thứ tự rồi kiểm tra bằng <code>explain</code>.</li>
+<li><b><code>$sort</code> đi liền <code>$limit</code></b> được gộp thành một top-k sort, chỉ giữ k document trong bộ nhớ.</li>
+<li><b>Mỗi stage có giới hạn 100 MB bộ nhớ</b>; vượt quá thì cần <code>allowDiskUse</code> (mặc định bật từ 6.0) để tràn ra đĩa, chậm hơn nhiều.</li>
+<li><b><code>$lookup</code> tốn kém</b>: với mỗi document đầu vào nó truy vấn collection kia một lần, nên trường dùng để nối bên kia phải có index. Nếu pipeline nào cũng phải <code>$lookup</code>, có lẽ nên nhúng hoặc dùng extended reference.</li>
+</ul>
+
+<pre class="code">db.orders.aggregate([
+  { $match:  { status: "paid", created_at: { $gte: ISODate("2026-12-01") } } },  <span class="c">// dùng index</span>
+  { $unwind: "$items" },
+  { $group:  { _id: "$items.sku", sold: { $sum: "$items.qty" },
+               revenue: { $sum: { $multiply: ["$items.qty", "$items.price"] } } } },
+  { $sort:   { revenue: -1 } },
+  { $limit:  5 }
+])</pre>
+
+<!-- ======================================================= -->
+<h2 id="replication"><span class="num">9</span>Replica set: chép dữ liệu ra nhiều máy</h2>
+
+<p>Một máy MongoDB sập là dữ liệu tạm thời không truy cập được, đĩa hỏng là mất hẳn. Vì vậy trên production MongoDB luôn chạy thành <b>replica set</b>: thường 3 thành viên (tối đa 50, trong đó tối đa 7 có quyền bỏ phiếu). Đúng một thành viên là <b>primary</b>, nhận mọi lượt ghi. Các thành viên khác là <b>secondary</b>, liên tục chép thay đổi từ primary và sẵn sàng thay thế khi primary chết.</p>
+
+<h3 id="oplog">Oplog: nhật ký thao tác</h3>
+
+<p>Mỗi thay đổi trên primary được ghi thành một document trong collection đặc biệt <code>local.oplog.rs</code>, gọi là <b>oplog</b>. Secondary mở một con trỏ <i>tailable</i> trên oplog của nguồn đồng bộ (thường là primary), kéo các dòng mới về, ghi vào oplog của mình rồi áp dụng lên dữ liệu. Oplog là một <b>capped collection</b> có kích thước cố định (mặc định khoảng 5% dung lượng đĩa trống, có giới hạn trên và dưới): đầy thì dòng cũ nhất bị ghi đè. Nếu một secondary chết lâu tới mức oplog của nguồn đã ghi đè chỗ nó đang đọc dở, nó không đuổi kịp được nữa và phải <b>initial sync</b>, tức chép lại toàn bộ dữ liệu.</p>
+
+<p>Điểm tinh tế nhất của oplog: mỗi dòng phải <b>idempotent</b>, áp dụng một lần hay nhiều lần đều cho cùng kết quả. Lý do là khi khôi phục sau sự cố hay khi initial sync, secondary có thể phải phát lại một đoạn oplog mà một phần đã được áp dụng. Vì thế MongoDB không ghi lệnh gốc như "<code>$inc</code> thêm 1" mà ghi <b>kết quả</b>: "đặt <code>n</code> thành 6".</p>
+
+<div class="widget" id="w-oplog">
+  <div class="widget-head"><span class="widget-title">Vì sao oplog ghi kết quả chứ không ghi lệnh</span></div>
+  <p class="widget-hint">Gửi vài lệnh <code>$inc</code> và <code>$push</code> lên primary, rồi bấm "Secondary phát lại 2 dòng cuối" để mô phỏng việc áp dụng lại sau sự cố. Chuyển sang chế độ giả định "ghi lệnh gốc" và làm lại để thấy secondary lệch khỏi primary.</p>
+  <svg class="kf" viewBox="0 0 760 260"></svg>
+  <div class="controls">
+    <div class="seg" data-k="mode"><button data-v="real" class="on">Oplog thật: ghi kết quả</button><button data-v="naive">Giả định: ghi lệnh gốc</button></div>
+  </div>
+  <div class="controls">
+    <button class="btn primary" data-a="inc"><code>$inc: { views: 1 }</code></button>
+    <button class="btn" data-a="push"><code>$push: { tags: … }</code></button>
+    <button class="btn" data-a="replay">↻ Secondary phát lại 2 dòng cuối</button>
+    <button class="btn" data-a="reset">Làm lại</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<p>Một dòng oplog thật trông như sau (đã rút gọn). Từ bản 5.0, phần <code>o</code> của lệnh update dùng định dạng "diff" (<code>$v: 2</code>) gọn hơn, nhưng vẫn mang ý nghĩa "đặt giá trị này" chứ không phải "cộng thêm":</p>
+
+<pre class="code">{ op: "u",                                  <span class="c">// i = insert, u = update, d = delete, c = lệnh</span>
+  ns: "shop.posts",
+  o2: { _id: ObjectId("6b26…") },           <span class="c">// document nào</span>
+  o:  { $v: 2, diff: { u: { views: 6 } } }, <span class="c">// đặt views = 6, không phải +1</span>
+  ts: Timestamp({ t: 1797672600, i: 3 }),   <span class="c">// vị trí trong oplog: giây + thứ tự</span>
+  t:  NumberLong(7) }                       <span class="c">// term của primary đã ghi dòng này</span></pre>
+
+<h3 id="writeconcern">Write concern, bầu primary và rollback</h3>
+
+<p>Khi ứng dụng ghi, nó chọn <b>write concern</b>, tức là chờ tới mức nào mới coi là xong:</p>
+<ul>
+<li><code>w: 1</code>: primary đã áp dụng là trả lời. Nhanh, nhưng nếu primary chết trước khi secondary kịp chép, lượt ghi đã được xác nhận có thể bị <b>rollback</b>.</li>
+<li><code>w: "majority"</code>: chờ tới khi <b>đa số</b> thành viên có quyền bỏ phiếu đã có lượt ghi đó (mặc định từ 5.0). Lượt ghi đã ở trên đa số thì không bao giờ bị rollback, vì primary mới nào cũng phải được đa số bầu, và trong đa số đó luôn có ít nhất một máy đã có lượt ghi.</li>
+<li><code>j: true</code>: chờ thêm journal đã xuống đĩa (mục 5). <code>wtimeout</code> đặt giới hạn thời gian chờ.</li>
+</ul>
+
+<div class="eq">$$\text{đa số} = \left\lfloor \frac{n}{2} \right\rfloor + 1, \qquad \text{chịu được } f = n - \left(\left\lfloor \frac{n}{2} \right\rfloor + 1\right) \text{ máy chết}$$</div>
+
+<p>Với $n = 3$ thì đa số là 2 và chịu được 1 máy chết; $n = 5$ thì đa số là 3 và chịu được 2. Thêm thành viên thứ tư không tăng khả năng chịu lỗi ($f$ vẫn là 1), nên số thành viên bỏ phiếu thường là số lẻ.</p>
+
+<p><b>Bầu primary.</b> Các thành viên gửi heartbeat cho nhau mỗi 2 giây. Nếu secondary không nghe thấy primary trong <code>electionTimeoutMillis</code> (mặc định 10 giây), nó tăng <b>term</b> lên một, tự ứng cử và xin phiếu. Một máy chỉ bầu cho ứng viên có oplog <b>ít nhất mới bằng</b> oplog của chính nó, và mỗi term chỉ bầu một lần. Được đa số phiếu thì thành primary. Giao thức này (protocol version 1, từ bản 3.2) dựa trên ý tưởng của thuật toán đồng thuận Raft. Thường mất khoảng mười mấy giây từ lúc primary chết tới lúc có primary mới; driver hiện đại tự <b>thử lại lượt ghi</b> một lần (retryable writes) nên ứng dụng ít khi thấy lỗi.</p>
+
+<p><b>Rollback.</b> Khi primary cũ sống lại, nó phát hiện term mới, thấy đuôi oplog của mình có những dòng mà primary mới không có. Những thay đổi đó bị gỡ khỏi dữ liệu và được lưu ra tệp trong thư mục <code>rollback/</code> để người vận hành xem lại nếu cần, rồi máy đó đồng bộ tiếp như một secondary.</p>
+
+<div class="widget" id="w-repl">
+  <div class="widget-head"><span class="widget-title">Replica set: write concern, bầu primary và rollback</span></div>
+  <p class="widget-hint">Ô đậm là thao tác đã nằm trên đa số (majority-committed), ô nhạt chưa. Kịch bản: chọn <code>w: 1</code>, tick "Secondary chép chậm", ghi liền 4–5 lần rồi làm sập primary ngay. Xem cuộc bầu cử, rồi bấm "Bật lại máy đã sập" để thấy rollback. Bấm "Làm lại" và lặp lại với <code>w: "majority"</code>.</p>
+  <svg class="kf" viewBox="0 0 760 310"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="write">✎ Ghi</button>
+    <label class="ck"><input type="checkbox" data-k="auto"> Tự ghi</label>
+    <span>write concern</span><div class="seg" data-k="w"><button data-v="1">w: 1</button><button data-v="maj" class="on">w: "majority"</button></div>
+    <label class="ck"><input type="checkbox" data-k="slow"> Secondary chép chậm</label>
+  </div>
+  <div class="controls">
+    <button class="btn" data-a="kill">💥 Làm sập primary</button>
+    <button class="btn" data-a="revive">↻ Bật lại máy đã sập</button>
+    <button class="btn" data-a="reset">Làm lại</button>
+  </div>
+  <div class="readout"><div class="stats"></div><div class="evlog"></div></div>
+</div>
+
+<div class="callout ok"><div class="icon">✅</div><div>
+Giống <code>acks=all</code> của Kafka: <code>w: "majority"</code> đổi một chút độ trễ lấy cam kết "đã xác nhận thì không mất". Nếu không còn đa số (2 trong 3 máy chết), replica set không có primary và không nhận ghi nữa. Hệ thống chọn ngừng phục vụ ghi thay vì để hai máy cùng tự nhận là primary.
+</div></div>
+
+<h3 id="readconcern">Read concern và read preference</h3>
+
+<p>Đối xứng với write concern, <b>read concern</b> quy định dữ liệu đọc được "chắc" tới mức nào:</p>
+
+<table class="t">
+<tr><th>Read concern</th><th>Đọc thấy gì</th><th>Dùng khi</th></tr>
+<tr><td><code>local</code> (mặc định)</td><td>Dữ liệu mới nhất trên node đang đọc, có thể là thứ sau này bị rollback.</td><td>Hầu hết truy vấn thông thường.</td></tr>
+<tr><td><code>available</code></td><td>Như local; trên cluster shard có thể thấy document mồ côi đang di chuyển.</td><td>Hiếm khi cần.</td></tr>
+<tr><td><code>majority</code></td><td>Chỉ dữ liệu đã nằm trên đa số, không bao giờ bị rollback.</td><td>Đọc để ra quyết định quan trọng, change stream.</td></tr>
+<tr><td><code>snapshot</code></td><td>Một ảnh chụp nhất quán ở một thời điểm, qua nhiều document và nhiều shard.</td><td>Trong transaction.</td></tr>
+<tr><td><code>linearizable</code></td><td>Thấy mọi lượt ghi majority đã hoàn tất trước khi bắt đầu đọc; chỉ đọc từ primary, chậm.</td><td>Khi cần "đọc được đúng cái vừa ghi" tuyệt đối trên một document.</td></tr>
+</table>
+
+<p><b>Read preference</b> chọn <i>máy</i> để đọc: <code>primary</code> (mặc định), <code>primaryPreferred</code>, <code>secondary</code>, <code>secondaryPreferred</code>, <code>nearest</code> (độ trễ mạng thấp nhất). Đọc từ secondary giảm tải cho primary và hợp với các máy ở xa về địa lý, nhưng dữ liệu có thể <b>cũ</b> một khoảng bằng độ trễ sao chép. Có thể đặt <code>maxStalenessSeconds</code> để bỏ qua secondary tụt quá xa. Muốn "đọc được cái mình vừa ghi" khi đọc từ secondary thì dùng <b>causal consistency</b> (session với <code>w: "majority"</code> và read concern <code>majority</code>).</p>
+
+<!-- ======================================================= -->
+<h2 id="sharding"><span class="num">10</span>Sharding: chia dữ liệu cho nhiều replica set</h2>
+
+<p>Replica set chép <i>cùng</i> dữ liệu ra nhiều máy, nên dung lượng và sức ghi vẫn bị giới hạn bởi một primary. Khi dữ liệu vượt vài TB hoặc lượng ghi vượt sức một máy, ta <b>shard</b>: chia collection theo một <b>shard key</b> thành nhiều mảnh, mỗi mảnh nằm trên một <b>shard</b> (bản thân mỗi shard là một replica set).</p>
+
+<figure>
+<svg class="kf" id="fig-shard" viewBox="0 0 760 250"></svg>
+<figcaption>Ứng dụng nói chuyện với <code>mongos</code>, một bộ định tuyến không giữ dữ liệu. <code>mongos</code> hỏi config server xem khoảng shard key nào nằm ở shard nào, rồi gửi truy vấn tới đúng shard. Truy vấn có shard key đi thẳng tới một shard; truy vấn không có shard key phải hỏi tất cả.</figcaption>
+</figure>
+
+<ul>
+<li><b>Config server</b>: một replica set riêng giữ metadata của cluster, gồm bảng ánh xạ từ khoảng shard key tới shard. Từ bản 8.0 có thể để config server kiêm luôn vai trò một shard chứa dữ liệu (config shard).</li>
+<li><b>Chunk / range</b>: dữ liệu của collection được chia thành các khoảng liên tiếp của shard key, mỗi khoảng thuộc về một shard. Kích thước khoảng mặc định là 128 MB (từ 6.0; trước đó là 64 MB).</li>
+<li><b>Balancer</b>: một tiến trình nền trên primary của config server, di chuyển các khoảng giữa các shard khi dữ liệu lệch. Từ 6.0, balancer cân theo <b>dung lượng dữ liệu</b> của mỗi shard thay vì số chunk, và không còn tự tách chunk mỗi khi insert.</li>
+</ul>
+
+<h3 id="shardkey">Chọn shard key: quyết định quan trọng nhất</h3>
+
+<p>Một shard key tốt có ba tính chất: <b>nhiều giá trị khác nhau</b> (cardinality cao), <b>các giá trị được dùng đều nhau</b> (không có giá trị "nóng"), và <b>không tăng đơn điệu</b> khi insert. Ngoài ra nó nên có mặt trong các truy vấn phổ biến, để <code>mongos</code> gửi truy vấn tới đúng một shard thay vì hỏi tất cả.</p>
+
+<ul>
+<li><b>Ranged sharding</b>: các khoảng liên tiếp của giá trị shard key. Truy vấn khoảng (<code>userId</code> từ A tới C) chỉ chạm vài shard. Nhưng nếu key tăng dần như ObjectId hay thời gian, <b>mọi insert đều rơi vào khoảng cuối cùng</b>, tức là vào một shard duy nhất.</li>
+<li><b>Hashed sharding</b>: băm giá trị key rồi chia theo khoảng của giá trị băm. Insert rải đều kể cả khi key tăng dần, nhưng truy vấn theo khoảng phải hỏi mọi shard.</li>
+</ul>
+
+<div class="widget" id="w-shard">
+  <div class="widget-head"><span class="widget-title">Shard key và ba shard</span></div>
+  <p class="widget-hint">Bật insert rồi đổi kiểu shard key. Mỗi ô nhỏ là một chunk, ghi khoảng giá trị của nó; chunk đầy thì tách đôi, balancer chuyển chunk từ shard nhiều sang shard ít. Thanh dưới mỗi shard là tỉ lệ insert đang đổ vào shard đó. Thử key "quốc gia" để gặp jumbo chunk.</p>
+  <svg class="kf" viewBox="0 0 760 330"></svg>
+  <div class="controls">
+    <div class="seg" data-k="key"><button data-v="mono" class="on">_id: ObjectId (tăng dần)</button><button data-v="hash">_id: "hashed"</button><button data-v="rand">userId ngẫu nhiên</button><button data-v="low">quốc gia (5 giá trị)</button></div>
+  </div>
+  <div class="controls">
+    <label class="ck"><input type="checkbox" data-k="run" checked> Insert liên tục</label>
+    <label class="ck"><input type="checkbox" data-k="bal" checked> Balancer</label>
+    <button class="btn" data-a="reset">Làm lại</button>
+  </div>
+  <div class="readout"><div class="stats"></div><div class="small msg"></div></div>
+</div>
+
+<div class="callout warn"><div class="icon">⚠️</div><div>
+<p><b>Jumbo chunk</b>: khi rất nhiều document có cùng một giá trị shard key (như "VN" trong ví dụ quốc gia), chunk chứa giá trị đó không thể tách nhỏ hơn được, vì ranh giới tách phải là một giá trị shard key. Chunk ấy cứ to mãi, balancer không chuyển được, và shard chứa nó thành điểm nóng vĩnh viễn. Cách tránh: dùng shard key ghép, ví dụ <code>{ country: 1, userId: 1 }</code>.</p>
+<p>Chọn sai shard key từng là quyết định gần như không sửa được. Từ 4.4 có <code>refineCollectionShardKey</code> để thêm trường vào cuối shard key, và từ 5.0 có <b>resharding trực tuyến</b> (<code>reshardCollection</code>) chép toàn bộ collection sang key mới trong khi vẫn phục vụ đọc ghi. Nhưng resharding vẫn tốn nhiều thời gian, dung lượng đĩa và I/O, nên hãy chọn kỹ từ đầu.</p>
+</div></div>
+
+<p>Một số điểm vận hành khác: truy vấn không chứa shard key là <b>scatter-gather</b>, <code>mongos</code> gửi tới mọi shard rồi gộp kết quả, nên càng nhiều shard càng tốn. Index unique chỉ bảo đảm được nếu bắt đầu bằng shard key. Và đừng shard quá sớm: một replica set với máy đủ RAM phục vụ được rất xa, còn sharding thêm cả một lớp độ phức tạp vận hành.</p>
+
+<!-- ======================================================= -->
+<h2 id="transactions"><span class="num">11</span>Transaction và change stream</h2>
+
+<h3 id="txn">Transaction nhiều document</h3>
+
+<p>Mọi thao tác trên <b>một document</b> luôn nguyên tử, kể cả khi sửa nhiều trường và nhiều phần tử mảng trong đó. Đây là lý do thiết kế nhúng thường không cần transaction: chuyển một món từ giỏ hàng sang đơn hàng trong cùng document là một lượt update. Khi buộc phải sửa nhiều document cùng lúc, như chuyển tiền giữa hai tài khoản, MongoDB có transaction ACID với snapshot isolation (replica set từ 4.0, sharded cluster từ 4.2):</p>
+
+<pre class="code">const s = client.startSession();
+await s.withTransaction(async () => {       <span class="c">// tự thử lại khi gặp TransientTransactionError</span>
+  await accounts.updateOne({ _id: "A", balance: { $gte: 100 } },
+                           { $inc: { balance: -100 } }, { session: s });
+  await accounts.updateOne({ _id: "B" }, { $inc: { balance: 100 } }, { session: s });
+}, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" } });</pre>
+
+<p>Transaction có giá của nó:</p>
+<ul>
+<li>Thay đổi được giữ trong cache cho tới khi commit; transaction mặc định bị huỷ nếu chạy quá <b>60 giây</b> (<code>transactionLifetimeLimitSeconds</code>). Nên giữ transaction ngắn, khuyến nghị không quá khoảng 1.000 document.</li>
+<li>Hai transaction đụng cùng document thì một bên nhận <code>WriteConflict</code> và phải chạy lại toàn bộ.</li>
+<li>Transaction qua nhiều shard dùng <b>two-phase commit</b> do một shard điều phối, chậm hơn hẳn so với transaction trên một shard.</li>
+</ul>
+<p>Nếu thấy mình dùng transaction cho hầu hết thao tác, đó là dấu hiệu schema đang bị thiết kế theo kiểu quan hệ.</p>
+
+<h3 id="changestreams">Change stream</h3>
+
+<p>Vì oplog đã là một dòng mọi thay đổi có thứ tự, MongoDB (từ 3.6) cho ứng dụng <b>đăng ký nghe thay đổi</b> trên một collection, một database hoặc cả cluster qua <b>change stream</b>, mà không phải tự đọc oplog. Mỗi sự kiện mang một <b>resume token</b>; ứng dụng lưu token lại, chết rồi sống lại thì tiếp tục từ đúng chỗ đó (miễn là vị trí ấy còn trong oplog). Change stream chỉ trả về thay đổi đã majority-committed, nên không bao giờ báo một thay đổi sau này bị rollback.</p>
+
+<pre class="code">const cs = db.collection("orders").watch(
+  [{ $match: { operationType: { $in: ["insert", "update"] }, "fullDocument.status": "paid" } }],
+  { fullDocument: "updateLookup", resumeAfter: savedToken });
+for await (const ev of cs) {
+  await sendInvoice(ev.fullDocument);
+  savedToken = ev._id;                       <span class="c">// lưu lại để resume</span>
+}</pre>
+
+<p>Đây là cách gọn để làm cache invalidation, đồng bộ sang Elasticsearch, hay đẩy sự kiện vào Kafka (MongoDB Kafka Connector dùng chính change stream), thay cho mô hình ghi đôi dễ lệch.</p>
+
+<!-- ======================================================= -->
+<h2 id="when"><span class="num">12</span>Khi nào nên và không nên dùng MongoDB</h2>
+
+<div class="bencards">
+  <div style="--c:var(--c2)"><b>📄 Dữ liệu tự nhiên là document</b><p>Hồ sơ người dùng, danh mục sản phẩm nhiều thuộc tính khác nhau, nội dung CMS, cấu hình, mỗi thực thể được đọc trọn một lần.</p></div>
+  <div style="--c:var(--c1)"><b>🔁 Schema thay đổi thường xuyên</b><p>Sản phẩm đang tìm hướng, nhiều đội cùng thêm trường, dữ liệu từ nguồn ngoài không đồng nhất.</p></div>
+  <div style="--c:var(--c4)"><b>📈 Cần mở rộng ngang</b><p>Lượng ghi lớn, dữ liệu nhiều TB, cần phân tán theo vùng địa lý, với replica set và sharding có sẵn.</p></div>
+  <div style="--c:var(--c5)"><b>⏱️ Sự kiện, IoT, time series</b><p>Time series collection, bucket pattern, TTL index, change stream cho xử lý thời gian thực.</p></div>
+</div>
+
+<p>Và những lúc nên cân nhắc thứ khác:</p>
+<ul>
+<li><b>Quan hệ chằng chịt, truy vấn theo đủ mọi chiều</b>: kế toán, ERP, hệ thống có hàng chục bảng liên kết và báo cáo ad-hoc nhiều join. PostgreSQL sẽ đơn giản và an toàn hơn.</li>
+<li><b>Transaction nhiều bản ghi ở mọi thao tác</b>: được, nhưng bạn đang trả giá cho một mô hình không hợp.</li>
+<li><b>Phân tích trên hàng tỷ dòng</b>: aggregation pipeline làm được, nhưng một kho dữ liệu dạng cột như ClickHouse nhanh hơn hàng chục lần cho kiểu truy vấn quét và gom nhóm lớn.</li>
+<li><b>Cache, đếm, xếp hạng với độ trễ dưới mili giây</b>: Redis hợp hơn.</li>
+<li><b>Đồ thị</b> (đường đi ngắn nhất, bạn của bạn của bạn): cơ sở dữ liệu đồ thị. <code>$graphLookup</code> chỉ hợp với đồ thị nhỏ.</li>
+</ul>
+
+<!-- ======================================================= -->
+<h2 id="cheatsheet"><span class="num">13</span>Tóm tắt và cẩm nang</h2>
+
+<div class="summary">
+  <h3>Mười hai câu nhớ về MongoDB</h3>
+  <ol>
+    <li>Dữ liệu là document BSON trong collection, tối đa 16 MiB mỗi document.</li>
+    <li><code>_id</code> bắt buộc và duy nhất; ObjectId = 4 byte thời gian + 5 byte ngẫu nhiên + 3 byte bộ đếm.</li>
+    <li>Thiết kế theo cách đọc: đọc cùng nhau thì lưu cùng nhau. Tránh mảng không giới hạn.</li>
+    <li>WiredTiger: B-tree cho mỗi collection và index, cache, MVCC, khoá theo document, nén.</li>
+    <li>Journal đẩy xuống đĩa mỗi 100 ms, checkpoint mỗi 60 s; sập máy thì checkpoint + phát lại journal.</li>
+    <li>Không có index là COLLSCAN. Theo dõi <code>keysExamined</code>, <code>docsExamined</code> so với <code>nReturned</code>.</li>
+    <li>Index ghép xếp theo ESR: Equality, Sort, Range. Mỗi index làm chậm mọi lượt ghi.</li>
+    <li>Aggregation: đặt <code>$match</code>, <code>$sort</code> lên đầu để dùng index; mỗi stage giới hạn 100 MB bộ nhớ.</li>
+    <li>Replica set: một primary, oplog idempotent, bầu cử kiểu Raft khi primary im lặng 10 giây.</li>
+    <li><code>w: "majority"</code> thì lượt ghi đã xác nhận không bị rollback; <code>w: 1</code> thì có thể.</li>
+    <li>Shard key: cardinality cao, phân bố đều, không tăng đơn điệu, có trong truy vấn. Key tăng dần thì dùng hashed.</li>
+    <li>Thao tác trên một document luôn nguyên tử; transaction nhiều document có nhưng đắt, giữ thật ngắn.</li>
+  </ol>
+</div>
+
+<h3 id="configs">Các tuỳ chọn hay gặp</h3>
+
+<table class="t">
+<tr><th>Tuỳ chọn</th><th>Mặc định</th><th>Ý nghĩa</th></tr>
+<tr><td><code>storage.wiredTiger.engineConfig.cacheSizeGB</code></td><td>50% (RAM − 1 GB)</td><td>kích thước cache WiredTiger; giảm khi chạy nhiều tiến trình trên một máy hoặc trong container</td></tr>
+<tr><td><code>storage.journal.commitIntervalMs</code></td><td><code>100</code></td><td>chu kỳ đẩy journal xuống đĩa</td></tr>
+<tr><td><code>storage.wiredTiger.collectionConfig.blockCompressor</code></td><td><code>snappy</code></td><td>nén dữ liệu: <code>none</code>, <code>snappy</code>, <code>zlib</code>, <code>zstd</code></td></tr>
+<tr><td><code>replication.oplogSizeMB</code></td><td>~5% đĩa trống</td><td>kích thước oplog; nên đủ chứa vài ngày thay đổi</td></tr>
+<tr><td><code>settings.electionTimeoutMillis</code></td><td><code>10000</code></td><td>bao lâu không nghe thấy primary thì bầu lại</td></tr>
+<tr><td>write concern mặc định</td><td><code>{ w: "majority" }</code></td><td>từ 5.0; đổi bằng <code>setDefaultRWConcern</code></td></tr>
+<tr><td>read concern mặc định</td><td><code>local</code></td><td>đặt <code>majority</code> khi không chấp nhận đọc thứ có thể bị rollback</td></tr>
+<tr><td><code>operationProfiling.slowOpThresholdMs</code></td><td><code>100</code></td><td>ngưỡng ghi log truy vấn chậm</td></tr>
+<tr><td><code>transactionLifetimeLimitSeconds</code></td><td><code>60</code></td><td>transaction chạy lâu hơn thì bị huỷ</td></tr>
+<tr><td>chuỗi kết nối</td><td>—</td><td><code>mongodb://h1,h2,h3/shop?replicaSet=rs0&amp;retryWrites=true&amp;w=majority</code></td></tr>
+</table>
+
+<h3 id="commands">Lệnh mongosh hay dùng</h3>
+
+<pre class="code"><span class="c">// index và kế hoạch truy vấn</span>
+db.orders.createIndex({ status: 1, date: 1, qty: 1 })
+db.orders.getIndexes()
+db.orders.find({ status: "A" }).sort({ date: 1 }).explain("executionStats")
+db.orders.aggregate([{ $indexStats: {} }])            <span class="c">// index nào được dùng bao nhiêu</span>
+db.setProfilingLevel(1, { slowms: 50 }); db.system.profile.find().sort({ ts: -1 }).limit(5)
+
+<span class="c">// replica set</span>
+rs.initiate({ _id: "rs0", members: [
+  { _id: 0, host: "m1:27017" }, { _id: 1, host: "m2:27017" }, { _id: 2, host: "m3:27017" } ] })
+rs.status()                                         <span class="c">// ai là primary, optime của từng máy</span>
+rs.printSecondaryReplicationInfo()                  <span class="c">// độ trễ sao chép</span>
+rs.printReplicationInfo()                           <span class="c">// oplog chứa được bao nhiêu giờ</span>
+rs.stepDown()                                       <span class="c">// nhường primary, ví dụ trước khi bảo trì</span>
+
+<span class="c">// sharding</span>
+sh.shardCollection("shop.events", { userId: "hashed" })
+sh.status()
+db.events.getShardDistribution()
+db.adminCommand({ reshardCollection: "shop.events", key: { tenantId: 1, userId: 1 } })
+
+<span class="c">// tình trạng server</span>
+db.serverStatus().wiredTiger.cache                  <span class="c">// cache dùng bao nhiêu, bao nhiêu trang bẩn</span>
+db.currentOp({ secs_running: { $gt: 5 } })          <span class="c">// thao tác đang chạy lâu</span></pre>
+
+<!-- ======================================================= -->
+<h2 id="references">Tài liệu tham khảo</h2>
+<ol class="refs">
+<li>MongoDB Manual: các phần <em>Data Modeling</em>, <em>Indexes</em>, <em>Query Optimization</em>, <em>Aggregation</em>, <em>Replication</em>, <em>Sharding</em>, <em>Transactions</em>, <em>Change Streams</em>, <em>WiredTiger Storage Engine</em>, <em>Journaling</em>: mongodb.com/docs/manual. (Toàn bài.)</li>
+<li>BSON Specification, bsonspec.org; ObjectId Specification trong MongoDB Specifications. (Mục 3.)</li>
+<li>S. Bradshaw, E. Brazil, K. Chodorow, <em>MongoDB: The Definitive Guide</em>, 3rd ed., O'Reilly, 2019. (Mục 4–10.)</li>
+<li>D. Coupal, K. W. Alger, “Building with Patterns”, chuỗi bài trên MongoDB Blog, 2019. (Mục 4.)</li>
+<li>W. Schultz, T. Avitabile, A. Cabral, “Tunable Consistency in MongoDB”, <em>PVLDB</em> 12(12), 2019. (Mục 9.)</li>
+<li>S. Zhou, S. Mu, “Fault-Tolerant Replication with Pull-Based Consensus in MongoDB”, <em>NSDI</em>, 2021. (Mục 9.)</li>
+<li>D. Ongaro, J. Ousterhout, “In Search of an Understandable Consensus Algorithm (Raft)”, <em>USENIX ATC</em>, 2014. (Mục 9.)</li>
+<li>K. Kingsbury, các bài phân tích Jepsen về MongoDB (2013, 2015, 2020), jepsen.io. (Mục 1, 9.)</li>
+</ol>
+
+<footer class="page">
+Phần giải mã ObjectId làm đúng theo đặc tả (4 byte thời gian big-endian, 5 byte ngẫu nhiên, 3 byte bộ đếm). Các mô phỏng khác là mô hình đơn giản hoá để nhìn thấy cơ chế: thời gian được kéo giãn, số document rất nhỏ, và cách đếm khoá trong index ghép bỏ qua các bước nhảy (seek) mà MongoDB thật có thể dùng. Chúng không phải số đo hiệu năng.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>

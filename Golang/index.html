@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="golang" data-page="golang">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Golang: làm nhiều việc cùng lúc, dễ như vận hành một quán nước</title>
+<meta name="description" content="Giải thích Go cho người mới bắt đầu bằng hình ảnh một quán nước: goroutine là nhân viên, channel là ô cửa chuyển đồ, bộ lập lịch là người quản lý ca. Kèm go mod tidy và go mod vendor. Có mô phỏng tương tác.">
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/mml.css">
+<link rel="stylesheet" href="../assets/css/fourier.css">
+<link rel="stylesheet" href="../assets/css/kit.css">
+<link rel="stylesheet" href="go.css?v=10">
+<link rel="stylesheet" href="../assets/css/themes.css">
+<script src="../assets/js/theme.js"></script>
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../assets/js/mml.js"></script>
+<script defer src="../assets/js/kit.js"></script>
+<script defer src="go.js?v=10"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <h4>Golang</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Kỹ thuật · Ngôn ngữ lập trình · Cho người mới bắt đầu</p>
+  <h1>Golang: làm nhiều việc cùng lúc, dễ như vận hành một quán nước</h1>
+  <p class="lead">Một quán nước đông khách chạy tốt không phải nhờ nhân viên làm thật nhanh, mà nhờ không ai đứng không. Khách A gọi trà sữa, trong lúc chờ trà ủ, nhân viên quay sang nhận đơn của khách B. Go là một ngôn ngữ lập trình được làm ra để viết chương trình theo đúng kiểu đó. Cả bài này chỉ dùng một hình ảnh: <b>chương trình là một quán nước</b>. Hiểu quán nước vận hành thế nào là hiểu Go.</p>
+  <p class="byline">Tác giả: <span class="author">hoangvifx</span></p>
+</header>
+
+<figure class="cover gcover" aria-hidden="true"><svg class="gf" id="cover" viewBox="0 0 780 230" preserveAspectRatio="xMidYMid meet"></svg></figure>
+<p class="cover-cap">Lệnh <code>go f()</code> liên tục gọi thêm nhân viên (chấm xanh lá). Mỗi nhân viên xếp hàng trước một quầy (khung xanh dương), tới lượt thì dùng máy ở quầy đó (khung tím) để làm việc, xong thì rời đi. Chỉ ba quầy, ba cái máy, mà phục vụ được dòng nhân viên không dứt.</p>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="flow">
+    <span class="box">Quán đông khách: không ai được đứng không</span><span class="arr">→</span>
+    <span class="box">Goroutine = nhân viên, thuê rất rẻ</span><span class="arr">→</span>
+    <span class="box">Quản lý ca xếp nhân viên vào quầy</span><span class="arr">→</span>
+    <span class="box">Channel = ô cửa chuyển đồ</span><span class="arr">→</span>
+    <span class="box">Tránh tranh giành, chờ nhau mãi</span><span class="arr">→</span>
+    <span class="box">go.mod = danh sách nguyên liệu</span>
+  </div>
+</div>
+
+<div class="callout info"><div class="icon">🧭</div><div>
+<b>Cách đọc bài này.</b> Phần chữ chính đủ để hiểu ý tưởng. Những khung có dấu <b>▸ Đọc thêm</b> là chi tiết kỹ thuật cho ai tò mò, bỏ qua cũng không sao. Mọi khung có dấu ▶ là mô phỏng: cứ bấm, kéo, nghịch thoải mái.
+<br><b>Quy ước màu:</b>
+<span class="sym sym-g">nhân viên (goroutine)</span> ·
+<span class="sym sym-p">quầy (P)</span> ·
+<span class="sym sym-m">máy làm việc (M)</span> ·
+<span class="sym sym-ch">món đồ được chuyển</span> ·
+<span class="sym sym-blk">đang bị kẹt, lỗi</span>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="basics"><span class="num">0</span>Mấy khái niệm cần biết trước</h2>
+
+<p>Nếu bạn chưa từng làm web hay server, đọc lướt sáu thẻ dưới đây trước. Mỗi thẻ là một từ sẽ xuất hiện nhiều lần trong bài.</p>
+
+<div class="bencards vocab">
+  <div style="--c: var(--c1)"><b>💻 Chương trình</b><p>Một danh sách lệnh để máy tính làm theo, giống công thức nấu ăn. Go là một trong các "ngôn ngữ" để viết công thức đó, giống như Python, Java hay C++.</p></div>
+  <div style="--c: var(--c4)"><b>🧠 CPU và nhân CPU</b><p>CPU là bộ não làm tính của máy. Một CPU có vài <b>nhân</b>; mỗi nhân tại một lúc chỉ làm được một việc. Máy 4 nhân giống quán có 4 cái máy pha chế.</p></div>
+  <div style="--c: var(--c3)"><b>🌐 Server và request</b><p><b>Server</b> là một máy tính luôn bật, chờ người khác hỏi. Mỗi lần bạn mở app xem phim, điện thoại gửi một <b>request</b> (yêu cầu) tới server, server trả lời bằng dữ liệu. Server là quán nước, request là đơn gọi món.</p></div>
+  <div style="--c: var(--c2)"><b>🗄️ Database và Redis</b><p>Nơi server cất dữ liệu lâu dài, như danh sách phim hay lịch sử xem của bạn. Hỏi database giống nhân viên chạy vào kho lấy nguyên liệu: phải <b>chờ</b> một lúc mới có. Redis là một cái kho nhỏ, để gần, lấy nhanh hơn.</p></div>
+  <div style="--c: var(--c5)"><b>⏳ Chờ và tính</b><p>Có hai kiểu bận. <b>Bận chờ</b>: ngồi đợi kho trả nguyên liệu, lúc đó bộ não rảnh. <b>Bận tính</b>: thực sự dùng bộ não, như giải toán. Phân biệt được hai kiểu này là hiểu nửa bài.</p></div>
+  <div style="--c: var(--red)"><b>🏛️ Hệ điều hành</b><p>Phần mềm quản lý cả máy tính: Windows, macOS, Linux. Giống ban quản lý toà nhà: muốn dùng máy móc, đọc file, kết nối mạng thì chương trình phải xin qua nó.</p></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="history"><span class="num">1</span>Go ra đời từ đâu</h2>
+
+<p>Năm 2007, ba kỹ sư ở Google là Robert Griesemer, Rob Pike và Ken Thompson thấy khó chịu với hai chuyện. Một là các chương trình lớn viết bằng C++ mất cả chục phút mới dịch xong để chạy thử. Hai là viết server làm nhiều việc cùng lúc bằng các ngôn ngữ cũ rất dễ sai. Thế là họ làm ra một ngôn ngữ mới, đặt tên là Go, công bố năm 2009.</p>
+
+<p>Ba mục tiêu của Go rất dễ nhớ: <b>dịch nhanh</b>, <b>chạy nhanh</b>, và <b>viết dễ</b>. Ngày nay nhiều phần mềm nổi tiếng chạy phía sau các trang web lớn được viết bằng Go, như Docker và Kubernetes. Chúng đều là chương trình phải phục vụ rất nhiều người cùng lúc, đúng sở trường của Go.</p>
+
+<details class="more"><summary>Đọc thêm: các mốc phiên bản quan trọng</summary>
+<ol class="steps">
+<li><b>2012, Go 1.0.</b> Kèm lời hứa: code viết cho Go 1 sẽ chạy được với mọi bản Go 1.x sau này. Lời hứa này vẫn được giữ.</li>
+<li><b>2013 và 2015.</b> Go 1.1 có bộ lập lịch kiểu G-M-P (mục 4). Go 1.5 tự động dùng hết số nhân CPU của máy.</li>
+<li><b>2018–2020.</b> Go 1.11 thêm file <code>go.mod</code> (mục 8). Go 1.14 cho phép ngắt một goroutine chạy quá lâu.</li>
+<li><b>2022 tới nay.</b> Go 1.18 có generics. Go 1.22 sửa một lỗi hay gặp với biến trong vòng lặp. Go 1.25 thêm <code>wg.Go</code> và tự nhận biết giới hạn CPU khi chạy trong container.</li>
+<li>Ý tưởng "các tiến trình nói chuyện với nhau qua kênh" của Go lấy từ bài báo <em>Communicating Sequential Processes</em> của Tony Hoare năm 1978.</li>
+</ol>
+</details>
+
+<!-- ======================================================= -->
+<h2 id="why"><span class="num">2</span>Vì sao Go hợp với server đông khách</h2>
+
+<p>Ví dụ: 1.000 người cùng mở trang chủ của một app xem phim. Điện thoại của mỗi người gửi một request tới server. Để trả lời một request, server phải làm ba việc:</p>
+
+<ol class="steps">
+<li>Hỏi Redis: "người này đã xem những phim gì?" rồi <b>chờ</b> trả lời.</li>
+<li>Hỏi database: "nên gợi ý phim gì?" rồi <b>chờ</b> trả lời.</li>
+<li>Ghép hai kết quả lại, gửi về điện thoại.</li>
+</ol>
+
+<p>Để ý: phần lớn thời gian là <b>chờ</b>, không phải tính.</p>
+
+<h3 id="cafe">Chờ thì làm việc khác</h3>
+
+<p>Một nhân viên quán nước dở sẽ nhận đơn của khách A, rồi đứng nhìn trà ủ 5 phút, xong mới nhận đơn của khách B. Một nhân viên giỏi sẽ nhận đơn A, đặt trà ủ, quay sang nhận đơn B, C, rồi quay lại khi trà của A xong.</p>
+
+<p>Go giúp server làm như nhân viên giỏi. Mỗi request được giao cho một "nhân viên" riêng gọi là <b>goroutine</b>. Nhân viên nào đang chờ kho thì đứng sang một bên, nhường bộ não CPU cho nhân viên khác. Người viết chương trình không phải tự sắp xếp chuyện này, Go lo hết.</p>
+
+<p>Nhưng nhớ có hai kiểu bận. Nếu việc là <b>chờ</b> (chờ kho), làm xen kẽ giúp rất nhiều. Nếu việc là <b>tính</b> (như giải 100 bài toán), làm xen kẽ chẳng giúp gì: chỉ có thêm bộ não, tức thêm nhân CPU, mới giúp được. Thử trong mô phỏng:</p>
+
+<div class="widget" id="w-cafe">
+  <div class="widget-head"><span class="widget-title">8 khách: phục vụ lần lượt, hay xen kẽ?</span></div>
+  <p class="widget-hint">Mỗi hàng là một request. Khối màu cam: đang dùng CPU (đang tính). Khối nhạt viền đứt: đang chờ kho, lúc này CPU rảnh. Thử đổi từng nút rồi so "Tổng thời gian".</p>
+  <svg class="gf" viewBox="0 0 760 290"></svg>
+  <div class="controls">
+    <div class="seg" data-k="kind"><button data-v="io" class="on">Việc chủ yếu là chờ</button><button data-v="cpu">Việc chủ yếu là tính</button></div>
+    <div class="seg" data-k="mode"><button data-v="seq">Lần lượt từng người</button><button data-v="go" class="on">Xen kẽ (goroutine)</button></div>
+    <label class="rg">Nhân CPU <input type="range" min="1" max="4" value="1" data-k="cores"><output></output></label>
+    <button class="btn" data-a="replay">↻ Chạy lại</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<div class="callout tip"><div class="icon">💡</div><div>
+<p><b>Hai từ hay bị nhầm:</b></p>
+<ul>
+<li><b>Đồng thời (concurrency)</b>: một người làm xen kẽ nhiều việc, việc này chờ thì làm việc kia. Một nhân CPU cũng làm được.</li>
+<li><b>Song song (parallelism)</b>: nhiều người làm cùng một lúc thật sự. Cần nhiều nhân CPU.</li>
+</ul>
+<p>Go giỏi cả hai, nhưng cái làm server nhanh lên trong ví dụ app xem phim là <b>đồng thời</b>.</p>
+</div></div>
+
+<h3 id="go-vs-python">Vậy Go có hơn Python không?</h3>
+
+<p>Không hẳn là "hơn", mà là mỗi bên giỏi một kiểu:</p>
+
+<table class="t">
+<tr><th></th><th>Go</th><th>Python</th></tr>
+<tr><td><b>Viết nhanh một ý tưởng</b></td><td>Phải viết dài hơn một chút</td><td class="y">Ngắn gọn, nhanh hơn</td></tr>
+<tr><td><b>Phục vụ nhiều người cùng lúc</b></td><td class="y">Có sẵn goroutine, rất dễ</td><td>Làm được, nhưng phải dùng thêm công cụ (<code>async/await</code>, chạy nhiều bản)</td></tr>
+<tr><td><b>Tính toán nặng</b></td><td class="y">Thường nhanh hơn nhiều lần</td><td>Chậm hơn, trừ khi dùng thư viện viết sẵn bằng C</td></tr>
+<tr><td><b>Đem đi cài lên máy khác</b></td><td class="y">Chỉ một file, chép là chạy</td><td>Phải cài Python và các thư viện đi kèm</td></tr>
+<tr><td><b>Làm AI, phân tích dữ liệu</b></td><td>Ít thư viện</td><td class="y">Rất mạnh</td></tr>
+</table>
+
+<div class="callout ok remember"><div class="icon">✅</div><div>
+<p><b>Nhớ được mỗi điều này là đủ:</b> server chủ yếu là chờ. Go cho phép làm việc khác trong lúc chờ một cách rất dễ, nên hợp với server đông khách. Nhưng nếu server chậm vì một câu hỏi database mất 2 giây, đổi sang Go cũng không sửa được câu hỏi đó. Muốn biết chậm ở đâu thì phải đo.</p>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="goroutine"><span class="num">3</span>Goroutine: thuê nhân viên với giá rẻ như cho</h2>
+
+<p>Goroutine là một việc chạy song song với phần còn lại của chương trình. Trong quán nước, nó là <b>một nhân viên</b> được giao một việc. Muốn thuê thêm một nhân viên, chỉ cần viết chữ <code>go</code> trước tên việc. Đọc kỹ ví dụ đầu tiên này, các ví dụ sau đều theo kiểu đó:</p>
+
+<pre class="code">func layLichSu(ten string) {         <span class="c">// ① định nghĩa một việc tên là layLichSu</span>
+    fmt.Println("đang lấy lịch sử của", ten)
+}
+
+func main() {                         <span class="c">// ② main: chỗ chương trình bắt đầu chạy</span>
+    go layLichSu("An")                <span class="c">// ③ thuê một nhân viên làm việc này cho An</span>
+    go layLichSu("Bình")              <span class="c">// ④ thuê thêm người nữa cho Bình</span>
+    fmt.Println("main làm tiếp ngay") <span class="c">// ⑤ main không đứng chờ hai người kia</span>
+    time.Sleep(time.Second)           <span class="c">// ⑥ tạm đợi 1 giây cho họ kịp làm (cách đúng ở dưới)</span>
+}</pre>
+
+<ol class="steps">
+<li><code>func</code> nghĩa là "định nghĩa một việc". <code>layLichSu</code> là tên việc, <code>ten string</code> nghĩa là việc này cần biết tên người (một chuỗi chữ).</li>
+<li><code>main</code> là việc đặc biệt: chương trình luôn bắt đầu từ đây. Coi nó là <b>chủ quán</b>.</li>
+<li>Không có chữ <code>go</code>, chủ quán sẽ tự làm việc đó và đứng chờ làm xong. Có chữ <code>go</code>, chủ quán giao việc cho một nhân viên mới rồi đi làm việc khác ngay.</li>
+<li>Câu in ra ở ⑤ thường xuất hiện <b>trước</b> hai câu của An và Bình, vì chủ quán không chờ ai.</li>
+</ol>
+
+<p>Vì sao gọi là "rẻ như cho"? Máy tính vốn có sẵn một kiểu "nhân viên" do hệ điều hành cấp, gọi là <b>thread</b> (luồng). Nhưng thuê thread rất đắt:</p>
+
+<table class="t">
+<tr><th></th><th>Thread của hệ điều hành</th><th>Goroutine của Go</th></tr>
+<tr><td><b>Ai quản lý</b></td><td>Hệ điều hành (ban quản lý toà nhà)</td><td>Chính chương trình Go (quản lý ca của quán)</td></tr>
+<tr><td><b>Bộ nhớ cho mỗi người</b></td><td>Khoảng 1–8 MB, như cấp cho mỗi người cả một cái tủ</td><td class="y">Khoảng 2 KB lúc đầu, như một cái túi nhỏ, cần thì nới ra</td></tr>
+<tr><td><b>Thuê và đổi ca</b></td><td>Phải làm thủ tục với hệ điều hành, chậm</td><td class="y">Quán tự làm, cực nhanh</td></tr>
+<tr><td><b>Một máy thuê được bao nhiêu</b></td><td>Vài nghìn là bắt đầu đuối</td><td class="y">Hàng trăm nghìn, thậm chí cả triệu</td></tr>
+</table>
+
+<h3 id="waitgroup">Chờ mọi người làm xong</h3>
+
+<p>Có một luật quan trọng: <b>khi chủ quán <code>main</code> đóng cửa về, mọi nhân viên phải nghỉ theo</b>, dù đang làm dở. Ở ví dụ trên, ta dùng <code>time.Sleep</code> để đợi 1 giây, nhưng đó là đoán mò: lỡ việc mất 2 giây thì sao?</p>
+
+<p>Cách đúng là dùng <code>sync.WaitGroup</code>, giống một <b>bảng đếm số người chưa xong việc</b>. Giao việc cho ai thì cộng 1, ai xong thì trừ 1, chủ quán đứng chờ tới khi bảng về 0:</p>
+
+<pre class="code">var wg sync.WaitGroup                   <span class="c">// bảng đếm, ban đầu là 0</span>
+
+for _, ten := range []string{"An", "Bình", "Chi"} {
+    wg.Go(func() {                      <span class="c">// cộng 1 và thuê một nhân viên (Go 1.25 trở lên)</span>
+        layLichSu(ten)                  <span class="c">// làm xong thì tự động trừ 1</span>
+    })
+}
+wg.Wait()                               <span class="c">// chủ quán đứng chờ tới khi bảng đếm về 0</span>
+fmt.Println("cả ba đã xong")</pre>
+
+<details class="more"><summary>Đọc thêm: cách viết với Go bản cũ hơn 1.25</summary>
+<pre class="code">var wg sync.WaitGroup
+for _, ten := range names {
+    wg.Add(1)                <span class="c">// cộng 1 trước khi giao việc</span>
+    go func() {
+        defer wg.Done()      <span class="c">// defer: "làm dòng này khi việc kết thúc", kể cả khi bị lỗi</span>
+        layLichSu(ten)
+    }()
+}
+wg.Wait()</pre>
+<p>Trước Go 1.22, mọi vòng lặp dùng chung một biến <code>ten</code>, nên các goroutine có thể cùng đọc ra tên cuối cùng. Từ Go 1.22, mỗi vòng có biến riêng.</p>
+</details>
+
+<div class="callout ok remember"><div class="icon">✅</div><div>
+<p><b>Nhớ được mỗi điều này là đủ:</b> <code>go việc()</code> nghĩa là "thuê một nhân viên làm việc này, tôi không chờ". Goroutine rẻ nên thuê bao nhiêu cũng được. Muốn chờ họ xong thì dùng <code>WaitGroup</code>.</p>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="gmp"><span class="num">4</span>Ai xếp lịch cho hàng nghìn nhân viên?</h2>
+
+<p>Quán có hàng nghìn nhân viên nhưng chỉ có vài cái máy pha chế (vài nhân CPU). Phải có người quản lý ca, quyết định ai được đứng máy, ai phải xếp hàng. Trong Go, người quản lý ca đó gọi là <b>bộ lập lịch</b> (scheduler). Nó làm việc với ba thứ, gọi tắt là G, M, P:</p>
+
+<table class="t">
+<tr><th>Chữ</th><th>Tên thật</th><th>Trong quán nước</th></tr>
+<tr><td><span class="sym sym-g"><b>G</b></span></td><td>Goroutine</td><td><b>Nhân viên</b>, mang theo việc của mình và nhớ đã làm tới đâu. Rất nhiều.</td></tr>
+<tr><td><span class="sym sym-p"><b>P</b></span></td><td>Processor</td><td><b>Quầy làm việc.</b> Số quầy bằng số nhân CPU. Mỗi quầy có một <b>hàng chờ riêng</b>.</td></tr>
+<tr><td><span class="sym sym-m"><b>M</b></span></td><td>Machine (thread thật)</td><td><b>Cái máy</b> đặt ở quầy, do hệ điều hành cấp. Nhân viên phải đứng ở quầy, dùng máy ở đó mới làm được việc.</td></tr>
+</table>
+
+<p>Vì sao mỗi quầy có hàng riêng mà không xếp chung một hàng lớn? Vì một hàng chung thì mọi quầy phải tranh nhau gọi người, chen lấn mất thời gian. Mỗi quầy một hàng thì ai lo phần người nấy. Vẫn có một <b>hàng chung</b> nhỏ, dùng khi cần.</p>
+
+<p>Mô phỏng dưới đây cho bạn làm quản lý ca:</p>
+
+<div class="widget" id="w-gmp">
+  <div class="widget-head"><span class="widget-title">Làm quản lý ca: G, M và P</span></div>
+  <p class="widget-hint">Bấm "go f() × 8" để thuê 8 nhân viên mới. Họ đều xếp vào hàng của quầy P0 (quầy vừa ra lệnh thuê). Xem các quầy rảnh tự sang "xin bớt" người. Bấm "Máy bị kẹt" để một nhân viên phải chờ hệ điều hành rất lâu, và xem quầy đổi máy khác để làm tiếp.</p>
+  <svg class="gf" viewBox="0 0 760 340"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="spawn">go f() × 8</button>
+    <button class="btn" data-a="sys">Máy bị kẹt</button>
+    <label class="rg">Số quầy (GOMAXPROCS) <input type="range" min="1" max="4" value="3" data-k="procs"><output></output></label>
+    <label class="ck"><input type="checkbox" checked data-k="steal"> Cho xin bớt việc</label>
+    <button class="btn" data-a="reset">↺ Làm lại</button>
+  </div>
+  <div class="readout"></div>
+  <div class="evlog"></div>
+</div>
+
+<p>Bạn sẽ thấy ba quy tắc của quản lý ca:</p>
+
+<ol class="steps">
+<li><b>Hết người thì đi xin.</b> Quầy nào hết hàng chờ thì sang quầy đông nhất, xin bớt một nửa số người. Tên gọi kỹ thuật là <b>work stealing</b> ("trộm việc"). Thử tắt ô "Cho xin bớt việc": quầy P0 phải làm một mình trong khi hai quầy kia ngồi chơi.</li>
+<li><b>Không ai được chiếm máy quá lâu.</b> Ai làm liền một mạch quá lâu sẽ bị mời ra hàng chung, nhường máy cho người khác.</li>
+<li><b>Máy kẹt thì đổi máy.</b> Có những việc bắt cả cái máy đứng chờ hệ điều hành, ví dụ đọc một file lớn trên ổ cứng. Thay vì để cả quầy đứng im, quản lý ca để máy kẹt đó lại cùng nhân viên kia, rồi lấy một máy khác về quầy để phục vụ những người còn lại.</li>
+</ol>
+
+<details class="more"><summary>Đọc thêm: chi tiết kỹ thuật của bộ lập lịch</summary>
+<table class="t">
+<tr><th>Cơ chế</th><th>Chi tiết</th></tr>
+<tr><td><b>Hàng đợi cục bộ</b></td><td>Mỗi P giữ tối đa 256 G. Lấy G từ hàng của mình không cần khoá, nên rất nhanh.</td></tr>
+<tr><td><b>Hàng đợi toàn cục</b></td><td>Hàng cục bộ trống thì P xem hàng toàn cục. Ngoài ra cứ 61 lượt P ghé hàng toàn cục một lần, để G ở đó không bị bỏ đói.</td></tr>
+<tr><td><b>Work stealing</b></td><td>P rảnh chọn ngẫu nhiên một P khác và lấy một nửa hàng của nó.</td></tr>
+<tr><td><b>Preemption</b></td><td>Một G chạy liền quá khoảng 10 ms bị ngắt và đưa sang hàng toàn cục.</td></tr>
+<tr><td><b>Handoff khi syscall</b></td><td>G gọi một syscall chặn (đọc file, gọi code C qua cgo…) thì M kẹt theo. P rời M đó, lấy một M đang ngủ hoặc tạo M mới.</td></tr>
+</table>
+<p><b>Vậy chờ Redis có làm kẹt máy không?</b> Không. Việc chờ mạng trong Go đi qua <b>netpoller</b>: runtime nhờ hệ điều hành (<code>epoll</code> trên Linux, <code>kqueue</code> trên macOS) báo khi nào có dữ liệu, rồi cho G đứng sang một bên. Máy M lấy ngay G khác để làm. Vì vậy 10.000 request đang chờ mạng chỉ tốn 10.000 goroutine nhỏ, không tốn 10.000 thread.</p>
+</details>
+
+<div class="callout ok remember"><div class="icon">✅</div><div>
+<p><b>Nhớ được mỗi điều này là đủ:</b> bạn chỉ việc thuê nhân viên bằng <code>go</code>. Go có sẵn một quản lý ca tự xếp hàng nghìn nhân viên vào vài quầy, tự chia lại việc cho đều, và không để ai làm cả quầy đứng im.</p>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="channel"><span class="num">5</span>Channel: ô cửa chuyển đồ giữa các nhân viên</h2>
+
+<p>Nhân viên làm xong việc thì đưa kết quả cho ai, bằng cách nào? Go có <b>channel</b> (kênh). Hãy tưởng tượng giữa bếp và quầy có một <b>ô cửa chuyển đồ</b>: người trong bếp đặt ly nước vào, người ở quầy lấy ra.</p>
+
+<pre class="code">func main() {
+    ketQua := make(chan string)         <span class="c">// ① làm một ô cửa, chỉ chuyển được chữ (string)</span>
+
+    go func() {                         <span class="c">// ② thuê một nhân viên làm việc sau:</span>
+        ketQua &lt;- "lịch sử xem của An"   <span class="c">// ③ đặt kết quả vào ô cửa</span>
+    }()
+
+    duLieu := &lt;-ketQua                  <span class="c">// ④ chủ quán lấy đồ từ ô cửa; chưa có thì đứng chờ</span>
+    fmt.Println(duLieu)
+}</pre>
+
+<div class="callout tip"><div class="icon">💡</div><div>
+<p><b>Mẹo nhớ dấu mũi tên <code>&lt;-</code>: nó chỉ hướng món đồ đi.</b></p>
+<ul>
+<li><code>ketQua &lt;- x</code>: x <b>đi vào</b> ô cửa (gửi).</li>
+<li><code>y := &lt;-ketQua</code>: món đồ <b>đi ra khỏi</b> ô cửa, vào y (nhận).</li>
+</ul>
+<p>Hay ở chỗ: nếu chủ quán tới ô cửa ④ trước khi nhân viên kịp đặt đồ vào, chủ quán sẽ <b>tự đứng chờ</b>. Không cần <code>Sleep</code>, không cần <code>WaitGroup</code>.</p>
+</div></div>
+
+<h3 id="channel-uses">Ô cửa dùng để làm gì?</h3>
+
+<ol class="steps">
+<li><b>Nhận kết quả.</b> Ví dụ app xem phim: thuê hai nhân viên cùng lúc, một người lấy lịch sử xem, một người lấy phim gợi ý. Cả hai đặt kết quả vào ô cửa, chủ quán nhận đủ hai món thì ghép lại. Tổng thời gian chỉ bằng việc lâu hơn, không phải cộng hai việc lại.</li>
+<li><b>Hẹn nhau.</b> Vì người nhận phải chờ người gửi (và ngược lại), ô cửa cũng là cách để hai nhân viên biết <b>khi nào được đi tiếp</b>.</li>
+<li><b>Chia việc.</b> Đổ cả chồng việc vào một ô cửa, nhiều nhân viên cùng lấy ra làm (mục 6).</li>
+</ol>
+
+<h3 id="buffer">Ô cửa hẹp và ô cửa có kệ</h3>
+
+<p><code>make(chan string)</code> tạo một <b>ô cửa hẹp</b>, chỉ vừa một bàn tay: người gửi phải đứng chờ tới khi người nhận cầm lấy. <code>make(chan string, 3)</code> tạo một <b>ô cửa có kệ 3 chỗ</b>: người gửi đặt lên kệ rồi đi luôn, chỉ phải chờ khi kệ đầy. Người nhận chỉ phải chờ khi kệ trống. Cái kệ đó gọi là <b>buffer</b>.</p>
+
+<div class="widget" id="w-chan">
+  <div class="widget-head"><span class="widget-title">Người gửi, người nhận và cái kệ ở giữa</span></div>
+  <p class="widget-hint">Kéo "Buffer" để đổi số chỗ trên kệ (0 là ô cửa hẹp). Đổi tốc độ hai bên. Khung chuyển đỏ khi người đó đang phải đứng chờ. Thử cho người gửi nhanh hơn người nhận: kệ có to mấy rồi cũng đầy.</p>
+  <svg class="gf" viewBox="0 0 760 230"></svg>
+  <div class="controls">
+    <label class="rg">Buffer <input type="range" min="0" max="6" value="0" data-k="cap"><output></output></label>
+    <label class="rg">Gửi mỗi <input type="range" min="2" max="20" value="8" data-k="ts"><output></output></label>
+    <label class="rg">Xử lý mỗi <input type="range" min="2" max="20" value="10" data-k="tr"><output></output></label>
+    <label class="ck"><input type="checkbox" data-k="burst"> Gửi dồn từng đợt</label>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<h3 id="select">Chờ nhiều ô cửa cùng lúc</h3>
+
+<p>Đôi khi ta muốn: "nếu Redis trả lời thì dùng, nhưng quá 0,2 giây thì thôi, trả trang không có lịch sử". Lệnh <code>select</code> đứng trước nhiều ô cửa cùng lúc, ô nào có đồ trước thì làm theo ô đó:</p>
+
+<pre class="code">select {
+case duLieu := &lt;-ketQua:                       <span class="c">// ô cửa kết quả có đồ trước</span>
+    fmt.Println("có kết quả:", duLieu)
+case &lt;-time.After(200 * time.Millisecond):     <span class="c">// đồng hồ báo hết 0,2 giây trước</span>
+    fmt.Println("Redis chậm quá, bỏ qua")
+}</pre>
+
+<details class="more"><summary>Đọc thêm: đóng channel, channel nil, và so sánh với XCom của Airflow</summary>
+<h4>Đóng ô cửa</h4>
+<p><code>close(ch)</code> giống treo biển "hết hàng". Quy tắc: chỉ người gửi được treo biển, và chỉ treo khi cần báo cho người nhận biết là không còn gì nữa.</p>
+<table class="t">
+<tr><th>Thao tác</th><th>Channel bình thường</th><th>Đã <code>close</code></th><th>Channel <code>nil</code> (chưa <code>make</code>)</th></tr>
+<tr><td><b>Gửi <code>ch &lt;- v</code></b></td><td>Chờ nếu chưa ai nhận hoặc kệ đầy</td><td class="n">Lỗi (panic)</td><td class="n">Chờ mãi mãi</td></tr>
+<tr><td><b>Nhận <code>&lt;-ch</code></b></td><td>Chờ nếu chưa có đồ</td><td>Lấy nốt đồ trên kệ, rồi nhận "rỗng", <code>ok == false</code></td><td class="n">Chờ mãi mãi</td></tr>
+<tr><td><b><code>close(ch)</code></b></td><td>Treo biển hết hàng; vòng <code>for range ch</code> kết thúc</td><td class="n">Lỗi (panic)</td><td class="n">Lỗi (panic)</td></tr>
+</table>
+<h4>So với XCom trong Airflow</h4>
+<table class="t">
+<tr><th></th><th>Go channel</th><th>Airflow XCom</th></tr>
+<tr><td><b>Ai trao đổi?</b></td><td>Các goroutine trong cùng một chương trình</td><td>Các task trong một DAG, có thể ở máy khác nhau</td></tr>
+<tr><td><b>Dữ liệu ở đâu?</b></td><td>Trong bộ nhớ, lúc chương trình đang chạy</td><td>Lưu trong database để task khác đọc sau</td></tr>
+<tr><td><b>Bên nhận có chờ không?</b></td><td>Có, đứng chờ tới khi có dữ liệu</td><td>Không; task sau chạy khi task trước xong rồi mới đọc</td></tr>
+<tr><td><b>Chạy xong thì sao?</b></td><td>Channel biến mất</td><td>XCom vẫn còn, tuỳ cấu hình</td></tr>
+</table>
+</details>
+
+<div class="callout ok remember"><div class="icon">✅</div><div>
+<p><b>Nhớ được mỗi điều này là đủ:</b> goroutine là người làm việc, channel là ô cửa để họ chuyển đồ cho nhau và chờ nhau. Dấu <code>&lt;-</code> chỉ hướng món đồ đi. Ô cửa có kệ (buffer) chỉ giúp khi lúc nhanh lúc chậm, không làm người nhận nhanh lên.</p>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="pool"><span class="num">6</span>Chia việc cho một nhóm nhân viên cố định</h2>
+
+<p>Có 100 video cần làm ảnh đại diện (thumbnail). Thuê 100 nhân viên làm cùng lúc được không? Được, nhưng mỗi việc ngốn nhiều sức máy; 100 việc nặng một lúc có thể làm máy quá tải. Cách hay hơn: chỉ thuê, chẳng hạn, <b>5 nhân viên</b>, đổ 100 việc vào một ô cửa, ai rảnh thì tự lấy việc tiếp theo. Không cần ai phân công. Cách này gọi là <b>worker pool</b> (nhóm thợ).</p>
+
+<div class="widget" id="w-pool">
+  <div class="widget-head"><span class="widget-title">100 video, mấy người làm?</span></div>
+  <p class="widget-hint">Bấm ▶ để chạy. Mỗi ô vuông là một video, làm mất từ 2 đến 6 giây. Thử 1 người, 5 người, rồi 10 người và so tổng thời gian.</p>
+  <svg class="gf" viewBox="0 0 760 270"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="run">▶ Chạy</button>
+    <label class="rg">Số người làm <input type="range" min="1" max="10" value="5" data-k="w"><output></output></label>
+    <label class="rg">Số video <input type="range" min="20" max="100" step="10" value="100" data-k="n"><output></output></label>
+    <button class="btn" data-a="reset">↺ Làm lại</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<pre class="code">viec := make(chan Video, 100)            <span class="c">// ô cửa chứa việc, kệ đủ 100 chỗ</span>
+
+var wg sync.WaitGroup
+for i := 1; i &lt;= 5; i++ {                 <span class="c">// thuê 5 người</span>
+    wg.Go(func() {
+        for v := range viec {            <span class="c">// lấy việc ra làm, tới khi hết việc</span>
+            lamThumbnail(v)
+        }
+    })
+}
+
+for _, v := range danhSachVideo {         <span class="c">// đổ 100 việc vào ô cửa</span>
+    viec &lt;- v
+}
+close(viec)                              <span class="c">// treo biển "hết việc"</span>
+wg.Wait()                                <span class="c">// chờ cả 5 người làm xong</span></pre>
+
+<details class="more"><summary>Đọc thêm: thu kết quả, kiểu channel một chiều, errgroup</summary>
+<p>Muốn thu lại kết quả, thêm một channel <code>results</code>. Khi khai báo hàm, có thể ghi <code>&lt;-chan Video</code> (chỉ được nhận) và <code>chan&lt;- Thumb</code> (chỉ được gửi) để trình biên dịch báo lỗi nếu lỡ dùng ngược.</p>
+<pre class="code">func worker(jobs &lt;-chan Video, results chan&lt;- Thumb) {
+    for v := range jobs { results &lt;- makeThumbnail(v) }
+}</pre>
+<p>Nếu chỉ cần giới hạn số việc chạy cùng lúc, gói <code>golang.org/x/sync/errgroup</code> với <code>g.SetLimit(5)</code> làm việc này gọn hơn và còn tự gom lỗi.</p>
+</details>
+
+<div class="callout ok remember"><div class="icon">✅</div><div>
+<p><b>Nhớ được mỗi điều này là đủ:</b> nhiều việc nặng thì không thuê mỗi việc một người, mà thuê một nhóm cố định và để họ tự lấy việc từ một ô cửa chung. Thêm người thì nhanh hơn, nhưng tới một mức sẽ bị giới hạn bởi số nhân CPU.</p>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="pitfalls"><span class="num">7</span>Những lỗi kinh điển khi làm nhiều việc cùng lúc</h2>
+
+<p>Nhiều người làm cùng lúc thì nhanh, nhưng cũng dễ sinh chuyện. Có ba loại lỗi hay gặp nhất.</p>
+
+<h3 id="race">Hai người cùng sửa một con số</h3>
+
+<p>Trên tường quán có một bảng ghi "số ly đã bán: 41". Bán thêm một ly, nhân viên làm ba bước: <b>đọc</b> số trên bảng, <b>cộng 1</b> trong đầu, <b>xoá và viết</b> số mới. Nếu hai người cùng đọc được số 41 trước khi ai kịp viết, cả hai cùng viết 42. Bán hai ly mà bảng chỉ tăng một. Lỗi này gọi là <b>data race</b> (tranh chấp dữ liệu).</p>
+
+<p>Mô phỏng: 1.000 nhân viên, mỗi người cộng 1 vào cùng một con số, trên máy 4 nhân. Đáng lẽ kết quả phải là 1.000:</p>
+
+<div class="widget" id="w-race">
+  <div class="widget-head"><span class="widget-title">1.000 người cùng cộng 1 vào một con số</span></div>
+  <p class="widget-hint">Bấm ▶ vài lần với từng cách. Mỗi cột là kết quả một lần chạy; đường gạch ngang là đáp án đúng 1.000.</p>
+  <svg class="gf" viewBox="0 0 760 200"></svg>
+  <div class="controls">
+    <div class="seg" data-k="how"><button data-v="none" class="on">Ai cũng sửa tự do</button><button data-v="mutex">Có khoá (Mutex)</button><button data-v="atomic">Một bước (atomic)</button></div>
+    <button class="btn primary" data-a="run">▶ Chạy</button>
+    <button class="btn" data-a="clear">Xoá</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<p>Hai cách sửa:</p>
+
+<pre class="code"><span class="c">// Cách 1: treo một chiếc chìa khoá cạnh bảng. Ai cầm chìa mới được sửa, người khác chờ.</span>
+var khoa sync.Mutex
+khoa.Lock()      <span class="c">// cầm chìa (nếu người khác đang cầm thì đứng chờ)</span>
+soLy++           <span class="c">// đọc, cộng, viết</span>
+khoa.Unlock()    <span class="c">// trả chìa</span>
+
+<span class="c">// Cách 2: dùng loại bảng đặc biệt mà đọc-cộng-viết là một động tác duy nhất.</span>
+var soLy atomic.Int64
+soLy.Add(1)</pre>
+
+<p>Go còn có sẵn công cụ bắt lỗi này: chạy chương trình hoặc bài kiểm tra với cờ <code>-race</code> (ví dụ <code>go test -race ./...</code>), Go sẽ báo chỗ nào có hai goroutine cùng sửa một biến.</p>
+
+<h3 id="deadlock">Chờ nhau mãi, và nhân viên bị bỏ quên</h3>
+
+<table class="t">
+<tr><th>Lỗi</th><th>Trong quán nước</th><th>Trong code</th></tr>
+<tr><td><b>Deadlock</b> (kẹt cứng)</td><td>Nhân viên đứng ở ô cửa hẹp chờ đưa ly nước, nhưng không có ai ở phía bên kia để nhận. Đứng mãi.</td><td><code>ch := make(chan int)</code> rồi <code>ch &lt;- 1</code> mà không goroutine nào nhận. Nếu mọi goroutine đều kẹt, Go dừng chương trình và báo <code>all goroutines are asleep - deadlock!</code></td></tr>
+<tr><td><b>Goroutine leak</b> (rò rỉ)</td><td>Quản lý nhờ nhân viên đi lấy đồ, nhưng chờ lâu quá nên bỏ đi. Nhân viên quay lại đứng ở ô cửa chờ đưa đồ, không ai nhận, đứng đó mãi. Ngày nào cũng vậy, quán dần chật kín người đứng không.</td><td>Mỗi request bỏ lại một goroutine kẹt. Sau vài giờ, server hết bộ nhớ và bị tắt.</td></tr>
+<tr><td><b>Data race</b></td><td>Hai người cùng sửa bảng số ly, như ở trên.</td><td>Nhiều goroutine cùng ghi vào một biến hay một <code>map</code> mà không khoá.</td></tr>
+</table>
+
+<details class="more"><summary>Đọc thêm: dùng context để báo "thôi, không cần nữa"</summary>
+<p>Cách chuẩn để tránh goroutine leak là truyền một <code>context.Context</code> cho mọi việc của một request. Context giống tờ giấy ghi "hạn chót", khi hết hạn hoặc khách huỷ đơn thì mọi nhân viên liên quan đều biết để dừng.</p>
+<pre class="code">func trangChu(ctx context.Context, userID string) (Trang, error) {
+    ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond) <span class="c">// hạn chót 0,3 giây</span>
+    defer cancel()
+
+    lichSu := make(chan []Video, 1)     <span class="c">// kệ 1 chỗ: nhân viên đặt đồ rồi đi được, dù không còn ai nhận</span>
+    go func() { lichSu &lt;- redis.LichSu(ctx, userID) }()
+
+    goiY, err := db.GoiY(ctx, userID)  <span class="c">// chạy cùng lúc với việc lấy lịch sử</span>
+    if err != nil { return Trang{}, err }
+
+    select {
+    case ls := &lt;-lichSu:
+        return Trang{LichSu: ls, GoiY: goiY}, nil
+    case &lt;-ctx.Done():                  <span class="c">// hết hạn: trả trang không có lịch sử</span>
+        return Trang{GoiY: goiY}, nil
+    }
+}</pre>
+<p>Để theo dõi rò rỉ, đếm số goroutine đang sống bằng <code>runtime.NumGoroutine()</code>. Nếu con số cứ tăng mãi theo thời gian, gần như chắc chắn có rò rỉ.</p>
+</details>
+
+<div class="callout ok remember"><div class="icon">✅</div><div>
+<p><b>Nhớ được mỗi điều này là đủ:</b> nhiều người cùng sửa một thứ thì phải có khoá. Ai đứng chờ ở ô cửa thì phải chắc là bên kia có người. Và luôn có cách báo cho nhân viên biết khi việc của họ không còn cần nữa.</p>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="modules"><span class="num">8</span>Danh sách nguyên liệu: <code>go mod tidy</code> và <code>go mod vendor</code></h2>
+
+<p>Khi viết chương trình, ta hay dùng lại code người khác viết sẵn, gọi là <b>thư viện</b> (Go gọi là <b>module</b>). Ví dụ: một thư viện để nói chuyện với Redis, một thư viện để tạo mã số ngẫu nhiên. Giống quán nước không tự trồng chè mà mua chè, sữa, đường từ nhà cung cấp.</p>
+
+<p>Mỗi dự án Go có một file <code>go.mod</code>, là <b>danh sách nguyên liệu</b>: cần những thư viện nào, phiên bản nào. Đi kèm là file <code>go.sum</code>, giống tem chống hàng giả, để chắc rằng thư viện tải về đúng là thứ đã dùng lần trước. Code thì ghi ở đầu file mình dùng thư viện gì, bằng các dòng <code>import</code>.</p>
+
+<div class="bencards">
+  <div style="--c: var(--c3)"><b><code>go mod tidy</code>: soát lại danh sách</b><p>Đọc các dòng <code>import</code> trong code rồi sửa danh sách nguyên liệu cho khớp: thêm thứ còn thiếu, gạch thứ không còn dùng. Chạy sau khi thêm hay bỏ thư viện, và trước khi lưu code lên kho chung.</p></div>
+  <div style="--c: var(--c2)"><b><code>go mod vendor</code>: trữ sẵn nguyên liệu trong bếp</b><p>Tải hết thư viện về, cất vào thư mục <code>vendor/</code> ngay trong dự án. Lần sau dựng chương trình không cần đi chợ (không cần mạng). Hữu ích khi máy dựng chương trình không được vào internet.</p></div>
+</div>
+
+<div class="widget" id="w-mod">
+  <div class="widget-head"><span class="widget-title">Thêm import, bỏ import, tidy, vendor, build</span></div>
+  <p class="widget-hint">Bấm các nút theo thứ tự tuỳ thích và xem ba file thay đổi. "go build" là dựng code thành chương trình chạy được, trên một máy <b>không có mạng</b> (giống nhiều máy build ở công ty). Thử build ngay sau khi thêm import, rồi thử lại sau khi tidy và vendor.</p>
+  <div class="files">
+    <div style="--c: var(--c3)"><h5>main.go · import</h5><ul data-f="imports"></ul></div>
+    <div style="--c: var(--c1)"><h5>go.mod · require</h5><ul data-f="gomod"></ul></div>
+    <div style="--c: var(--c2)"><h5>vendor/modules.txt</h5><ul data-f="vendor"></ul></div>
+  </div>
+  <div class="controls">
+    <button class="btn" data-a="add">+ import go-redis</button>
+    <button class="btn" data-a="rm">− bỏ import uuid</button>
+    <button class="btn primary" data-a="tidy">go mod tidy</button>
+    <button class="btn primary" data-a="vendor">go mod vendor</button>
+    <button class="btn" data-a="build">go build (không mạng)</button>
+    <button class="btn" data-a="reset">↺ Làm lại</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<div class="callout warn"><div class="icon">⚠️</div><div>
+<p><b>Đã trữ nguyên liệu trong bếp thì mỗi lần sửa danh sách phải trữ lại.</b> Khi dự án có thư mục <code>vendor/</code>, Go sẽ dùng nó để build. Nếu <code>go.mod</code> đã đổi mà <code>vendor/</code> chưa đổi theo, Go báo lỗi <code>inconsistent vendoring</code> (hàng trong bếp không khớp danh sách). Sửa bằng cách chạy lại <code>go mod vendor</code>.</p>
+</div></div>
+
+<pre class="code"><span class="c"># thêm một thư viện mới</span>
+go get github.com/redis/go-redis/v9@latest
+
+<span class="c"># soát lại danh sách cho khớp với code</span>
+go mod tidy
+
+<span class="c"># nếu dự án dùng vendor: trữ lại nguyên liệu</span>
+go mod vendor</pre>
+
+<details class="more"><summary>Đọc thêm: các lệnh go mod khác</summary>
+<table class="t">
+<tr><th>Lệnh</th><th>Làm gì</th><th>Khi nên dùng</th></tr>
+<tr><td><code>go mod tidy</code></td><td>Dọn <code>go.mod</code> / <code>go.sum</code>: thêm thiếu, xoá thừa</td><td>Hằng ngày, trước mỗi lần commit</td></tr>
+<tr><td><code>go mod vendor</code></td><td>Chép mã nguồn thư viện vào <code>vendor/</code></td><td>Build không cần mạng, production, CI/CD</td></tr>
+<tr><td><code>go mod download</code></td><td>Tải thư viện về bộ nhớ đệm chung của máy, không đụng tới dự án</td><td>Bước đầu Dockerfile để tận dụng cache</td></tr>
+<tr><td><code>go mod verify</code></td><td>Kiểm tra thư viện đã tải chưa bị sửa so với <code>go.sum</code></td><td>Khi nghi bộ nhớ đệm bị hỏng</td></tr>
+<tr><td><code>go mod tidy -diff</code></td><td>Chỉ in ra khác biệt, không sửa (Go 1.23+)</td><td>Trong CI, để bắt ai quên chạy tidy</td></tr>
+</table>
+<p>Dòng có chú thích <code>// indirect</code> trong <code>go.mod</code> là thư viện mà code của bạn không dùng trực tiếp, nhưng một thư viện bạn dùng lại cần nó. Từ Go 1.14, nếu dự án có thư mục <code>vendor/</code> thì <code>go build</code> tự dùng nó (chế độ <code>-mod=vendor</code>).</p>
+</details>
+
+<div class="callout ok remember"><div class="icon">✅</div><div>
+<p><b>Nhớ được mỗi điều này là đủ:</b> <code>go.mod</code> là danh sách nguyên liệu. Thêm hay bỏ thư viện thì chạy <code>go mod tidy</code> để danh sách khớp với code. Muốn build ở nơi không có mạng thì chạy <code>go mod vendor</code> để trữ sẵn nguyên liệu trong dự án.</p>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="cheatsheet"><span class="num">9</span>Bảng nhớ nhanh</h2>
+
+<table class="t">
+<tr><th>Trong quán nước</th><th>Trong Go</th><th>Viết thế nào</th></tr>
+<tr><td>Thuê một nhân viên làm việc, không đứng chờ</td><td>Tạo goroutine</td><td><code>go viec(x)</code></td></tr>
+<tr><td>Bảng đếm số người chưa xong việc</td><td><code>sync.WaitGroup</code></td><td><code>wg.Go(f)</code> … <code>wg.Wait()</code></td></tr>
+<tr><td>Làm một ô cửa hẹp / ô cửa có kệ n chỗ</td><td>Channel không buffer / có buffer</td><td><code>make(chan T)</code> / <code>make(chan T, n)</code></td></tr>
+<tr><td>Đặt đồ vào / lấy đồ ra</td><td>Gửi / nhận</td><td><code>ch &lt;- v</code> / <code>v := &lt;-ch</code></td></tr>
+<tr><td>Treo biển "hết hàng"</td><td>Đóng channel</td><td><code>close(ch)</code></td></tr>
+<tr><td>Lấy đồ tới khi hết hàng</td><td>Duyệt channel</td><td><code>for v := range ch { … }</code></td></tr>
+<tr><td>Đứng trước nhiều ô cửa, ô nào có trước làm trước</td><td><code>select</code></td><td><code>select { case v := &lt;-a: … }</code></td></tr>
+<tr><td>Tờ giấy ghi hạn chót</td><td><code>context</code></td><td><code>context.WithTimeout(ctx, d)</code></td></tr>
+<tr><td>Chìa khoá cho cái bảng chung</td><td><code>sync.Mutex</code></td><td><code>mu.Lock()</code> … <code>mu.Unlock()</code></td></tr>
+<tr><td>Soát lại danh sách nguyên liệu</td><td>Dọn <code>go.mod</code></td><td><code>go mod tidy</code></td></tr>
+<tr><td>Trữ sẵn nguyên liệu trong bếp</td><td>Chép thư viện vào dự án</td><td><code>go mod vendor</code></td></tr>
+</table>
+
+<!-- ======================================================= -->
+<h2 id="references">Tài liệu tham khảo</h2>
+<ol class="refs">
+<li>A Tour of Go, bài học tương tác chính thức cho người mới: go.dev/tour. (Nên đọc tiếp sau bài này.)</li>
+<li>The Go Programming Language Specification, phần <em>Go statements</em>, <em>Channel types</em>, <em>Select statements</em>: go.dev/ref/spec. (Mục 3, 5.)</li>
+<li>Effective Go, phần <em>Concurrency</em>: go.dev/doc/effective_go. (Mục 3, 5, 6.)</li>
+<li>D. Vyukov, “Scalable Go Scheduler Design Doc”, 2012; và mã nguồn <code>runtime/proc.go</code>. (Mục 4.)</li>
+<li>C. A. R. Hoare, “Communicating Sequential Processes”, <em>Communications of the ACM</em> 21(8), 1978. (Mục 1, 5.)</li>
+<li>The Go Memory Model: go.dev/ref/mem; và “Data Race Detector”: go.dev/doc/articles/race_detector. (Mục 7.)</li>
+<li>Go Modules Reference: go.dev/ref/mod. (Mục 8.)</li>
+</ol>
+
+<footer class="page">
+Các mô phỏng là mô hình đơn giản hoá để nhìn thấy cơ chế, thời gian được thu nhỏ, không phải số đo hiệu năng. Hình ảnh quán nước là phép so sánh để dễ hiểu, không khớp từng chi tiết với cách Go chạy thật.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>
