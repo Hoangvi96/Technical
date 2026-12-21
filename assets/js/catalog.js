@@ -2,7 +2,7 @@
    Danh sách bài — nguồn dữ liệu duy nhất cho trang mục lục (index.html).
    Thêm bài mới: thêm một mục vào đúng nhóm bên dưới.
      path   : đường dẫn thư mục bài, tính từ gốc repo, kết thúc bằng "/"
-     thumb  : kiểu hình nhỏ trên thẻ (log, loop, columns, ring, doc, vector, lanes)
+     thumb  : kiểu hình nhỏ trên thẻ (log, loop, columns, ring, doc, vector, fanin, btree, table, lanes)
      color  : biến màu CSS làm điểm nhấn của thẻ
      added  : ngày đưa bài lên (YYYY-MM-DD)
    ========================================================== */
@@ -35,6 +35,18 @@ window.CATALOG = [
         title: "Một câu SQL, đọc mọi nguồn dữ liệu",
         desc: "Lịch sử từ Presto, coordinator và worker, vòng đời một query, connector MongoDB và Redis, hash join và phân phối JOIN, pushdown, dynamic filtering, EXPLAIN.",
         tags: ["SQL", "query engine", "federated"], sections: 16, sims: 12, added: "2026-12-22",
+      },
+      {
+        path: "Database/MySQL/", name: "MySQL", thumb: "table", color: "var(--c1)",
+        title: "Database quan hệ quen thuộc của web",
+        desc: "Lịch sử, kiến trúc, InnoDB và clustered index, B+tree và EXPLAIN, buffer pool và redo log, MVCC, isolation và lock, binlog và replication.",
+        tags: ["SQL", "relational", "InnoDB"], sections: 13, sims: 10, added: "2026-12-22",
+      },
+      {
+        path: "Database/MSSQL/", name: "SQL Server", thumb: "btree", color: "var(--c4)",
+        title: "Database quan hệ cho ứng dụng nghiệp vụ",
+        desc: "Lịch sử, page và index, execution plan, transaction log và ACID, isolation và lock, backup và restore, Always On, so sánh với các database khác.",
+        tags: ["SQL", "relational", "T-SQL"], sections: 13, sims: 10, added: "2026-12-22",
       },
       {
         path: "Database/ScyllaDB/", name: "ScyllaDB", thumb: "ring", color: "var(--c4)",

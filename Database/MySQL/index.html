@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="mysql" data-page="mysql">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>MySQL · Database quan hệ mã nguồn mở</title>
+<meta name="description" content="MySQL: lịch sử, kiến trúc, InnoDB và clustered index, B+tree và EXPLAIN, buffer pool và redo log, MVCC, isolation và lock, binlog và replication. Có mô phỏng tương tác.">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=40">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=40"></script>
+<script defer src="mysql.js?v=40"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>MySQL</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · Database · Relational Database</p>
+  <h1>MySQL: bảng, index và transaction trên InnoDB</h1>
+  <p class="lead">Database quan hệ mã nguồn mở phổ biến nhất cho web. Dùng thì dễ, nhưng muốn nó <b>nhanh và không mất dữ liệu</b> thì phải hiểu InnoDB lưu hàng thế nào, index đi đường nào, và transaction thấy dữ liệu ra sao.</p>
+</header>
+
+<div class="summary">
+  <h3>MySQL trong một dòng</h3>
+  <div class="formula"><span class="a">🧠 Server (parser + optimizer)</span> + <span class="b">🗄️ InnoDB (B+tree, MVCC)</span> + <span class="c">📜 Binlog → replica</span></div>
+  <div class="flow">
+    <span class="box">💬 SQL</span><span class="arr anim">→</span>
+    <span class="box">🧩 Parser</span><span class="arr anim">→</span>
+    <span class="box k">🧭 Optimizer</span><span class="arr anim">→</span>
+    <span class="box">🗄️ InnoDB</span><span class="arr anim">→</span>
+    <span class="box">💾 Buffer pool / disk</span>
+  </div>
+</div>
+
+<div class="callout tip"><div class="icon">🕹️</div><div>
+<b>Cách học:</b> bài có nhiều widget. Widget động thì cứ để chạy và đổi tham số; widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="history" data-toc="0. Lịch sử"><span class="num">0</span>Lịch sử: từ một công ty Thụy Điển tới chữ M trong LAMP</h2>
+<p>Giữa thập niên 1990, database quan hệ tốt đều đắt (Oracle, Sybase, DB2), còn bản miễn phí thì chậm hoặc khó dùng. Michael "Monty" Widenius, David Axmark và Allan Larsson ở công ty MySQL AB phát hành <b>MySQL</b> năm 1995: không đủ tính năng bằng các ông lớn, nhưng nhanh, dễ cài và miễn phí. Đúng lúc web bùng nổ, MySQL cùng Linux, Apache và PHP thành bộ <b>LAMP</b> chạy phần lớn các website thời đó.</p>
+<p>Engine ban đầu là MyISAM: đọc nhanh nhưng khóa cả bảng khi ghi và không có transaction. Năm 2001, <b>InnoDB</b> của công ty Innobase được đưa vào, mang tới transaction, khóa theo hàng và khôi phục sau crash; từ bản 5.5 (2010) InnoDB là mặc định.</p>
+<p>MySQL AB được Sun mua năm 2008, rồi Oracle mua Sun năm 2010. Lo ngại về tương lai dưới tay Oracle, Monty tách nhánh <b>MariaDB</b>. Ngày nay MySQL (bản 8.x) vẫn là một trong các database phổ biến nhất, và nhiều dịch vụ cloud như Amazon Aurora, Cloud SQL cung cấp bản tương thích MySQL.</p>
+<div class="widget" id="w-history">
+  <div class="widget-head"><span class="widget-title">Dòng thời gian của MySQL</span></div>
+  <p class="widget-hint">Bấm vào từng mốc, hoặc bấm ▶ để tự chạy. Màu cho biết loại mốc: tím là ra đời, cam là công ty và giấy phép, xanh ngọc là engine và phiên bản lớn.</p>
+  <svg class="kf" viewBox="0 0 760 210"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="play">▶ Tự chạy</button>
+    <button class="btn" data-a="prev">← Trước</button>
+    <button class="btn" data-a="next">Sau →</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Giới thiệu"><span class="num">1</span>Giới thiệu: MySQL là gì?</h2>
+<p>MySQL là <b>relational database</b>: dữ liệu nằm trong <b>bảng</b> có cột cố định, các bảng nối với nhau bằng khóa, truy vấn bằng <b>SQL</b>. Có <b>transaction ACID</b>: chuyển tiền từ An sang Bình thì hoặc cả hai bên đổi, hoặc không bên nào đổi.</p>
+<p>Ví dụ dùng xuyên suốt bài: một shop nhỏ có bảng <code>users</code>, <code>orders</code> và <code>accounts</code> (số dư).</p>
+<div class="two">
+  <div class="pc pro"><b>Hợp khi</b><ul>
+    <li>Ứng dụng web/API cần CRUD nhanh, nhiều đọc, transaction ngắn.</li>
+    <li>Dữ liệu có quan hệ rõ ràng: user, đơn hàng, thanh toán.</li>
+    <li>Muốn hệ sinh thái lớn: driver mọi ngôn ngữ, dịch vụ cloud, công cụ vận hành.</li>
+  </ul></div>
+  <div class="pc con"><b>Cân nhắc khi</b><ul>
+    <li>Báo cáo quét hàng tỷ dòng (dùng kho cột như ClickHouse).</li>
+    <li>Ghi cực lớn vượt sức một máy (phải sharding, hoặc dùng database phân tán).</li>
+    <li>Cần nhiều kiểu dữ liệu và extension nâng cao (PostgreSQL mạnh hơn mảng này).</li>
+  </ul></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Kiến trúc"><span class="num">2</span>Kiến trúc: server layer và storage engine</h2>
+<p>MySQL chia làm hai tầng. <b>Server layer</b> lo phần "hiểu SQL": nhận connection, phân tích câu lệnh, chọn cách chạy. <b>Storage engine</b> lo phần "cất và lấy dữ liệu". Engine là thứ <b>cắm được</b>: mỗi bảng chọn engine riêng, nhưng thực tế gần như luôn là <b>InnoDB</b> (mặc định từ 5.5).</p>
+<div class="widget" id="w_path">
+  <div class="widget-head"><span class="widget-title">Đường đi của một câu SELECT</span></div>
+  <p class="widget-hint">Bấm ▶ Chạy hoặc từng bước. Ô sáng là nơi câu lệnh đang được xử lý.</p>
+</div>
+<div class="callout info"><div class="icon">💡</div><div>
+Mỗi connection được phục vụ bởi <b>một thread</b> trên server. Mở hàng nghìn connection là hàng nghìn thread, nên ứng dụng cần <b>connection pool</b> (mục 9). Query cache cũ đã bị <b>bỏ hẳn</b> từ MySQL 8.0; muốn cache thì để ở tầng ứng dụng (Redis).
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. InnoDB & clustered index"><span class="num">3</span>InnoDB: page 16 KB và clustered index</h2>
+<p>InnoDB đọc ghi theo đơn vị <b>page 16 KB</b>, không theo từng hàng. Điều quan trọng nhất cần nhớ: <b>bảng chính là một B+tree sắp theo primary key</b> (gọi là <b>clustered index</b>). Lá của cây chứa <b>nguyên hàng</b>.</p>
+<pre class="code"><span class="k">CREATE TABLE</span> users (
+  <span class="n">id</span>    <span class="k">BIGINT UNSIGNED</span> <span class="k">NOT NULL AUTO_INCREMENT</span>,
+  <span class="n">email</span> <span class="k">VARCHAR</span>(255) <span class="k">NOT NULL</span>,
+  <span class="n">name</span>  <span class="k">VARCHAR</span>(100) <span class="k">NOT NULL</span>,
+  <span class="k">PRIMARY KEY</span> (<span class="n">id</span>),                 <span class="c">-- clustered index: lá chứa cả hàng</span>
+  <span class="k">UNIQUE KEY</span> idx_email (<span class="n">email</span>)       <span class="c">-- secondary index: lá chứa email + id</span>
+) <span class="k">ENGINE</span>=InnoDB <span class="k">DEFAULT CHARSET</span>=utf8mb4;</pre>
+<p><b>Secondary index</b> (mọi index khác) không trỏ tới vị trí vật lý, mà lưu <b>giá trị primary key</b>. Tìm theo email là <b>hai lần tra</b>: tra <code>idx_email</code> ra <code>id</code>, rồi tra clustered index theo <code>id</code> ra hàng.</p>
+<div class="widget" id="w_cluster">
+  <div class="widget-head"><span class="widget-title">Tra theo id, theo email, và covering index</span></div>
+  <p class="widget-hint">Chọn câu query, bấm từng bước và đếm số lần phải đi vào cây.</p>
+</div>
+
+<h3 id="s3-pk">Primary key nên ngắn và tăng dần</h3>
+<p>Vì mọi secondary index đều chép primary key, PK dài (ví dụ UUID dạng chuỗi 36 ký tự) làm <b>mọi index phình theo</b>. Và vì bảng sắp theo PK, PK <b>ngẫu nhiên</b> làm hàng mới chen vào giữa các page đã đầy, gây <b>page split</b>.</p>
+<div class="widget" id="w_split">
+  <div class="widget-head"><span class="widget-title">Chèn hàng: AUTO_INCREMENT hay UUID ngẫu nhiên</span></div>
+  <p class="widget-hint">Mỗi cột là một page (8 ô cho gọn). Đổi kiểu khóa và nhìn số lần split, độ đầy trung bình.</p>
+</div>
+<div class="callout key"><div class="icon">🔑</div><div>
+Mặc định dùng <code>BIGINT AUTO_INCREMENT</code>. Cần id khó đoán thì dùng ID <b>có thứ tự thời gian</b> (UUIDv7, ULID) lưu dạng <code>BINARY(16)</code>. Bảng không khai báo PK thì InnoDB tự tạo khóa ẩn 6 byte, bạn không dùng được nó, nên luôn khai báo PK.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Index & EXPLAIN"><span class="num">4</span>Index, leftmost prefix và EXPLAIN</h2>
+<p>Index trong InnoDB là <b>B+tree</b>: key sắp xếp, lá nối nhau, nên tìm bằng và tìm theo khoảng đều nhanh. Index nhiều cột sắp theo <b>cột 1 trước</b>, rồi mới tới cột 2 (như danh bạ: họ trước, tên sau). Query phải dùng từ <b>cột bên trái</b> mới tận dụng được: đó là <b>leftmost prefix</b>.</p>
+<pre class="code"><span class="k">CREATE INDEX</span> idx_user_created <span class="k">ON</span> orders (<span class="n">user_id</span>, <span class="n">created_at</span>);
+
+<span class="k">EXPLAIN SELECT</span> * <span class="k">FROM</span> orders
+<span class="k">WHERE</span> <span class="n">user_id</span> = 7 <span class="k">AND</span> <span class="n">created_at</span> >= <span class="s">'2026-12-01'</span>;</pre>
+<p>Nếu mọi cột query cần đều nằm sẵn trong index thì khỏi quay về bảng: đó là <b>covering index</b> (EXPLAIN ghi <code>Using index</code>). Nhớ là secondary index luôn kèm sẵn PK.</p>
+<div class="widget" id="w_explain">
+  <div class="widget-head"><span class="widget-title">Đọc kết quả EXPLAIN trên bảng <code>orders</code> (1 triệu hàng)</span></div>
+  <p class="widget-hint">Bảng có <code>PRIMARY KEY (id)</code> và <code>idx_user_created (user_id, created_at)</code>. Bấm vào từng query.</p>
+</div>
+<div class="callout ok"><div class="icon">✅</div><div>
+Bốn cột cần nhìn: <code>type</code> (tốt → xấu: <code>const</code>, <code>eq_ref</code>, <code>ref</code>, <code>range</code>, <code>index</code>, <code>ALL</code>), <code>key</code> (index được chọn), <code>rows</code> (ước lượng số hàng phải đọc), <code>Extra</code> (<code>Using filesort</code>, <code>Using temporary</code> là dấu hiệu cần xem lại). Muốn số thật thì dùng <code>EXPLAIN ANALYZE</code>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Buffer pool & redo log"><span class="num">5</span>Buffer pool và redo log: vừa nhanh vừa không mất</h2>
+<p>Ghi thẳng page 16 KB xuống disk mỗi lần UPDATE thì quá chậm. InnoDB làm khác:</p>
+<ol class="steps">
+  <li><b>Buffer pool</b>: vùng RAM lớn giữ các page hay dùng. Đọc và sửa đều diễn ra ở đây. Page đã sửa mà chưa ghi xuống disk gọi là <b>dirty page</b>.</li>
+  <li><b>Redo log</b>: mỗi thay đổi ghi thêm một bản ghi nhỏ "page X đổi thành Y" vào file log, ghi <b>nối đuôi</b> nên rất nhanh. COMMIT chỉ cần redo log đã xuống disk.</li>
+  <li><b>Checkpoint</b>: chạy nền, từ từ ghi dirty page ra file dữ liệu, đi qua <b>doublewrite buffer</b> để tránh page bị ghi dở khi mất điện.</li>
+</ol>
+<div class="widget" id="w_redo">
+  <div class="widget-head"><span class="widget-title">Một câu UPDATE đi từ RAM xuống disk</span></div>
+  <p class="widget-hint">Bấm từng bước. Bật <b>💥 Sập sau COMMIT</b> để xem redo log cứu dữ liệu thế nào.</p>
+</div>
+<div class="callout warn"><div class="icon">⚠️</div><div>
+<code>innodb_flush_log_at_trx_commit = 1</code> (mặc định) mới đảm bảo COMMIT xong là bền. Đặt 2 hoặc 0 thì nhanh hơn nhưng có thể mất khoảng 1 giây giao dịch khi sập. Buffer pool thường đặt <b>50–75% RAM</b> của máy chỉ chạy MySQL.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Transaction & MVCC"><span class="num">6</span>Transaction, MVCC và undo log</h2>
+<p>Người đọc không nên phải chờ người ghi. InnoDB dùng <b>MVCC</b> (multi-version concurrency control): khi UPDATE, bản cũ của hàng được cất vào <b>undo log</b>, hàng mới trỏ ngược về bản cũ thành một <b>chuỗi phiên bản</b>. Mỗi transaction đọc theo một <b>snapshot</b> (read view): bản nào chưa commit lúc snapshot được tạo thì đi lùi theo chuỗi để lấy bản cũ hơn.</p>
+<pre class="code"><span class="k">START TRANSACTION</span>;
+<span class="k">UPDATE</span> accounts <span class="k">SET</span> <span class="n">balance</span> = <span class="n">balance</span> - 20 <span class="k">WHERE</span> <span class="n">id</span> = 1;  <span class="c">-- An</span>
+<span class="k">UPDATE</span> accounts <span class="k">SET</span> <span class="n">balance</span> = <span class="n">balance</span> + 20 <span class="k">WHERE</span> <span class="n">id</span> = 2;  <span class="c">-- Bình</span>
+<span class="k">COMMIT</span>;   <span class="c">-- lỗi giữa chừng thì ROLLBACK: dùng undo log trả lại như cũ</span></pre>
+<div class="widget" id="w_mvcc">
+  <div class="widget-head"><span class="widget-title">Hai transaction cùng nhìn số dư của An</span></div>
+  <p class="widget-hint">T1 chỉ đọc, T2 sửa. Bấm từng bước, rồi đổi isolation level và so sánh bước 5.</p>
+</div>
+<div class="callout warn"><div class="icon">⚠️</div><div>
+Transaction mở quá lâu (quên COMMIT, job chạy hàng giờ) giữ snapshot cũ, nên undo log <b>không được dọn</b> (purge), phình to và làm mọi query chậm dần. Giữ transaction <b>ngắn</b>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Isolation & lock"><span class="num">7</span>Isolation level, lock và deadlock</h2>
+<div class="scroll"><table class="t">
+<tr><th>Isolation level</th><th>Đọc thường (SELECT)</th><th>Ghi chú</th></tr>
+<tr><td><code>READ UNCOMMITTED</code></td><td>Thấy cả dữ liệu chưa commit</td><td>Gần như không dùng</td></tr>
+<tr><td><code>READ COMMITTED</code></td><td>Snapshot mới cho <b>mỗi câu</b></td><td>Mặc định của PostgreSQL, SQL Server</td></tr>
+<tr><td><code>REPEATABLE READ</code></td><td>Một snapshot cho <b>cả transaction</b></td><td><b>Mặc định của MySQL</b></td></tr>
+<tr><td><code>SERIALIZABLE</code></td><td>SELECT cũng lấy lock</td><td>An toàn nhất, chậm nhất</td></tr>
+</table></div>
+<pre class="code"><span class="k">SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED</span>;
+<span class="k">SELECT</span> @@transaction_isolation;</pre>
+<p>MVCC lo phần <b>đọc</b>. Còn <b>ghi</b> (UPDATE, DELETE, <code>SELECT ... FOR UPDATE</code>) thì vẫn phải <b>khóa hàng</b>. Ở REPEATABLE READ, khi quét theo khoảng, InnoDB khóa cả <b>khe hở giữa các key</b> (<b>gap lock</b>; gộp với khóa hàng gọi là <b>next-key lock</b>) để không ai chèn thêm hàng vào khoảng đó, tránh <b>phantom</b>. Mặt trái: khóa rộng hơn bạn nghĩ, dễ chặn nhau hơn.</p>
+<div class="widget" id="w_lock">
+  <div class="widget-head"><span class="widget-title">Hai lần chuyển tiền chạy cùng lúc</span></div>
+  <p class="widget-hint">T1 chuyển An → Bình, T2 chuyển Bình → An. Đổi thứ tự khóa và bấm từng bước.</p>
+</div>
+<div class="callout key"><div class="icon">🔑</div><div>
+InnoDB tự phát hiện deadlock và <b>rollback một bên</b> (lỗi <code>1213</code>). Ứng dụng phải <b>retry</b> transaction bị hủy. Giảm deadlock: khóa theo <b>cùng một thứ tự</b> (ví dụ id nhỏ trước), transaction ngắn, có index cho điều kiện WHERE để không khóa thừa.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Binlog & replication"><span class="num">8</span>Binlog và replication</h2>
+<p>Ngoài redo log (của InnoDB, để tự phục hồi), server còn ghi <b>binary log</b>: danh sách mọi thay đổi đã commit, theo thứ tự. Binlog dùng cho hai việc: <b>replication</b> và <b>khôi phục tới một thời điểm</b>.</p>
+<div class="flow"><span class="box k">Source: COMMIT</span><span class="arr">→</span><span class="box">binlog</span><span class="arr">→</span><span class="box">replica: relay log</span><span class="arr">→</span><span class="box">replica: áp dụng</span></div>
+<ul style="margin-top:14px">
+  <li><b>Async</b> (mặc định): source commit xong báo client ngay, không chờ replica. Source sập có thể mất vài giao dịch cuối chưa kịp gửi.</li>
+  <li><b>Semi-sync</b>: source chờ ít nhất một replica xác nhận <b>đã nhận</b> rồi mới báo client. Chậm hơn một nhịp mạng, an toàn hơn.</li>
+  <li><b>GTID</b>: mỗi giao dịch có mã toàn cục <code>source_uuid:số_thứ_tự</code>, nên đổi source khi failover không phải dò vị trí file binlog bằng tay.</li>
+</ul>
+<div class="widget" id="w_repl">
+  <div class="widget-head"><span class="widget-title">Replication lag và đọc phải dữ liệu cũ</span></div>
+  <p class="widget-hint">Kéo tốc độ ghi vượt tốc độ replica áp dụng, rồi bấm <b>✍️ Đổi tên rồi đọc ở replica</b>.</p>
+</div>
+<pre class="code"><span class="k">SHOW REPLICA STATUS</span>\G
+<span class="c">-- Replica_IO_Running: Yes        ← đang kéo binlog về</span>
+<span class="c">-- Replica_SQL_Running: Yes       ← đang áp dụng</span>
+<span class="c">-- Seconds_Behind_Source: 12      ← lag ước lượng (giây)</span></pre>
+<div class="callout warn"><div class="icon">⚠️</div><div>
+Replica <b>luôn có thể trễ</b>. Ngay sau khi user vừa ghi (đổi tên, đặt đơn), màn hình "xem lại" của chính user đó nên đọc từ <b>source</b> (read-your-writes), còn danh sách, tìm kiếm thì đọc replica.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Mở rộng & connection pool"><span class="num">9</span>Mở rộng: replica, sharding, connection pool</h2>
+<div class="cards">
+  <div class="card"><div class="ic">📖</div><b>Read replica</b><span class="muted">Đọc nhiều hơn ghi: thêm replica, chia đọc ra. Ghi vẫn dồn về một source.</span></div>
+  <div class="card"><div class="ic">🧩</div><b>Sharding</b><span class="muted">Ghi vượt sức một máy: chia dữ liệu theo khóa (vd. <code>user_id</code>) ra nhiều cụm. Làm tay rất khó; Vitess là lớp trung gian làm việc này.</span></div>
+  <div class="card"><div class="ic">🔌</div><b>Connection pool</b><span class="muted">Việc rẻ nhất và nên làm đầu tiên: giới hạn và tái sử dụng connection.</span></div>
+</div>
+<p>Mỗi connection tốn một thread và bộ nhớ trên server; <code>max_connections</code> mặc định là 151. Trong Go, <code>database/sql</code> đã có sẵn pool, chỉ cần đặt giới hạn đúng:</p>
+<pre class="code"><span class="k">import</span> (
+    <span class="s">"database/sql"</span>
+    <span class="s">"os"</span>
+    <span class="s">"time"</span>
+
+    _ <span class="s">"github.com/go-sql-driver/mysql"</span>
+)
+
+<span class="k">func</span> <span class="n">openDB</span>() (*sql.DB, <span class="k">error</span>) {
+    dsn := os.Getenv(<span class="s">"MYSQL_DSN"</span>) <span class="c">// "app:***@tcp(db:3306)/shop?parseTime=true"</span>
+    db, err := sql.Open(<span class="s">"mysql"</span>, dsn)
+    <span class="k">if</span> err != <span class="k">nil</span> { <span class="k">return nil</span>, err }
+    db.<span class="n">SetMaxOpenConns</span>(25)                  <span class="c">// trần số connection của instance này</span>
+    db.<span class="n">SetMaxIdleConns</span>(25)                  <span class="c">// giữ sẵn, khỏi mở lại liên tục</span>
+    db.<span class="n">SetConnMaxLifetime</span>(3 * time.Minute)  <span class="c">// nhỏ hơn wait_timeout và timeout của proxy</span>
+    <span class="k">return</span> db, db.Ping()
+}</pre>
+<div class="widget" id="w_pool">
+  <div class="widget-head"><span class="widget-title">Connection pool dưới tải</span></div>
+  <p class="widget-hint">Mỗi query giữ connection 40 ms. Kéo số request/giây và <code>MaxOpenConns</code>; thử chế độ <b>không giới hạn</b>.</p>
+</div>
+<div class="callout info"><div class="icon">💡</div><div>
+Tính tổng: <b>số instance × MaxOpenConns</b> phải nhỏ hơn <code>max_connections</code>. 20 pod × 25 = 500 connection: phải tăng <code>max_connections</code> hoặc giảm pool, nếu không thì gặp <code>Too many connections</code> khi scale.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s10" data-toc="10. Vận hành"><span class="num">10</span>Vận hành: vài thói quen tốt</h2>
+<div class="cards">
+  <div class="card"><div class="ic">🐢</div><b>Slow query log</b><span class="muted">Bật <code>slow_query_log</code>, đặt <code>long_query_time = 1</code>. Query chậm nhất thường chỉ cần thêm đúng một index.</span></div>
+  <div class="card"><div class="ic">📏</div><b>Kiểu dữ liệu vừa đủ</b><span class="muted"><code>INT</code>/<code>BIGINT</code> cho id, <code>DECIMAL</code> cho tiền (không dùng <code>FLOAT</code>), <code>DATETIME</code> cho thời gian. Cột nhỏ thì page chứa nhiều hàng hơn.</span></div>
+  <div class="card"><div class="ic">🔤</div><b>utf8mb4</b><span class="muted"><code>utf8</code> cũ của MySQL chỉ 3 byte, <b>không lưu được emoji</b>. Dùng <code>utf8mb4</code> (mặc định từ 8.0).</span></div>
+  <div class="card"><div class="ic">💾</div><b>Backup</b><span class="muted"><code>mysqldump --single-transaction</code>: file SQL, dễ dùng, chậm khi lớn. XtraBackup: chép file vật lý khi đang chạy, nhanh. Giữ thêm binlog để khôi phục tới từng thời điểm.</span></div>
+</div>
+<pre class="code"><span class="k">SET GLOBAL</span> slow_query_log = <span class="k">ON</span>;
+<span class="k">SET GLOBAL</span> long_query_time = 1;
+
+<span class="c"># backup logic, nhất quán với InnoDB, không khóa bảng</span>
+mysqldump --single-transaction --routines --triggers shop > shop.sql</pre>
+<div class="callout warn"><div class="icon">⚠️</div><div>
+Backup chưa từng <b>restore thử</b> thì coi như chưa có backup. Đổi schema bảng lớn (<code>ALTER TABLE</code>) nên kiểm tra có chạy được <code>ALGORITHM=INSTANT</code>/<code>INPLACE</code> không, hoặc dùng công cụ online như gh-ost.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s11" data-toc="11. MySQL vs PostgreSQL vs SQL Server"><span class="num">11</span>So sánh nhanh: MySQL, PostgreSQL, SQL Server</h2>
+<div class="scroll"><table class="t">
+<tr><th></th><th>MySQL (InnoDB)</th><th>PostgreSQL</th><th>SQL Server</th></tr>
+<tr><td>Giấy phép</td><td>Mã nguồn mở (GPL) + bản thương mại</td><td>Mã nguồn mở (PostgreSQL License)</td><td>Thương mại (có bản Express miễn phí)</td></tr>
+<tr><td>Cách lưu bảng</td><td>Luôn là clustered index theo PK</td><td>Heap, index nằm riêng</td><td>Tùy chọn clustered index</td></tr>
+<tr><td>MVCC</td><td>Sửa tại chỗ, bản cũ vào undo log</td><td>Bản mới là tuple mới, VACUUM dọn bản cũ</td><td>Mặc định dùng lock; bật snapshot thì bản cũ ở tempdb</td></tr>
+<tr><td>Isolation mặc định</td><td>REPEATABLE READ</td><td>READ COMMITTED</td><td>READ COMMITTED</td></tr>
+<tr><td>Replication</td><td>Binlog: async, semi-sync, Group Replication</td><td>WAL streaming, logical replication</td><td>Always On Availability Groups</td></tr>
+<tr><td>Mạnh ở</td><td>OLTP web đơn giản, đọc nhiều, vận hành quen thuộc</td><td>SQL phong phú, JSON, extension (PostGIS, pgvector)</td><td>Hệ sinh thái Microsoft, công cụ BI, báo cáo</td></tr>
+</table></div>
+<p>Không có lựa chọn "tốt nhất". Ứng dụng web thông thường thì cả MySQL và PostgreSQL đều dư sức; chọn cái đội đã quen vận hành.</p>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="12. Tự kiểm tra"><span class="num">12</span>Tự kiểm tra</h2>
+<details><summary>Có <code>UNIQUE KEY idx_email(email)</code>. <code>SELECT name FROM users WHERE email = ?</code> phải tra mấy cây? Còn <code>SELECT id ...</code>?</summary><p><code>name</code>: <b>hai</b> cây: <code>idx_email</code> ra <code>id</code>, rồi clustered index ra hàng. <code>id</code>: <b>một</b> cây, vì secondary index đã chứa sẵn PK (covering, <code>Using index</code>).</p></details>
+<details><summary>Vì sao dùng UUIDv4 dạng chuỗi làm primary key lại làm bảng chậm và to?</summary><p>Khóa ngẫu nhiên chèn vào giữa các page đã đầy, gây <b>page split</b>, page chỉ đầy khoảng một nửa đến ba phần tư, ghi ngẫu nhiên khắp nơi. Khóa 36 byte còn bị chép vào <b>mọi secondary index</b>.</p></details>
+<details><summary>Index <code>(user_id, created_at)</code>. Query <code>WHERE created_at >= '2026-12-01'</code> có dùng tốt không?</summary><p>Thường là <b>không</b>: thiếu cột bên trái <code>user_id</code> (leftmost prefix), EXPLAIN dễ ra <code>type: ALL</code>. Cần index riêng bắt đầu bằng <code>created_at</code>.</p></details>
+<details><summary>COMMIT xong, page dữ liệu chưa kịp ghi xuống disk thì server sập. Dữ liệu có mất không?</summary><p><b>Không</b> (với <code>innodb_flush_log_at_trx_commit = 1</code>). Redo log đã nằm trên disk; khi khởi động lại, InnoDB phát lại redo vào page.</p></details>
+<details><summary>T1 mở transaction ở REPEATABLE READ, đọc số dư = 100. T2 sửa thành 80 và COMMIT. T1 đọc lại thấy bao nhiêu?</summary><p><b>100</b>: T1 dùng một snapshot cho cả transaction, đi theo undo log lấy bản cũ. Ở READ COMMITTED thì T1 thấy <b>80</b>.</p></details>
+<details><summary>Hai transaction gặp lỗi <code>1213 Deadlock found</code>. Làm gì?</summary><p><b>Retry</b> transaction bị rollback ở tầng ứng dụng. Về lâu dài: khóa hàng theo cùng thứ tự, giữ transaction ngắn, có index cho WHERE.</p></details>
+<details><summary>User đổi tên xong, trang hồ sơ vẫn hiện tên cũ vài giây. Vì sao, sửa thế nào?</summary><p>Trang hồ sơ đọc từ <b>replica đang lag</b>. Đọc ngay sau khi ghi thì đọc từ <b>source</b> (read-your-writes), hoặc chờ replica bắt kịp GTID vừa ghi.</p></details>
+
+<div class="summary">
+<h3>7 điều cần nhớ</h3>
+<ol style="margin:0;padding-left:20px">
+<li>MySQL = <b>server layer</b> (parser, optimizer) + <b>storage engine</b>; thực tế luôn dùng <b>InnoDB</b>.</li>
+<li>Bảng InnoDB là <b>B+tree theo primary key</b>; secondary index trỏ về PK. PK nên <b>ngắn và tăng dần</b>.</li>
+<li>Index nhiều cột theo <b>leftmost prefix</b>; covering index khỏi quay về bảng. Kiểm chứng bằng <b>EXPLAIN</b>.</li>
+<li>Ghi vào <b>buffer pool</b> + <b>redo log</b>; COMMIT bền nhờ redo, page ghi xuống disk sau.</li>
+<li><b>MVCC</b> + undo log: đọc không chặn ghi. Mặc định <b>REPEATABLE READ</b>; transaction phải ngắn.</li>
+<li>Ghi thì khóa hàng (kèm gap lock); deadlock là bình thường, ứng dụng phải <b>retry</b>.</li>
+<li><b>Binlog</b> → replica: replica có thể lag; dùng <b>connection pool</b> có giới hạn.</li>
+</ol>
+</div>
+
+<footer class="page">
+Nguồn: MySQL Reference Manual ·
+<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-storage-engine.html">InnoDB Storage Engine</a> ·
+<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-index-types.html">Clustered and Secondary Indexes</a> ·
+<a href="https://dev.mysql.com/doc/refman/8.4/en/explain-output.html">EXPLAIN Output Format</a> ·
+<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-redo-log.html">Redo Log</a> ·
+<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-multi-versioning.html">Multi-Versioning</a> ·
+<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-locking.html">InnoDB Locking</a> ·
+<a href="https://dev.mysql.com/doc/refman/8.4/en/replication.html">Replication</a> ·
+<a href="https://github.com/go-sql-driver/mysql">go-sql-driver/mysql</a>.
+Hình và widget được vẽ bằng code; số liệu trong mô phỏng là minh họa.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>

@@ -46,6 +46,13 @@
         P.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="${near.includes(i) ? "var(--k)" : "var(--muted)"}" opacity="${near.includes(i) ? 1 : 0.4}"/>`).join("") +
         `<circle cx="${q[0]}" cy="${q[1]}" r="6" fill="none" stroke="var(--k)" stroke-width="3"/>`;
     },
+    // cây B-tree: gốc, nhánh, lá
+    btree: () => `<rect x="50" y="10" width="32" height="16" rx="4" fill="var(--k)"/>` +
+      [22, 66, 110].map(x => `<path d="M66 26L${x} 46" stroke="var(--k)" stroke-width="2" opacity=".6"/><rect x="${x - 16}" y="46" width="32" height="14" rx="4" fill="var(--k)" opacity=".55"/>`).join("") +
+      [8, 30, 52, 74, 96, 118].map((x, i) => `<path d="M${[22, 22, 66, 66, 110, 110][i]} 60L${x} 78" stroke="var(--muted)" stroke-opacity=".5" stroke-width="1.5"/><rect x="${x - 9}" y="78" width="18" height="12" rx="3" fill="var(--muted)" opacity=".35"/>`).join(""),
+    // bảng có khóa chính và hàng
+    table: () => `<rect x="14" y="12" width="104" height="78" rx="6" fill="var(--paper)" stroke="var(--k)" stroke-width="2"/><rect x="14" y="12" width="104" height="16" rx="6" fill="var(--k)"/>` +
+      [0, 1, 2, 3].map(r => `<rect x="20" y="${35 + r * 13}" width="16" height="8" rx="2" fill="var(--k)" opacity=".7"/><rect x="42" y="${35 + r * 13}" width="${30 + (r * 17) % 40}" height="8" rx="2" fill="var(--muted)" opacity=".35"/>`).join(""),
     // nhiều nguồn dữ liệu đổ về một engine SQL
     fanin: () => [0, 1, 2, 3].map(i => `<rect x="10" y="${12 + i * 21}" width="30" height="15" rx="4" fill="var(--muted)" opacity=".35"/>` +
       `<path d="M40 ${19.5 + i * 21}C66 ${19.5 + i * 21} 62 50 84 50" fill="none" stroke="var(--k)" stroke-width="2" opacity=".75"/>`).join("") +

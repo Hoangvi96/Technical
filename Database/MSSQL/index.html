@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="mssql" data-page="mssql">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>SQL Server · Database quan hệ của Microsoft</title>
+<meta name="description" content="Microsoft SQL Server: lịch sử, page và index, execution plan, transaction log và ACID, isolation và lock, backup và restore, Always On. Có mô phỏng tương tác.">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=40">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=40"></script>
+<script defer src="mssql.js?v=40"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>SQL Server</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · Database · Relational Database</p>
+  <h1>SQL Server: dữ liệu nghiệp vụ, đúng và không mất</h1>
+  <p class="lead">Database <b>quan hệ</b> của Microsoft: dữ liệu nằm trong <b>bảng</b>, nối với nhau bằng <b>khóa</b>, hỏi bằng <b>T-SQL</b>. Thế mạnh là <b>transaction</b> chắc chắn, <b>JOIN</b> linh hoạt và bộ công cụ <b>backup, HA</b> đầy đủ. Muốn nó chạy nhanh thì phải hiểu <b>page, index và execution plan</b>.</p>
+</header>
+
+<div class="summary">
+  <h3>SQL Server trong một dòng</h3>
+  <div class="formula"><span class="a">📋 Bảng + khóa + JOIN</span> + <span class="b">📑 B-tree index (page 8 KB)</span> + <span class="c">📝 Transaction log</span></div>
+  <div class="flow">
+    <span class="box">💬 T-SQL</span><span class="arr anim">→</span>
+    <span class="box k">🧠 Query optimizer</span><span class="arr anim">→</span>
+    <span class="box">🗺️ Execution plan</span><span class="arr anim">→</span>
+    <span class="box">📑 Index seek / scan</span><span class="arr anim">→</span>
+    <span class="box">📄 Page 8 KB (RAM → disk)</span>
+  </div>
+</div>
+
+<div class="callout tip"><div class="icon">🕹️</div><div>
+<b>Cách học:</b> giống các bài trước. Widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình; widget có thanh kéo thì cứ kéo thử các giá trị cực đoan.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="history" data-toc="0. Lịch sử"><span class="num">0</span>Lịch sử: từ Sybase trên OS/2 tới SQL Server ngày nay</h2>
+<p>Cuối thập niên 1980, Microsoft muốn có một database cho máy chủ chạy hệ điều hành của mình. Họ hợp tác với <b>Sybase</b> và Ashton-Tate, đưa Sybase SQL Server lên OS/2 thành <b>SQL Server 1.0</b> (1989). Vì chung gốc, ngôn ngữ <b>T-SQL</b> của SQL Server và Sybase đến nay vẫn còn nhiều điểm giống nhau.</p>
+<p>Sau khi chuyển sang Windows NT, Microsoft và Sybase chia tay năm 1994. Bản <b>SQL Server 7.0</b> (1998) viết lại engine lưu trữ và bộ tối ưu truy vấn: page 8 KB, khóa theo hàng, tự điều chỉnh bộ nhớ. Đây là nền móng của SQL Server ngày nay. Các bản sau thêm snapshot isolation (2005), Always On Availability Groups và columnstore (2012), Query Store (2016).</p>
+<p>Năm 2017 SQL Server chạy được trên Linux và Docker. Song song là dòng dịch vụ cloud Azure SQL dùng chung engine. SQL Server phổ biến trong doanh nghiệp, ứng dụng nghiệp vụ, ERP và kế toán, nơi cần transaction chặt chẽ và báo cáo.</p>
+<div class="widget" id="w-history">
+  <div class="widget-head"><span class="widget-title">Dòng thời gian của SQL Server</span></div>
+  <p class="widget-hint">Bấm vào từng mốc, hoặc bấm ▶ để tự chạy. Màu cho biết loại mốc: cam là đối tác và nền tảng, tím là engine và tính năng lớn, xanh ngọc là high availability và nền tảng chạy.</p>
+  <svg class="kf" viewBox="0 0 760 210"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="play">▶ Tự chạy</button>
+    <button class="btn" data-a="prev">← Trước</button>
+    <button class="btn" data-a="next">Sau →</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Giới thiệu"><span class="num">1</span>Giới thiệu: SQL Server dùng khi nào?</h2>
+<p>SQL Server (hay gọi tắt <b>MSSQL</b>) là <b>relational database</b>: dữ liệu chia thành bảng có cột cố định, các bảng liên kết bằng khóa, mọi thay đổi chạy trong <b>transaction</b>. Ngôn ngữ là <b>T-SQL</b> (SQL chuẩn + biến, thủ tục, TRY/CATCH…). Chạy trên Windows, Linux, Docker, hoặc dùng bản cloud Azure SQL.</p>
+<div class="two">
+  <div class="pc pro"><b>Hợp khi</b><ul>
+    <li>App nghiệp vụ: đơn hàng, kho, nhân sự, CRM.</li>
+    <li>ERP, kế toán: tiền phải khớp từng đồng, cần transaction chặt.</li>
+    <li>Báo cáo, BI: JOIN nhiều bảng, câu hỏi thay đổi liên tục.</li>
+    <li>Hệ sinh thái Microsoft: .NET, Power BI, Active Directory.</li>
+  </ul></div>
+  <div class="pc con"><b>Cân nhắc khi</b><ul>
+    <li>Ghi cực nhiều, cần scale ngang nhiều node (ScyllaDB hợp hơn).</li>
+    <li>Schema đổi liên tục, dữ liệu dạng document (MongoDB).</li>
+    <li>Ngân sách: bản Standard/Enterprise tính license theo core.</li>
+  </ul></div>
+</div>
+<div class="callout key"><div class="icon">🔑</div><div>
+Bài đi theo đường một câu query: <b>dữ liệu nằm ở đâu</b> (mục 2–3) → <b>tìm bằng index</b> (4–5) → <b>ghi an toàn</b> (6–7) → <b>không mất dữ liệu</b> (8–9) → <b>vận hành</b> (10).
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Bảng, khóa, JOIN"><span class="num">2</span>Bảng, khóa và JOIN</h2>
+<p>Mỗi bảng có <b>primary key</b> (định danh duy nhất mỗi dòng). Bảng khác trỏ tới nó bằng <b>foreign key</b>. Thay vì chép tên, địa chỉ khách vào từng đơn hàng, đơn hàng chỉ giữ <code>CustomerId</code>: đó là <b>chuẩn hóa</b> (normalization). Sửa địa chỉ khách thì sửa đúng một chỗ.</p>
+<pre class="code"><span class="k">CREATE TABLE</span> dbo.Customers (
+  Id    <span class="k">INT IDENTITY PRIMARY KEY</span>,       <span class="c">-- tự tăng, mặc định là clustered index</span>
+  Name  <span class="k">NVARCHAR</span>(100) <span class="k">NOT NULL</span>,
+  Email <span class="k">VARCHAR</span>(200) <span class="k">NOT NULL UNIQUE</span>,
+  City  <span class="k">NVARCHAR</span>(50)
+);
+<span class="k">CREATE TABLE</span> dbo.Orders (
+  Id         <span class="k">INT IDENTITY PRIMARY KEY</span>,
+  CustomerId <span class="k">INT NOT NULL REFERENCES</span> dbo.Customers(Id),  <span class="c">-- foreign key</span>
+  Total      <span class="k">DECIMAL</span>(18,2) <span class="k">NOT NULL</span>,
+  CreatedAt  <span class="k">DATETIME2 NOT NULL DEFAULT</span> <span class="n">SYSUTCDATETIME</span>()
+);</pre>
+<p>Muốn đọc lại "đơn của ai" thì <b>JOIN</b> hai bảng theo khóa:</p>
+<pre class="code"><span class="k">SELECT</span> c.Name, o.Id, o.Total
+<span class="k">FROM</span> dbo.Customers c
+<span class="k">LEFT JOIN</span> dbo.Orders o <span class="k">ON</span> o.CustomerId = c.Id;</pre>
+<div class="widget" id="w_join">
+  <div class="widget-head"><span class="widget-title">INNER JOIN và LEFT JOIN</span></div>
+  <p class="widget-hint">Đổi kiểu JOIN và chọn một khách để xem dòng nào ghép với dòng nào. Để ý Bình chưa có đơn.</p>
+</div>
+<div class="callout info"><div class="icon">💡</div><div>
+<b>INNER JOIN</b> chỉ giữ cặp khớp. <b>LEFT JOIN</b> giữ mọi dòng bảng trái, phía phải không khớp thì là <code>NULL</code>. Foreign key còn chặn lỗi dữ liệu: không thể tạo đơn cho khách không tồn tại.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Page, heap, clustered"><span class="num">3</span>Lưu trữ: page 8 KB, heap và clustered index</h2>
+<p>SQL Server không đọc từng dòng, nó đọc theo <b>page</b>: khối <b>8 KB</b>, chứa được nhiều dòng (một dòng tối đa khoảng 8.060 byte). 8 page liền nhau là một <b>extent</b> (64 KB). Đọc 1 dòng = đọc nguyên page chứa nó vào RAM (<b>buffer pool</b>).</p>
+<p>Các page của một bảng được sắp theo một trong hai kiểu:</p>
+<div class="two">
+  <div class="pc neutral"><b>Heap</b> (không có clustered index)<ul>
+    <li>Dòng mới đặt vào chỗ trống nào đó, <b>không thứ tự</b>.</li>
+    <li>Tìm một dòng mà không có index: đọc <b>mọi page</b>.</li>
+  </ul></div>
+  <div class="pc info"><b>Clustered index</b><ul>
+    <li>Dòng được <b>sắp theo khóa</b> (thường là PK), xếp thành B-tree.</li>
+    <li>Bản thân bảng chính là index. Mỗi bảng có <b>tối đa 1</b>.</li>
+  </ul></div>
+</div>
+<div class="widget" id="w_heap">
+  <div class="widget-head"><span class="widget-title">Heap và clustered index: tìm WHERE Id = 17</span></div>
+  <p class="widget-hint">Kéo số dòng đã chèn (Id đến theo thứ tự lộn xộn), đổi kiểu lưu. Mỗi page ở đây chứa 4 dòng cho dễ nhìn.</p>
+</div>
+<div class="callout warn"><div class="icon">⚠️</div><div>
+Khóa clustered nên <b>nhỏ, duy nhất, tăng dần</b> (như <code>INT IDENTITY</code>). Khóa ngẫu nhiên (<code>NEWID()</code>) làm dòng mới chen vào giữa page đã đầy → <b>page split</b>: tách page, ghi nhiều hơn, index phân mảnh.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Nonclustered & INCLUDE"><span class="num">4</span>Nonclustered index, key lookup và INCLUDE</h2>
+<p><b>Nonclustered index</b> là một B-tree riêng, sắp theo cột khác (ví dụ <code>Email</code>). Lá của nó chỉ chứa <b>giá trị cột đó + khóa clustered</b> (Id), không chứa cả dòng. Một bảng có được nhiều nonclustered index.</p>
+<p>Nếu query cần thêm cột không có trong index, SQL Server phải lấy Id rồi nhảy sang clustered index để đọc nốt: đó là <b>Key Lookup</b>. Vài dòng thì không sao; hàng chục nghìn dòng thì mỗi dòng là một lần nhảy.</p>
+<pre class="code"><span class="c">-- Query hay chạy: tìm khách theo email, lấy tên và thành phố</span>
+<span class="k">SELECT</span> Name, City <span class="k">FROM</span> dbo.Customers <span class="k">WHERE</span> Email = <span class="s">'chi@x.vn'</span>;
+
+<span class="c">-- Index thường: tìm nhanh nhưng còn Key Lookup</span>
+<span class="k">CREATE INDEX</span> IX_Customers_Email <span class="k">ON</span> dbo.Customers(Email);
+
+<span class="c">-- Covering index: thêm Name, City vào lá bằng INCLUDE, hết lookup</span>
+<span class="k">CREATE INDEX</span> IX_Customers_Email_Cover <span class="k">ON</span> dbo.Customers(Email)
+  <span class="k">INCLUDE</span> (Name, City);</pre>
+<div class="widget" id="w_lookup">
+  <div class="widget-head"><span class="widget-title">Index seek theo Email, rồi Key Lookup (hoặc không)</span></div>
+  <p class="widget-hint">Bấm từng bước. Đổi sang <b>Covering (INCLUDE)</b> rồi chạy lại, so số page phải đọc.</p>
+</div>
+<div class="callout info"><div class="icon">💡</div><div>
+Cột trong <b>khóa</b> index dùng để tìm và sắp xếp (WHERE, ORDER BY, JOIN). Cột trong <b>INCLUDE</b> chỉ "đi kèm" ở lá để khỏi lookup. Index composite cũng theo luật <b>leftmost prefix</b> như MongoDB: index <code>(CustomerId, CreatedAt)</code> giúp query lọc theo <code>CustomerId</code>, không giúp query chỉ lọc <code>CreatedAt</code>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Optimizer & plan"><span class="num">5</span>Query optimizer và execution plan</h2>
+<p>T-SQL chỉ nói <b>muốn gì</b>. <b>Query optimizer</b> tự chọn <b>làm thế nào</b>: dùng index nào, seek hay scan, JOIN kiểu gì. Nó chọn dựa trên <b>ước lượng số dòng</b>, và ước lượng đến từ <b>statistics</b> (histogram phân bố giá trị của cột).</p>
+<ul>
+  <li><b>Index Seek</b>: đi thẳng theo B-tree tới đúng đoạn cần. Tốt khi lấy ít dòng.</li>
+  <li><b>Scan</b>: đọc cả bảng/index. Tốt khi lấy rất nhiều dòng, vì đọc tuần tự rẻ hơn nhảy lookup từng dòng.</li>
+</ul>
+<div class="widget" id="w_plan">
+  <div class="widget-head"><span class="widget-title">Seek + Lookup hay Scan? Optimizer chọn theo số dòng ước lượng</span></div>
+  <p class="widget-hint">Kéo tỷ lệ dòng khớp điều kiện. Rồi bật "ước lượng sai" để thấy plan tốt trên giấy nhưng chậm ngoài đời.</p>
+</div>
+<div class="callout warn"><div class="icon">🎯</div><div>
+<b>Parameter sniffing:</b> plan được biên dịch một lần theo <b>giá trị tham số đầu tiên</b> rồi cache lại. Lần đầu gọi với khách có 3 đơn → plan Seek; lần sau gọi với khách có 2 triệu đơn vẫn dùng plan đó → rất chậm. Cách xử lý: cập nhật statistics, <code>OPTION (RECOMPILE)</code> cho query hiếm, hoặc <code>OPTIMIZE FOR</code>.
+</div></div>
+<p>Xem plan trong SSMS bằng <b>Include Actual Execution Plan</b> (Ctrl+M), hoặc <code>SET STATISTICS IO ON</code> để biết mỗi query đọc bao nhiêu page (<i>logical reads</i>). So <b>Estimated</b> với <b>Actual rows</b>: lệch nhiều lần là dấu hiệu statistics có vấn đề.</p>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Transaction & log"><span class="num">6</span>Transaction, ACID và transaction log</h2>
+<p>Chuyển 100 từ tài khoản An sang Bình là <b>hai lệnh UPDATE</b>. Transaction đảm bảo: hoặc cả hai xảy ra, hoặc không gì xảy ra.</p>
+<pre class="code"><span class="k">BEGIN TRAN</span>;
+  <span class="k">UPDATE</span> dbo.Accounts <span class="k">SET</span> Balance = Balance - 100 <span class="k">WHERE</span> Id = 1;  <span class="c">-- An</span>
+  <span class="k">UPDATE</span> dbo.Accounts <span class="k">SET</span> Balance = Balance + 100 <span class="k">WHERE</span> Id = 2;  <span class="c">-- Bình</span>
+<span class="k">COMMIT</span>;</pre>
+<div class="scroll"><table class="t">
+<tr><th>ACID</th><th>Nghĩa là</th><th>SQL Server làm bằng</th></tr>
+<tr><td><b>A</b>tomicity</td><td>Tất cả hoặc không gì cả</td><td>Transaction log (undo khi rollback)</td></tr>
+<tr><td><b>C</b>onsistency</td><td>Luôn thỏa ràng buộc</td><td>PK, FK, CHECK, UNIQUE</td></tr>
+<tr><td><b>I</b>solation</td><td>Transaction không giẫm chân nhau</td><td>Lock, row versioning (mục 7)</td></tr>
+<tr><td><b>D</b>urability</td><td>Đã báo COMMIT là không mất</td><td>Ghi log xuống disk trước khi báo OK</td></tr>
+</table></div>
+<p>Bí quyết là <b>Write-Ahead Logging (WAL)</b>: thay đổi được sửa trên page trong RAM, ghi thành <b>log record</b> vào file log (<code>.ldf</code>). Lúc COMMIT chỉ cần log đã nằm trên disk. Page dữ liệu (<code>.mdf</code>) được ghi xuống sau, theo lô, ở <b>checkpoint</b>. Ghi log tuần tự nên nhanh hơn ghi page rải rác.</p>
+<div class="widget" id="w_wal">
+  <div class="widget-head"><span class="widget-title">WAL: ghi log trước, ghi page sau; crash thì redo/undo</span></div>
+  <p class="widget-hint">Chọn kịch bản, bấm từng bước. Để ý file data trên disk lúc crash có giá trị gì.</p>
+</div>
+<div class="callout key"><div class="icon">🔁</div><div>
+Khởi động lại sau crash, SQL Server chạy <b>recovery</b>: đọc log, <b>REDO</b> những gì đã commit mà chưa kịp xuống file data, <b>UNDO</b> những gì chưa commit mà đã lỡ xuống. Database lại đúng trạng thái "chỉ gồm các transaction đã commit".
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Lock & isolation"><span class="num">7</span>Locking và isolation level</h2>
+<p>Hai transaction cùng đụng một dòng thì sao? SQL Server dùng <b>lock</b>: ghi giữ khóa <b>X</b> (exclusive) tới hết transaction, đọc xin khóa <b>S</b> (shared). <b>Isolation level</b> quyết định việc đọc có phải chờ ghi không, và có thấy dữ liệu chưa commit không.</p>
+<div class="scroll"><table class="t">
+<tr><th>Isolation level</th><th>Đọc dữ liệu chưa commit?</th><th>Đọc có bị ghi chặn?</th></tr>
+<tr><td><code>READ UNCOMMITTED</code> (<code>NOLOCK</code>)</td><td>❌ Có (dirty read)</td><td>Không</td></tr>
+<tr><td><code>READ COMMITTED</code> (mặc định)</td><td>Không</td><td>Có, phải chờ</td></tr>
+<tr><td><code>READ COMMITTED SNAPSHOT</code> (RCSI)</td><td>Không, đọc bản đã commit gần nhất</td><td>Không</td></tr>
+<tr><td><code>SNAPSHOT</code></td><td>Không, thấy ảnh chụp lúc bắt đầu transaction</td><td>Không</td></tr>
+<tr><td><code>REPEATABLE READ</code> / <code>SERIALIZABLE</code></td><td>Không</td><td>Có, và giữ khóa đọc lâu hơn</td></tr>
+</table></div>
+<div class="widget" id="w_iso">
+  <div class="widget-head"><span class="widget-title">T1 sửa số dư rồi ROLLBACK, T2 đọc giữa chừng</span></div>
+  <p class="widget-hint">Chọn isolation level cho T2, bấm từng bước. So sánh giá trị T2 đọc được và thời gian T2 phải chờ.</p>
+</div>
+<pre class="code"><span class="c">-- Bật RCSI cho cả database: đọc không chặn ghi, ghi không chặn đọc</span>
+<span class="k">ALTER DATABASE</span> Shop <span class="k">SET</span> READ_COMMITTED_SNAPSHOT <span class="k">ON</span>;
+
+<span class="c">-- Hoặc chọn riêng cho một session</span>
+<span class="k">SET TRANSACTION ISOLATION LEVEL</span> SNAPSHOT;   <span class="c">-- cần ALLOW_SNAPSHOT_ISOLATION ON</span></pre>
+<p>RCSI giữ các bản cũ trong <b>version store</b> (mặc định ở <code>tempdb</code>), nên tốn thêm tempdb. Đổi lại hết cảnh SELECT báo cáo chặn cả app.</p>
+<div class="callout warn"><div class="icon">🔒</div><div>
+<b>Deadlock:</b> T1 giữ dòng A, chờ dòng B; T2 giữ dòng B, chờ dòng A. Không ai nhường. SQL Server tự phát hiện, chọn một bên làm <b>nạn nhân</b>, rollback nó với lỗi <b>1205</b>. App nên <b>retry</b> lỗi này, và nên truy cập các bảng/dòng theo <b>cùng một thứ tự</b> để giảm deadlock.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Backup & restore"><span class="num">8</span>Backup: full, differential, log và point-in-time restore</h2>
+<div class="scroll"><table class="t">
+<tr><th>Loại</th><th>Chứa gì</th><th>Lịch ví dụ</th></tr>
+<tr><td><b>Full</b></td><td>Toàn bộ database</td><td>Mỗi tuần</td></tr>
+<tr><td><b>Differential</b></td><td>Mọi thay đổi <b>kể từ full gần nhất</b> (cộng dồn)</td><td>Mỗi ngày</td></tr>
+<tr><td><b>Log</b></td><td>Đoạn transaction log kể từ log backup trước</td><td>Mỗi 15 phút</td></tr>
+</table></div>
+<p><b>Recovery model</b> quyết định có backup log được không. <code>SIMPLE</code>: log tự cắt ở checkpoint, <b>không có log backup</b>, chỉ restore về đúng lúc full/diff. <code>FULL</code>: giữ log tới khi được backup, cho phép restore về <b>bất kỳ thời điểm nào</b>.</p>
+<div class="widget" id="w_backup">
+  <div class="widget-head"><span class="widget-title">Lỡ tay DELETE lúc nào? Chọn thời điểm restore</span></div>
+  <p class="widget-hint">Kéo thời điểm muốn quay về (ngay trước lúc lỡ tay). Đổi recovery model để thấy mất bao nhiêu dữ liệu.</p>
+</div>
+<pre class="code"><span class="k">BACKUP DATABASE</span> Shop <span class="k">TO DISK</span> = <span class="s">'D:\bk\Shop_full.bak'</span> <span class="k">WITH</span> COMPRESSION, CHECKSUM;
+<span class="k">BACKUP DATABASE</span> Shop <span class="k">TO DISK</span> = <span class="s">'D:\bk\Shop_diff.bak'</span> <span class="k">WITH</span> DIFFERENTIAL;
+<span class="k">BACKUP LOG</span>      Shop <span class="k">TO DISK</span> = <span class="s">'D:\bk\Shop_log_1415.trn'</span>;
+
+<span class="c">-- Restore: full → diff gần nhất → các log, dừng ở đúng thời điểm</span>
+<span class="k">RESTORE DATABASE</span> Shop <span class="k">FROM DISK</span> = <span class="s">'D:\bk\Shop_full.bak'</span> <span class="k">WITH NORECOVERY</span>;
+<span class="k">RESTORE DATABASE</span> Shop <span class="k">FROM DISK</span> = <span class="s">'D:\bk\Shop_diff.bak'</span> <span class="k">WITH NORECOVERY</span>;
+<span class="k">RESTORE LOG</span>      Shop <span class="k">FROM DISK</span> = <span class="s">'D:\bk\Shop_log_1415.trn'</span>
+  <span class="k">WITH STOPAT</span> = <span class="s">'2026-12-17T14:29:00'</span>, <span class="k">RECOVERY</span>;</pre>
+<div class="callout warn"><div class="icon">💾</div><div>
+Backup chưa thử restore thì <b>chưa phải backup</b>. Định kỳ restore thử sang máy khác. Ở FULL mà quên backup log thì file log <b>phình mãi</b> tới khi đầy disk (lỗi 9002).
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Always On AG"><span class="num">9</span>High availability: Always On Availability Groups</h2>
+<p>Backup cứu được dữ liệu nhưng restore mất hàng giờ. Muốn server chết mà app chạy tiếp sau vài giây thì dùng <b>Availability Group (AG)</b>: một <b>primary</b> nhận ghi, gửi log liên tục sang một hoặc nhiều <b>secondary</b>. App kết nối qua <b>listener</b> (một tên DNS), failover xong listener trỏ sang primary mới.</p>
+<div class="two">
+  <div class="pc info"><b>Synchronous commit</b><ul>
+    <li>Primary chờ secondary <b>ghi log xuống disk</b> rồi mới báo COMMIT.</li>
+    <li>Không mất dữ liệu, cho phép <b>failover tự động</b>.</li>
+    <li>Mỗi commit chậm thêm một vòng mạng: đặt cùng datacenter.</li>
+  </ul></div>
+  <div class="pc neutral"><b>Asynchronous commit</b><ul>
+    <li>Primary báo COMMIT ngay, log gửi đi sau.</li>
+    <li>Không chậm commit, hợp secondary <b>ở xa</b> (DR).</li>
+    <li>Failover có thể <b>mất</b> vài giao dịch cuối.</li>
+  </ul></div>
+</div>
+<div class="widget" id="w_ag">
+  <div class="widget-head"><span class="widget-title">Commit trong Availability Group, rồi primary sập</span></div>
+  <p class="widget-hint">Chọn chế độ commit, bấm từng bước tới lúc failover.</p>
+</div>
+<div class="callout info"><div class="icon">💡</div><div>
+Secondary còn có thể mở <b>chỉ đọc</b> để chạy báo cáo, hoặc chạy backup trên đó cho primary nhẹ tải. AG bảo vệ khỏi <b>server chết</b>, không bảo vệ khỏi <b>lỡ tay DELETE</b> (lệnh DELETE cũng được chép sang): vẫn cần backup.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s10" data-toc="10. Vận hành thực tế"><span class="num">10</span>Vận hành thực tế: tempdb, connection pool, lỗi hay gặp</h2>
+<p><b>tempdb</b> là database dùng chung của cả instance: bảng tạm <code>#t</code>, sort/hash bị tràn RAM, version store của RCSI. Tempdb chậm thì mọi thứ chậm. Thường đặt tempdb trên disk nhanh và chia <b>nhiều file data bằng nhau</b> để bớt tranh chấp.</p>
+<p><b>Connection pool:</b> mở kết nối tới SQL Server tốn kém (TCP, TLS, đăng nhập), nên driver giữ sẵn một bể kết nối để dùng lại. Số kết nối cần ≈ <b>số request mỗi giây × thời gian mỗi query</b>. Query chậm đi là pool cạn rất nhanh.</p>
+<div class="widget" id="w_pool">
+  <div class="widget-head"><span class="widget-title">Connection pool: request chờ, rồi timeout</span></div>
+  <p class="widget-hint">Kéo thời gian query lên (ví dụ thiếu index) mà giữ nguyên pool. Rồi thử tăng pool hoặc giảm thời gian query.</p>
+</div>
+<pre class="code"><span class="c">// Go: github.com/microsoft/go-mssqldb</span>
+<span class="k">import</span> (
+    <span class="s">"context"</span>
+    <span class="s">"database/sql"</span>
+    <span class="s">"time"</span>
+    _ <span class="s">"github.com/microsoft/go-mssqldb"</span>
+)
+
+db, err := sql.<span class="n">Open</span>(<span class="s">"sqlserver"</span>, <span class="s">"sqlserver://app:secret@db-host:1433?database=Shop"</span>)
+<span class="k">if</span> err != <span class="k">nil</span> { <span class="k">return</span> err }
+db.<span class="n">SetMaxOpenConns</span>(20)                  <span class="c">// trần số kết nối</span>
+db.<span class="n">SetMaxIdleConns</span>(10)
+db.<span class="n">SetConnMaxLifetime</span>(30 * time.Minute)
+
+ctx, cancel := context.<span class="n">WithTimeout</span>(context.<span class="n">Background</span>(), 2*time.Second)
+<span class="k">defer</span> cancel()
+<span class="k">var</span> name, city <span class="k">string</span>
+err = db.<span class="n">QueryRowContext</span>(ctx,
+    <span class="s">"SELECT Name, City FROM dbo.Customers WHERE Email = @email"</span>,
+    sql.<span class="n">Named</span>(<span class="s">"email"</span>, <span class="s">"chi@x.vn"</span>),   <span class="c">// luôn dùng tham số, không nối chuỗi</span>
+).<span class="n">Scan</span>(&amp;name, &amp;city)</pre>
+<div class="scroll"><table class="t">
+<tr><th>Triệu chứng</th><th>Thường do</th><th>Xử lý</th></tr>
+<tr><td>Query lúc nhanh lúc chậm</td><td>Parameter sniffing, statistics cũ</td><td>Update statistics, <code>OPTION (RECOMPILE)</code></td></tr>
+<tr><td>Lỗi 1205</td><td>Deadlock</td><td>Retry, truy cập theo cùng thứ tự, index đúng</td></tr>
+<tr><td>App treo, timeout hàng loạt</td><td>Blocking (một transaction mở quá lâu), pool cạn</td><td>Transaction ngắn, bật RCSI, tìm query chậm</td></tr>
+<tr><td>Lỗi 9002, disk đầy</td><td>Log không được backup (FULL)</td><td>Lên lịch <code>BACKUP LOG</code></td></tr>
+<tr><td>Có index mà vẫn Scan</td><td>Hàm trên cột (<code>WHERE YEAR(CreatedAt)=2026</code>), lệch kiểu dữ liệu</td><td>Viết thành khoảng: <code>CreatedAt &gt;= '2026-01-01' AND &lt; '2027-01-01'</code></td></tr>
+</table></div>
+<div class="callout tip"><div class="icon">🔎</div><div>
+Lệch kiểu hay gặp: cột <code>VARCHAR</code> nhưng driver gửi tham số dạng <code>NVARCHAR</code> (go-mssqldb gửi string là NVARCHAR mặc định). SQL Server phải chuyển kiểu và có thể mất Index Seek. Khai báo đúng kiểu tham số, hoặc dùng NVARCHAR thống nhất.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s11" data-toc="11. So sánh nhanh"><span class="num">11</span>So sánh nhanh: SQL Server và các database khác</h2>
+<div class="scroll"><table class="t">
+<tr><th></th><th>SQL Server</th><th>MySQL / PostgreSQL</th><th>MongoDB</th><th>ScyllaDB</th></tr>
+<tr><td>Kiểu</td><td>Relational</td><td>Relational</td><td>Document (JSON)</td><td>Wide-column</td></tr>
+<tr><td>Query</td><td>T-SQL, JOIN thoải mái</td><td>SQL, JOIN thoải mái</td><td>Index + aggregation</td><td>Phải có partition key, không JOIN</td></tr>
+<tr><td>Transaction</td><td>Đầy đủ</td><td>Đầy đủ</td><td>Có (multi-document)</td><td>Không có transaction phức tạp</td></tr>
+<tr><td>Scale</td><td>Chủ yếu dọc + replica đọc</td><td>Chủ yếu dọc + replica đọc</td><td>Ngang (sharding)</td><td>Ngang, phân tán sẵn</td></tr>
+<tr><td>Chi phí</td><td>License (có bản Express, Developer miễn phí)</td><td>Mã nguồn mở</td><td>Community miễn phí</td><td>Bản mã nguồn mở / Enterprise</td></tr>
+<tr><td>Hợp nhất cho</td><td>App nghiệp vụ, ERP, kế toán, BI</td><td>Web app, đa dụng</td><td>Schema linh hoạt</td><td>Ghi/đọc cực nhiều theo key</td></tr>
+</table></div>
+<div class="callout key"><div class="icon">🧭</div><div>
+Như bài ScyllaDB đã chốt: <b>SQL Server cho business app, ERP, kế toán, BI</b>; ScyllaDB <b>không thay</b> SQL Server. Thực tế nhiều hệ thống dùng cả hai: SQL Server giữ dữ liệu nghiệp vụ cần đúng tuyệt đối, ScyllaDB/MongoDB gánh phần dữ liệu khổng lồ đọc theo key (log, bookmark, lịch sử xem).
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="12. Tự kiểm tra"><span class="num">12</span>Tự kiểm tra</h2>
+<details><summary>Một bảng có thể có bao nhiêu clustered index? Vì sao?</summary><p><b>Một.</b> Clustered index chính là cách sắp xếp các dòng của bảng, mà dữ liệu chỉ sắp được theo một thứ tự.</p></details>
+<details><summary>Plan có <b>Key Lookup</b> chạy 50.000 lần. Sửa thế nào?</summary><p>Thêm các cột query cần vào <code>INCLUDE</code> của nonclustered index (covering index), để khỏi nhảy sang clustered index cho từng dòng.</p></details>
+<details><summary><code>WHERE YEAR(CreatedAt) = 2026</code> có index trên <code>CreatedAt</code> mà vẫn Scan. Vì sao?</summary><p>Bọc cột trong hàm thì SQL Server không seek được theo B-tree. Viết lại thành khoảng <code>CreatedAt &gt;= '2026-01-01' AND CreatedAt &lt; '2027-01-01'</code>.</p></details>
+<details><summary>Đã COMMIT nhưng page dữ liệu chưa ghi xuống <code>.mdf</code> thì server mất điện. Dữ liệu có mất không?</summary><p><b>Không.</b> Log đã nằm trên disk trước khi báo COMMIT (WAL). Khởi động lại, recovery <b>REDO</b> từ log.</p></details>
+<details><summary>Báo cáo dùng <code>WITH (NOLOCK)</code> cho "nhanh". Rủi ro?</summary><p>Đọc <b>dirty</b>: thấy dữ liệu chưa commit (có thể bị rollback), thậm chí đọc trùng/sót dòng. Muốn đọc không bị chặn mà vẫn đúng thì bật <b>RCSI</b>.</p></details>
+<details><summary>Database ở SIMPLE recovery, full lúc 0h, diff lúc 12h. 14h30 lỡ xóa bảng. Quay về được 14h29 không?</summary><p><b>Không.</b> SIMPLE không có log backup, chỉ về được 12h (mất 2,5 giờ dữ liệu). Cần FULL + log backup để <code>STOPAT</code> 14:29.</p></details>
+<details><summary>AG với secondary ở datacenter khác, cách 80 ms. Nên chọn sync hay async?</summary><p><b>Async.</b> Sync bắt mỗi commit chờ thêm một vòng mạng 80 ms. Dùng sync cho secondary cùng datacenter (failover tự động), async cho bản DR ở xa.</p></details>
+
+<div class="summary">
+<h3>7 điều cần nhớ</h3>
+<ol style="margin:0;padding-left:20px">
+<li>SQL Server là database <b>quan hệ</b>: bảng, khóa, JOIN, transaction. Hợp app nghiệp vụ, ERP, kế toán, BI.</li>
+<li>Dữ liệu nằm trong <b>page 8 KB</b>; bảng có clustered index thì dòng được sắp theo khóa, không có thì là <b>heap</b>.</li>
+<li>Nonclustered index chỉ giữ cột khóa + Id; thiếu cột thì <b>Key Lookup</b>. Dùng <b>INCLUDE</b> để cover.</li>
+<li>Optimizer chọn <b>Seek</b> hay <b>Scan</b> theo ước lượng từ <b>statistics</b>; ước lượng sai thì plan sai.</li>
+<li><b>WAL:</b> log xuống disk trước khi báo COMMIT; crash thì recovery <b>redo/undo</b>.</li>
+<li>Mặc định <b>READ COMMITTED</b> dùng lock; <b>RCSI</b> cho đọc không chặn ghi. Deadlock (1205) thì retry.</li>
+<li><b>Backup</b> full/diff/log + FULL recovery để restore về thời điểm bất kỳ; <b>AG</b> để failover trong vài giây.</li>
+</ol>
+</div>
+
+<footer class="page">
+Nguồn: tài liệu chính thức của Microsoft SQL Server:
+<a href="https://learn.microsoft.com/en-us/sql/relational-databases/pages-and-extents-architecture-guide">Pages and extents</a> ·
+<a href="https://learn.microsoft.com/en-us/sql/relational-databases/sql-server-index-design-guide">Index design guide</a> ·
+<a href="https://learn.microsoft.com/en-us/sql/relational-databases/statistics/statistics">Statistics</a> ·
+<a href="https://learn.microsoft.com/en-us/sql/relational-databases/sql-server-transaction-log-architecture-and-management-guide">Transaction log</a> ·
+<a href="https://learn.microsoft.com/en-us/sql/relational-databases/sql-server-transaction-locking-and-row-versioning-guide">Locking and row versioning</a> ·
+<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/back-up-and-restore-of-sql-server-databases">Backup and restore</a> ·
+<a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/overview-of-always-on-availability-groups-sql-server">Always On availability groups</a> ·
+<a href="https://github.com/microsoft/go-mssqldb">go-mssqldb</a>.
+Hình và widget được vẽ bằng code; số liệu trong mô phỏng là minh họa.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>
