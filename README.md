@@ -11,6 +11,7 @@ Các bài giải thích kỹ thuật bằng tiếng Việt, mỗi bài là một
 | [Apache Kafka](Database/Kafka/) | log chỉ ghi thêm, partition, replication/ISR, producer, consumer group, offset, KRaft |
 | [Redis](Database/Redis/) | event loop một luồng, cấu trúc dữ liệu, eviction, RDB/AOF, replication, cluster, các mẫu cache |
 | [ClickHouse](Database/ClickHouse/) | lưu theo cột, nén, MergeTree, sparse index, materialized view, truy vấn phân tán |
+| [Trino](Database/Trino/) | query engine SQL phân tán: coordinator và worker, connector, JOIN, pushdown, dynamic filtering |
 | [ScyllaDB](Database/ScyllaDB/) | shard-per-core, token ring, mức nhất quán, LSM, compaction, tombstone, repair |
 | [MongoDB](Database/MongoDB/) | mô hình document, WiredTiger, index và quy tắc ESR, aggregation, replica set, sharding |
 | [Milvus](Database/Milvus/) | embedding, độ đo, IVF, PQ, HNSW, hybrid search, kiến trúc, mức nhất quán |
@@ -34,8 +35,10 @@ assets/
         themes.css             hai giao diện Sáng / Tối + watermark
         kit.css                style dùng chung cho mô phỏng SVG (svg.kf, .seg, .stats, …)
         home.css               style trang mục lục
+        notes.css              style chung cho bài kiểu ghi chú
   js/   theme.js               chọn giao diện, watermark công thức theo từng bài (data-wm)
         catalog.js             danh sách bài: nguồn dữ liệu duy nhất cho trang mục lục
+        notes.js               tiện ích canvas + dòng thời gian cho bài kiểu ghi chú (Kafka, ClickHouse, Trino)
         home.js                dựng trang mục lục, tìm kiếm, lọc tag
         mml.js                 mục lục tự động, KaTeX, thanh tiến độ
         kit.js                 tiện ích SVG dùng chung (E, A, Pool, loop, Flyers, ctl, …) → window.Kit

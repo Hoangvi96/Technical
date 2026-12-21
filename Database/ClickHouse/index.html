@@ -4,20 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="author" content="hoangvifx">
-<title>ClickHouse: quét hàng tỷ dòng trong chớp mắt</title>
-<meta name="description" content="ClickHouse hoạt động thế nào: OLTP và OLAP, lưu theo cột, codec nén Delta và DoubleDelta, thực thi vector hoá, MergeTree với part, granule, chỉ mục thưa và mark, merge nền và lỗi too many parts, data skipping index, họ MergeTree và FINAL, materialized view với trạng thái tổng hợp, shard và replica, HyperLogLog, JOIN. Có mô phỏng tương tác.">
+<title>ClickHouse · OLAP database dạng cột</title>
+<meta name="description" content="ClickHouse: lịch sử, kiến trúc cluster, MergeTree và data part, PARTITION BY, ORDER BY và sparse index, nén và LowCardinality, vectorized execution, các table engine, materialized view, thực hành Docker, SQL, Go. Có mô phỏng tương tác.">
 <link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
 <link rel="stylesheet" href="../../assets/css/mml.css">
 <link rel="stylesheet" href="../../assets/css/fourier.css">
 <link rel="stylesheet" href="../../assets/css/kit.css">
-<link rel="stylesheet" href="clickhouse.css?v=10">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=40">
 <link rel="stylesheet" href="../../assets/css/themes.css">
 <script src="../../assets/js/theme.js"></script>
 <script defer src="../../assets/vendor/katex/katex.min.js"></script>
 <script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
 <script defer src="../../assets/js/mml.js"></script>
 <script defer src="../../assets/js/kit.js"></script>
-<script defer src="clickhouse.js?v=10"></script>
+<script defer src="../../assets/js/notes.js?v=40"></script>
+<script defer src="clickhouse.js?v=40"></script>
 </head>
 <body>
 <div class="progress"></div>
@@ -31,54 +32,32 @@
 <main><div class="content">
 
 <header class="hero">
-  <p class="eyebrow">Kỹ thuật · Cơ sở dữ liệu · Phân tích dữ liệu</p>
-  <h1>ClickHouse: quét hàng tỷ dòng trong chớp mắt</h1>
-  <p class="lead">Thử hình dung một thư viện có hàng triệu cuốn sổ, mỗi cuốn ghi trọn thông tin một khách hàng. Muốn biết "tuổi trung bình của khách" thì phải lật từng cuốn, đọc lướt qua tên, địa chỉ, lịch sử mua hàng chỉ để tìm một dòng tuổi. Giờ xé các trang ra và đóng lại theo chủ đề: một cuốn chỉ chứa tuổi của mọi người, một cuốn chỉ chứa địa chỉ. Câu hỏi về tuổi giờ chỉ cần đọc đúng một cuốn mỏng. ClickHouse làm đúng điều đó với dữ liệu, rồi thêm nén, xử lý theo lô và một chỉ mục rất thưa để trả lời các câu hỏi tổng hợp trên hàng tỷ dòng trong vài phần mười giây.</p>
-  <p class="byline">Tác giả: <span class="author">hoangvifx</span></p>
+  <p class="eyebrow">Technical · Database · OLAP</p>
+  <h1>ClickHouse: đọc ít nhất, nén chặt nhất, chạy song song nhiều nhất</h1>
+  <p class="lead">Database <b>column-oriented</b> mã nguồn mở cho bài toán <b>OLAP / analytics</b>: log, event, metrics, BI trên hàng trăm triệu tới hàng tỷ dòng, trả lời <code>GROUP BY</code> trong mili giây tới vài giây.</p>
 </header>
 
-<figure class="cover chcover" aria-hidden="true"><svg class="kf" id="cover" viewBox="0 0 780 230" preserveAspectRatio="xMidYMid meet"></svg></figure>
-<p class="cover-cap">Các dòng dữ liệu đi vào từ bên trái và được tách ra thành từng cột, mỗi cột lưu riêng. Một truy vấn chỉ cần hai cột nên chỉ hai cột ấy được quét (vệt sáng), ba cột còn lại không bị đụng tới.</p>
-
 <div class="summary">
-  <h3>Cả bài trong một dòng</h3>
+  <h3>ClickHouse trong một dòng</h3>
+  <div class="formula"><span class="a">📊 Columnar + nén</span> + <span class="b">🌲 MergeTree (skip data)</span> + <span class="c">⚡ Vector + song song</span></div>
   <div class="flow">
-    <span class="box">Câu hỏi phân tích quét hàng tỷ dòng</span><span class="arr">→</span>
-    <span class="box">Lưu theo cột, chỉ đọc cột cần</span><span class="arr">→</span>
-    <span class="box">Nén mạnh từng cột</span><span class="arr">→</span>
-    <span class="box">Xử lý theo khối, dùng SIMD</span><span class="arr">→</span>
-    <span class="box">Sắp theo ORDER BY, chỉ mục thưa bỏ qua granule</span><span class="arr">→</span>
-    <span class="box">Gộp part ở nền, chia shard, tổng hợp gần đúng</span>
+    <span class="box">✍️ INSERT theo lô</span><span class="arr anim">→</span>
+    <span class="box k">🧱 Data part (sắp theo ORDER BY)</span><span class="arr anim">→</span>
+    <span class="box">🔁 Merge nền</span><span class="arr anim">→</span>
+    <span class="box">🔍 Query: bỏ qua partition + granule</span><span class="arr anim">→</span>
+    <span class="box">⚙️ Xử lý theo block trên nhiều core, nhiều shard</span>
   </div>
 </div>
 
-<div class="callout info"><div class="icon">🎨</div><div>
-<b>Quy ước màu</b> dùng trong mọi hình:
-<span class="sym sym-q">truy vấn</span> ·
-<span class="sym sym-read">dữ liệu bị đọc, part</span> ·
-<span class="sym sym-ok">kết quả, part đã gộp</span> ·
-<span class="sym sym-node">node, shard</span> ·
-<span class="sym sym-skip">phần được bỏ qua</span>.
-Mọi khung có dấu ▶ đều là mô phỏng chạy được: chọn cột, đổi codec, đổi khoá sắp xếp, dội insert nhỏ cho tới khi server từ chối.
+<div class="callout tip"><div class="icon">🕹️</div><div>
+<b>Cách học:</b> giống bài Kafka và Trino. Widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Phần có nhãn <span class="extra-badge" style="margin:0">Bổ sung</span> là kiến thức thêm ngoài ghi chú Notion gốc (<i>Kiến trúc hệ thống</i> và <i>Clickhouse Engine</i>).
 </div></div>
 
 <!-- ======================================================= -->
-<h2 id="history"><span class="num">1</span>Lịch sử: từ một bộ đếm lượt truy cập</h2>
-
-<p>ClickHouse sinh ra từ một sản phẩm rất cụ thể: <b>Yandex.Metrica</b>, dịch vụ thống kê lượt truy cập web của Yandex, đối thủ của Google Analytics ở Nga và từng thuộc nhóm dịch vụ phân tích web lớn nhất thế giới. Mỗi lượt xem trang, mỗi cú bấm trên hàng triệu website đổ về Metrica thành một sự kiện. Người dùng Metrica muốn xem báo cáo theo đủ kiểu: theo ngày, theo trình duyệt, theo nguồn truy cập, lọc theo một trang cụ thể, và muốn có kết quả ngay.</p>
-
-<h3 id="metrica">Bài toán của Metrica</h3>
-
-<p>Cách làm ban đầu của Metrica, cũng như của hầu hết các hệ thống thống kê thời đó, là <b>tổng hợp trước</b>: biết trước người dùng sẽ xem những báo cáo nào thì tính sẵn các con số ấy khi dữ liệu đổ vào, lưu lại các bảng tổng nhỏ. Cách này nhanh khi đọc, nhưng có hai giới hạn:</p>
-<ul>
-<li>Báo cáo nào không được tính trước thì không trả lời được. Mỗi khi muốn thêm một chiều phân tích mới, phải sửa đường ống và tính lại.</li>
-<li>Số tổ hợp chiều phân tích bùng nổ. Bảng tổng hợp theo (ngày × trình duyệt × quốc gia × nguồn × trang) có thể còn to hơn dữ liệu gốc.</li>
-</ul>
-
-<p>Alexey Milovidov, kỹ sư của Yandex, bắt đầu viết một hệ quản trị cơ sở dữ liệu khác từ khoảng năm 2009 với một ý tưởng ngược lại: <b>giữ nguyên dữ liệu gốc từng sự kiện</b> (không tổng hợp trước) và làm cho việc tổng hợp lúc truy vấn đủ nhanh để trả lời trong lúc người dùng còn đang chờ. Tên ClickHouse ghép từ <i>Clickstream</i> và <i>Data wareHouse</i>. Hệ thống được dùng cho Metrica từ năm 2012, và trong vài năm sau đó lan ra hàng chục dịch vụ khác trong Yandex.</p>
-
-<p>Tháng 6 năm 2016, Yandex mở mã nguồn ClickHouse theo giấy phép Apache 2.0. Các công ty bên ngoài nhanh chóng dùng nó cho log, metric, phân tích hành vi; một bài viết nổi tiếng năm 2018 của Cloudflare mô tả cách họ chuyển hệ thống phân tích HTTP sang ClickHouse. Năm 2021, <b>ClickHouse, Inc.</b> tách ra thành công ty riêng có trụ sở ở Mỹ, Milovidov làm CTO, và sau đó ra mắt dịch vụ ClickHouse Cloud.</p>
-
+<h2 id="history" data-toc="0. Lịch sử"><span class="num">0</span>Lịch sử: từ một bộ đếm lượt truy cập</h2>
+<p>ClickHouse sinh ra từ <b>Yandex.Metrica</b>, dịch vụ thống kê lượt truy cập web của Yandex, đối thủ của Google Analytics ở Nga. Mỗi lượt xem trang trên hàng triệu website đổ về Metrica thành một sự kiện, và người dùng muốn xem báo cáo theo đủ kiểu: theo ngày, trình duyệt, nguồn truy cập, lọc theo một trang cụ thể, ngay lập tức.</p>
+<p>Cách làm thời đó là <b>tổng hợp trước</b>: tính sẵn các báo cáo đã biết khi dữ liệu đổ vào. Đọc thì nhanh, nhưng báo cáo nào chưa tính trước thì không trả lời được, và số tổ hợp chiều phân tích bùng nổ. Từ khoảng năm 2009, Alexey Milovidov viết một DBMS theo hướng ngược lại: <b>giữ nguyên dữ liệu gốc từng sự kiện</b> và làm cho việc tổng hợp lúc truy vấn đủ nhanh. Tên ClickHouse ghép từ <i>Clickstream</i> và <i>Data wareHouse</i>; hệ thống chạy cho Metrica từ năm 2012.</p>
+<p>Tháng 6 năm 2016, Yandex mở mã nguồn ClickHouse theo giấy phép Apache 2.0, và nó nhanh chóng được dùng rộng rãi cho log, metric và phân tích hành vi. Năm 2021, <b>ClickHouse, Inc.</b> tách ra thành công ty riêng và sau đó ra mắt ClickHouse Cloud.</p>
 <div class="widget" id="w-history">
   <div class="widget-head"><span class="widget-title">Dòng thời gian của ClickHouse</span></div>
   <p class="widget-hint">Bấm vào từng mốc, hoặc bấm ▶ để tự chạy. Màu cho biết loại mốc: tím là giai đoạn trong Yandex, xanh dương là cộng đồng mã nguồn mở, cam là công ty và dịch vụ cloud, xanh ngọc là tính năng lớn.</p>
@@ -91,595 +70,489 @@ Mọi khung có dấu ▶ đều là mô phỏng chạy được: chọn cột, 
   <div class="readout"></div>
 </div>
 
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Tổng quan"><span class="num">1</span>Tổng quan: ClickHouse dùng cho việc gì?</h2>
+<p>Có hai kiểu "công việc" rất khác nhau với database:</p>
+<div class="two">
+  <div class="pc neutral"><b>🧾 OLTP</b> (PostgreSQL, MySQL)<ul><li>Hàng nghìn transaction nhỏ mỗi giây</li><li>Đọc/sửa <b>một vài dòng</b> theo id</li><li><code>UPDATE balance WHERE id = 42</code></li><li>Cần đúng từng dòng, khóa, ACID</li></ul></div>
+  <div class="pc pro"><b>📊 OLAP</b> (ClickHouse)<ul><li>Ít query nhưng mỗi query quét <b>hàng tỷ dòng</b></li><li>Chỉ dùng vài cột trong bảng hàng trăm cột</li><li><code>SELECT day, sum(revenue) ... GROUP BY day</code></li><li>Ghi theo lô lớn, hầu như không sửa</li></ul></div>
+</div>
+<p>ClickHouse đặc biệt hợp với: <b>log / event</b>, <b>metrics</b>, <b>data warehouse</b>, <b>BI / reporting</b>, analytics trên hàng trăm triệu → hàng tỷ dòng. Nó <b>không</b> hợp với workload OLTP nhiều transaction nhỏ và update từng dòng liên tục.</p>
+
+<h3 id="column" data-toc="Lưu theo cột">Lưu theo cột (column-oriented)</h3>
+<p>Đây là nguyên nhân lớn nhất khiến ClickHouse nhanh. Database row-oriented lưu <b>cả dòng</b> sát nhau trên disk; ClickHouse lưu <b>mỗi cột một file riêng</b>.</p>
+
+<div class="widget" id="w_rowcol">
+  <div class="widget-head"><span class="widget-title">Row-store vs Column-store</span></div>
+  <p class="widget-hint">Query: <code>SELECT event_date, sum(revenue) FROM events GROUP BY event_date</code>. Ô sáng = phải đọc từ disk. Chuyển cách lưu và kéo tổng số cột của bảng.</p>
+</div>
+
 <div class="callout key"><div class="icon">🔑</div><div>
-<p><b>Động lực ra đời gói trong một câu</b>: trả lời <b>bất kỳ câu hỏi tổng hợp nào</b> trên <b>dữ liệu gốc chưa tổng hợp</b>, với độ trễ đủ thấp để dùng trong giao diện tương tác. Mọi lựa chọn thiết kế ở các mục sau, từ lưu theo cột, nén, xử lý theo khối tới chỉ mục thưa, đều phục vụ câu đó. Cái giá phải trả cũng từ đó mà ra: ClickHouse cố ý kém ở những việc mà một database giao dịch làm giỏi, như sửa từng dòng hay đọc một dòng theo khoá.</p>
+Bảng 100 cột, query dùng 2 cột: row-store phải đọc cả 100 cột (vì các cột của một dòng nằm chung một chỗ), column-store chỉ đọc <b>2 file cột</b>. 98 cột còn lại không chạm tới → <b>disk I/O giảm khoảng 50 lần</b>, chưa tính nén.
 </div></div>
 
 <!-- ======================================================= -->
-<h2 id="olap"><span class="num">2</span>OLTP và OLAP: hai kiểu tải rất khác nhau</h2>
+<h2 id="s2" data-toc="2. Kiến trúc cluster"><span class="num">2</span>Kiến trúc cluster: Local, Distributed, Shard, Replica</h2>
+<pre class="code">Client
+  │
+  ▼
+Distributed Table          <span class="c">← cổng vào, route / fan-out query</span>
+  │
+  ├──────────────┐
+  ▼              ▼
+SHARD 1        SHARD 2     <span class="c">← chia data</span>
+  ├─ Replica 1   ├─ Replica 1
+  └─ Replica 2   └─ Replica 2   <span class="c">← copy data</span>
+       │              │
+   Local Table    Local Table   <span class="c">← nơi data thật nằm</span></pre>
 
-<p>Database quen thuộc như PostgreSQL hay MySQL được thiết kế cho <b>OLTP</b> (online transaction processing): rất nhiều truy vấn nhỏ, mỗi truy vấn đọc hoặc sửa vài dòng theo khoá. "Lấy đơn hàng số 1001", "trừ 2 sản phẩm khỏi kho", "đổi email của người dùng 42". ClickHouse được thiết kế cho <b>OLAP</b> (online analytical processing): ít truy vấn hơn, nhưng mỗi truy vấn quét hàng triệu tới hàng tỷ dòng để trả về vài con số. "Doanh thu theo ngày trong 90 ngày qua, tách theo kênh", "trung vị thời gian tải trang theo quốc gia".</p>
-
-<table class="t">
-<tr><th></th><th>OLTP (Postgres, MySQL)</th><th>OLAP (ClickHouse)</th></tr>
-<tr><td>Một truy vấn chạm tới</td><td>vài dòng, mọi cột của dòng đó</td><td>hàng triệu tới hàng tỷ dòng, vài cột</td></tr>
-<tr><td>Ghi</td><td>từng dòng, sửa tại chỗ, transaction nhiều câu lệnh</td><td>thêm theo lô lớn, hầu như không sửa</td></tr>
-<tr><td>Số truy vấn đồng thời</td><td>hàng nghìn</td><td>hàng chục tới hàng trăm</td></tr>
-<tr><td>Thứ cần tối ưu</td><td>độ trễ mỗi giao dịch, tính nhất quán</td><td>số byte quét mỗi giây, tỷ lệ nén</td></tr>
-<tr><td>Bố cục lưu trữ</td><td>theo hàng, B-tree theo khoá chính</td><td>theo cột, sắp theo khoá, chỉ mục thưa</td></tr>
-</table>
-
-<h3 id="postgres">Chạy phân tích trên Postgres thì sao?</h3>
-
-<p>Với vài triệu dòng, Postgres trả lời câu hỏi tổng hợp vẫn ổn. Vấn đề xuất hiện khi bảng sự kiện lên tới hàng trăm triệu hay hàng tỷ dòng:</p>
-<ul>
-<li><b>Đọc cả dòng dù chỉ cần một cột.</b> Postgres lưu dữ liệu trong các trang 8 KB, mỗi trang chứa vài chục dòng đầy đủ. Muốn tính trung bình một cột 4 byte trong bảng có dòng rộng 300 byte thì vẫn phải kéo cả 300 byte mỗi dòng từ đĩa lên.</li>
-<li><b>Chi phí cho mỗi dòng.</b> Mỗi dòng có phần đầu khoảng hai chục byte phục vụ MVCC, và bộ thực thi xử lý từng dòng một qua nhiều lời gọi hàm. Với một tỷ dòng, chi phí cố định nhỏ đó nhân lên thành hàng chục giây.</li>
-<li><b>Chỉ mục B-tree không giúp được.</b> B-tree tốt để tìm vài dòng. Truy vấn tổng hợp trên 30% bảng thì planner bỏ qua chỉ mục và quét tuần tự.</li>
-<li><b>Làm phiền tải giao dịch.</b> Một truy vấn báo cáo chạy vài phút chiếm I/O và CPU của chính database đang phục vụ người dùng. Nó còn giữ một snapshot cũ khiến <code>VACUUM</code> không dọn được các phiên bản dòng chết.</li>
-</ul>
-
-<p>Cách giải quen thuộc là tổng hợp trước vào bảng nhỏ, chính là con đường Metrica đã đi và thấy không đủ. Hoặc chép dữ liệu sang một hệ thống được làm riêng cho phân tích. ClickHouse là một hệ như vậy, và ba mục tiếp theo giải thích ba ý tưởng làm nó nhanh: lưu theo cột, nén, xử lý theo khối.</p>
-
-<!-- ======================================================= -->
-<h2 id="columnar"><span class="num">3</span>Lưu theo hàng và lưu theo cột</h2>
-
-<p>Trên đĩa, dữ liệu là một dãy byte. <b>Lưu theo hàng</b> đặt các giá trị của dòng 1 cạnh nhau, rồi tới dòng 2, dòng 3. <b>Lưu theo cột</b> đặt mọi giá trị của cột <code>EventDate</code> cạnh nhau trong một tệp, mọi giá trị của <code>UserID</code> trong tệp khác, và cứ thế. Một câu <code>SELECT avg(Duration) FROM hits WHERE EventDate = today()</code> chỉ cần hai cột. Với cách lưu theo cột, nó chỉ đọc đúng hai tệp ấy.</p>
-
-<div class="eq">$$B_{\text{hàng}} = N \cdot \sum_{c\,\in\,\text{mọi cột}} w_c \qquad\qquad B_{\text{cột}} = N \cdot \sum_{c\,\in\,\text{cột truy vấn dùng}} \frac{w_c}{r_c}$$</div>
-
-<p>trong đó $N$ là số dòng, $w_c$ là số byte trung bình của một giá trị cột $c$, còn $r_c$ là tỷ lệ nén của cột đó. Bảng sự kiện thật thường có hàng chục tới hàng trăm cột, còn một truy vấn thường chỉ dùng vài cột, nên riêng việc chọn cột đã giảm lượng đọc nhiều lần, chưa kể nén.</p>
-
-<div class="widget" id="w-rowcol">
-  <div class="widget-head"><span class="widget-title">Cùng một truy vấn, hai cách xếp byte trên đĩa</span></div>
-  <p class="widget-hint">Chọn một truy vấn mẫu hoặc tự tick các cột mà truy vấn cần. Vệt sáng là đầu đọc: ở dải trên nó phải đi qua mọi byte, ở dải dưới nó nhảy thẳng tới các cột cần. Thử truy vấn "lấy 1 dòng theo UserID" để thấy khi nào lưu theo hàng lại thắng.</p>
-  <svg class="kf" viewBox="0 0 760 250"></svg>
-  <div class="controls">
-    <div class="seg" data-k="preset"><button data-v="avg" class="on">avg(Duration) theo ngày</button><button data-v="top">top URL</button><button data-v="star">SELECT *</button><button data-v="point">1 dòng theo UserID</button></div>
-  </div>
-  <div class="controls chips" data-k="cols"></div>
-  <div class="controls">
-    <label class="rg">Số dòng <input type="range" min="6" max="10" step="0.5" value="9" data-k="n"><output></output></label>
-    <label class="ck"><input type="checkbox" data-k="comp" checked> Tính cả nén (tỷ lệ giả định cho từng cột)</label>
-  </div>
-  <div class="readout"></div>
+<div class="cards">
+  <div class="card"><div class="ic">💾</div><b>Local Table</b><span class="muted">Table <b>thật sự chứa data</b> trên disk của <b>một</b> node, thường là MergeTree. Query nó chỉ thấy data của node đó.</span></div>
+  <div class="card"><div class="ic">🛎️</div><b>Distributed Table</b><span class="muted"><b>Không chứa data</b>. Biết cluster nào, database nào, local table nào, và gửi query/data tới shard nào. Như quầy lễ tân.</span></div>
+  <div class="card"><div class="ic">🍰</div><b>Shard = chia data</b><span class="muted">1 tỷ dòng → shard 1 giữ 500M, shard 2 giữ 500M. Mục đích: <b>scale</b> storage, CPU, RAM.</span></div>
+  <div class="card"><div class="ic">📑</div><b>Replica = copy data</b><span class="muted">Mỗi shard có nhiều bản sao giống hệt nhau. Mục đích: <b>HA</b>, chịu lỗi, chia tải đọc.</span></div>
 </div>
 
-<div class="callout warn"><div class="icon">⚖️</div><div>
-<p>Lưu theo cột không thắng ở mọi việc. Đọc <b>một dòng đầy đủ</b> theo khoá phải mở mọi tệp cột và tìm đúng vị trí trong từng tệp. Ghi <b>một dòng</b> phải chạm vào mọi tệp cột. Đó là lý do ClickHouse muốn nhận dữ liệu theo lô lớn (mục 7) và không phải chỗ để tra cứu từng bản ghi theo kiểu OLTP.</p>
-</div></div>
-
-<!-- ======================================================= -->
-<h2 id="compression"><span class="num">4</span>Nén: dữ liệu cùng cột thì giống nhau</h2>
-
-<p>Một tệp cột chứa các giá trị <b>cùng kiểu, cùng ý nghĩa</b>, nằm cạnh nhau, và thường đã được sắp xếp (mục 6). Cột <code>EventDate</code> của bảng đã sắp theo ngày là những dãy dài cùng một giá trị. Cột <code>Browser</code> chỉ có vài chục giá trị khác nhau. Cột thời gian tăng đều mỗi giây. Dữ liệu như vậy nén tốt hơn nhiều so với một trang trộn lẫn chuỗi, số và ngày của lưu theo hàng. Nén tốt thì đọc ít byte hơn từ đĩa, và giải nén LZ4 nhanh tới mức thường rẻ hơn việc đọc thêm số byte đã tiết kiệm được.</p>
-
-<p>ClickHouse cho phép chọn codec cho từng cột, và xếp chồng được: một codec <b>biến đổi</b> dữ liệu cho dễ nén, rồi một codec <b>nén chung</b> ở sau cùng.</p>
-
-<table class="t">
-<tr><th>Codec</th><th>Làm gì</th><th>Hợp với</th></tr>
-<tr><td><code>LZ4</code></td><td>nén chung kiểu LZ77, rất nhanh. Mặc định của bản mã nguồn mở</td><td>mọi thứ, khi cần tốc độ</td></tr>
-<tr><td><code>ZSTD(level)</code></td><td>nén chung mạnh hơn LZ4, giải nén vẫn nhanh, nén chậm hơn khi level cao</td><td>dữ liệu lạnh, cột chuỗi dài</td></tr>
-<tr><td><code>Delta(n)</code></td><td>lưu hiệu giữa hai giá trị liên tiếp thay vì giá trị. Chỉ biến đổi, không tự làm nhỏ</td><td>số tăng dần: thời gian, bộ đếm, ID tuần tự</td></tr>
-<tr><td><code>DoubleDelta</code></td><td>lưu hiệu của hiệu, rồi đóng gói bit theo độ dài thay đổi</td><td>dãy tăng với bước gần như đều: timestamp đo theo chu kỳ</td></tr>
-<tr><td><code>Gorilla</code></td><td>XOR giá trị float với giá trị trước, chỉ lưu các bit khác nhau</td><td>số thực thay đổi chậm: nhiệt độ, giá, gauge</td></tr>
-<tr><td><code>T64</code></td><td>cắt bỏ các bit cao luôn bằng 0 trong một khối số nguyên</td><td>số nguyên nhỏ lưu trong kiểu rộng</td></tr>
-</table>
-
-<p>Ý tưởng của Delta và DoubleDelta: với dãy thời gian lấy mẫu mỗi giây, giá trị là những số lớn như <code>1734600000</code>, nhưng hiệu liên tiếp gần như luôn là $1$, còn hiệu của hiệu gần như luôn là $0$:</p>
-
-<div class="eq">$$\Delta x_i = x_i - x_{i-1} \qquad\qquad \Delta^2 x_i = \Delta x_i - \Delta x_{i-1}$$</div>
-
-<p>Một dãy toàn số 0 thì codec nén chung nào cũng nén được còn gần như không byte nào. DoubleDelta còn tự đóng gói: giá trị $\Delta^2 = 0$ chỉ tốn 1 bit, giá trị nhỏ tốn khoảng chục bit, chỉ những bước nhảy bất thường mới tốn trọn 32 hay 64 bit.</p>
-
-<div class="widget" id="w-codec">
-  <div class="widget-head"><span class="widget-title">Codec trên một dãy số thật: đếm byte</span></div>
-  <p class="widget-hint">Chọn loại dữ liệu và chuỗi codec. Hàng trên là giá trị gốc, hàng dưới là dãy sau phép biến đổi. Kích thước DoubleDelta được đếm đúng từng bit theo sơ đồ mã hoá kiểu Gorilla. Kích thước sau nén chung được đo thật bằng DEFLATE của trình duyệt, cùng họ LZ77 cộng mã entropy với ZSTD, nên chỉ để so sánh tương đối.</p>
-  <svg class="kf" viewBox="0 0 760 250"></svg>
-  <div class="controls">
-    <span>Dữ liệu:</span>
-    <div class="seg" data-k="data"><button data-v="ts" class="on">timestamp mỗi giây</button><button data-v="counter">bộ đếm tăng</button><button data-v="random">ID ngẫu nhiên</button></div>
-  </div>
-  <div class="controls">
-    <span>Codec:</span>
-    <div class="seg" data-k="codec"><button data-v="none">không biến đổi</button><button data-v="delta">Delta</button><button data-v="dd" class="on">DoubleDelta</button></div>
-    <label class="rg">Độ nhiễu <input type="range" min="0" max="30" value="5" data-k="jit"><output></output></label>
-  </div>
-  <div class="readout"></div>
-</div>
-
-<h3 id="lowcard">LowCardinality: từ điển cho chuỗi lặp lại</h3>
-
-<p>Cột chuỗi có ít giá trị khác nhau (tên trình duyệt, mã quốc gia, trạng thái đơn hàng) nên khai báo <code>LowCardinality(String)</code>. ClickHouse khi đó lưu một <b>từ điển</b> các chuỗi khác nhau, còn cột chỉ chứa số thứ tự trong từ điển, thường 1 hoặc 2 byte. Không chỉ nhỏ hơn: lọc và <code>GROUP BY</code> trên cột này làm việc trên các số nhỏ thay vì so sánh chuỗi. Quy tắc kinh nghiệm trong tài liệu là dùng khi số giá trị khác nhau dưới khoảng mười nghìn; nhiều hơn thì lợi ích giảm và có thể chậm đi.</p>
-
-<pre class="code">CREATE TABLE metrics
+<pre class="code"><span class="c">-- Local table: tạo trên MỌI node (ON CLUSTER giúp chạy 1 lần cho cả cluster)</span>
+<span class="k">CREATE TABLE</span> events_local <span class="k">ON CLUSTER</span> my_cluster
 (
-    ts       DateTime          CODEC(DoubleDelta, ZSTD(1)),  <span class="c">-- timestamp đều đặn</span>
-    host     LowCardinality(String),                          <span class="c">-- vài trăm giá trị</span>
-    requests UInt64            CODEC(Delta, ZSTD(1)),         <span class="c">-- bộ đếm tăng dần</span>
-    cpu      Float64           CODEC(Gorilla, ZSTD(1)),       <span class="c">-- gauge thay đổi chậm</span>
-    message  String            CODEC(ZSTD(3))                 <span class="c">-- chuỗi dài, ít đọc</span>
+    event_date  Date,
+    user_id     UInt64,
+    event_type  LowCardinality(String),
+    revenue     Float64
 )
-ENGINE = MergeTree
-ORDER BY (host, ts);</pre>
-
-<p>Xem một cột nén được bao nhiêu bằng <code>system.columns</code> (các trường <code>data_compressed_bytes</code> và <code>data_uncompressed_bytes</code>). Đừng đoán, hãy đo trên dữ liệu của chính bạn.</p>
-
-<!-- ======================================================= -->
-<h2 id="vectorized"><span class="num">5</span>Thực thi vector hoá: xử lý theo khối</h2>
-
-<p>Nhiều database truyền thống thực thi truy vấn theo mô hình <b>iterator</b> (còn gọi là Volcano): mỗi toán tử có hàm <code>next()</code> trả về <b>một dòng</b>. Một phép lọc gọi <code>next()</code> của phép quét, nhận một dòng, kiểm tra điều kiện, rồi trả lên phép tổng hợp. Với một tỷ dòng, đó là hàng tỷ lời gọi hàm ảo, hàng tỷ lần rẽ nhánh theo kiểu dữ liệu. CPU dành phần lớn thời gian cho việc điều phối thay vì tính toán.</p>
-
-<p>ClickHouse truyền giữa các toán tử những <b>khối</b> (block, chunk): mỗi khối chứa vài cột, mỗi cột là một mảng liên tục khoảng vài chục nghìn giá trị (thiết lập <code>max_block_size</code>, mặc định cỡ 65 nghìn dòng). Một toán tử nhận cả khối rồi chạy một vòng lặp chặt trên mảng:</p>
-
-<pre class="code"><span class="c">// một dòng mỗi lần: mỗi giá trị trả giá một lời gọi hàm ảo và vài lần rẽ nhánh</span>
-while (row = child-&gt;next()) if (row.get("Duration") &gt; 1000) sum += row.get("Duration");
-
-<span class="c">// một khối mỗi lần: vòng lặp trên mảng liền nhau, trình biên dịch tự sinh lệnh SIMD</span>
-for (size_t i = 0; i &lt; n; ++i) sum += (dur[i] &gt; 1000) * dur[i];</pre>
-
-<p>Vòng lặp thứ hai có ba lợi thế. Chi phí điều phối chia đều cho hàng chục nghìn giá trị. Dữ liệu nằm liền nhau nên bộ đệm CPU và bộ nạp trước làm việc hiệu quả. Và trình biên dịch có thể dùng <b>SIMD</b>: một lệnh AVX2 xử lý 8 số 32 bit cùng lúc. Mã nguồn của ClickHouse có nhiều biến thể của cùng một hàm cho các tập lệnh khác nhau và chọn lúc chạy theo CPU. Biểu thức phức tạp còn có thể được biên dịch JIT bằng LLVM (<code>compile_expressions</code>).</p>
-
-<p>Song song hoá cũng tự nhiên: một truy vấn được chia cho nhiều luồng (mặc định bằng số nhân CPU, thiết lập <code>max_threads</code>), mỗi luồng quét một dải granule, tổng hợp cục bộ rồi gộp kết quả. Một truy vấn đơn lẻ dùng được toàn bộ máy.</p>
-
-<div class="callout idea"><div class="icon">🧩</div><div>
-Ba ý tưởng cộng hưởng với nhau: lưu theo cột cho các mảng liền nhau trên đĩa; nén làm các mảng đó nhỏ lại; xử lý theo khối biến các mảng đó thành vòng lặp SIMD. Bỏ đi một ý thì hai ý kia mất nhiều tác dụng.
-</div></div>
-
-<!-- ======================================================= -->
-<h2 id="mergetree"><span class="num">6</span>MergeTree: part, granule và chỉ mục thưa</h2>
-
-<p>Trong ClickHouse, cách một bảng lưu dữ liệu do <b>engine</b> của bảng quyết định. Engine quan trọng nhất, dùng cho gần như mọi bảng thật, là <b>MergeTree</b> và các biến thể của nó (mục 9).</p>
-
-<h3 id="parts">Part: mỗi lần insert là một thư mục bất biến</h3>
-
-<p>Mỗi câu <code>INSERT</code> vào bảng MergeTree tạo ra một <b>part</b> mới: một thư mục trên đĩa chứa dữ liệu của lần insert đó, <b>đã được sắp xếp</b> theo khoá <code>ORDER BY</code>. Part không bao giờ bị sửa. Ở nền, ClickHouse liên tục chọn vài part nhỏ <b>gộp</b> (merge) thành một part lớn hơn, giống thao tác trộn của merge sort vì các part đều đã sắp xếp sẵn, rồi xoá các part cũ. Tên engine đến từ đó. Cấu trúc này gần với LSM-tree, nhưng không có memtable hay WAL làm trung gian: insert ghi thẳng ra part trên đĩa.</p>
-
-<pre class="code">hits/
-  20261219_1_1_0/           <span class="c"># partition 20261219, block 1→1, level 0 (chưa merge lần nào)</span>
-  20261219_2_2_0/
-  20261219_1_6_2/           <span class="c"># gộp từ block 1 tới 6, đã qua 2 tầng merge</span>
-    primary.idx             <span class="c"># chỉ mục thưa: khoá ORDER BY của dòng đầu mỗi granule</span>
-    EventDate.bin           <span class="c"># dữ liệu cột, nén theo từng khối</span>
-    EventDate.mrk2          <span class="c"># mark: granule i bắt đầu ở đâu trong .bin</span>
-    UserID.bin
-    UserID.mrk2
-    ...
-    count.txt  columns.txt  checksums.txt</pre>
-
-<p class="small muted">Part nhỏ được lưu ở dạng <i>compact</i> (mọi cột chung một tệp) để đỡ tốn tệp; part lớn ở dạng <i>wide</i> như trên, mỗi cột một tệp. Tên tệp chỉ mục và mark có thể khác chút giữa các phiên bản.</p>
-
-<h3 id="granules">Granule: đơn vị đọc nhỏ nhất</h3>
-
-<p>Bên trong một part, các dòng được chia thành từng đoạn liên tiếp <b>8192 dòng</b> (<code>index_granularity</code>), gọi là <b>granule</b>. ClickHouse không bao giờ đọc lẻ một dòng: nó đọc cả granule. Ngoài giới hạn số dòng còn có giới hạn số byte (<code>index_granularity_bytes</code>, mặc định 10 MiB) để granule của bảng có dòng rất rộng không quá to.</p>
-
-<h3 id="sparse">Chỉ mục thưa và mark</h3>
-
-<p>Chỉ mục chính (primary index) của MergeTree <b>không</b> có một mục cho mỗi dòng như B-tree. Nó chỉ lưu giá trị khoá <code>ORDER BY</code> của <b>dòng đầu tiên trong mỗi granule</b>. Một part một tỷ dòng chỉ có khoảng $10^9 / 8192 \approx 122\,000$ mục, đủ nhỏ để luôn nằm trong RAM.</p>
-
-<p>Khi truy vấn có điều kiện trên khoá, ClickHouse tìm nhị phân trên chỉ mục đó để biết những granule nào <b>có thể</b> chứa dòng thoả mãn, bỏ qua phần còn lại. Với mỗi granule cần đọc, tệp <b>mark</b> của từng cột cho biết granule đó bắt đầu ở byte nào trong tệp <code>.bin</code> (khối nén nào, vị trí nào sau khi giải nén). Nhờ vậy mỗi cột được đọc thẳng tới đúng chỗ.</p>
-
-<div class="widget" id="w-index">
-  <div class="widget-head"><span class="widget-title">Chỉ mục thưa: granule nào phải đọc?</span></div>
-  <p class="widget-hint">Bảng có 32 granule. Dưới mỗi granule là mark: khoá của dòng đầu tiên. Ô cam là granule phải đọc, phần sẫm bên trong là các dòng thực sự khớp. Thử lọc theo cột đầu của khoá, rồi lọc theo cột thứ hai, rồi đổi thứ tự khoá ORDER BY và xem chỉ mục mất tác dụng ra sao.</p>
-  <svg class="kf" viewBox="0 0 760 250"></svg>
-  <div class="controls">
-    <span>ORDER BY</span>
-    <div class="seg" data-k="order"><button data-v="cd" class="on">(CounterID, EventDate)</button><button data-v="dc">(EventDate, CounterID)</button><button data-v="u">(UserID)</button></div>
-  </div>
-  <div class="controls">
-    <span>WHERE</span>
-    <div class="seg" data-k="q"><button data-v="c" class="on">CounterID = c</button><button data-v="d">EventDate = d</button><button data-v="cd">cả hai</button></div>
-    <label class="rg">c <input type="range" min="1" max="8" value="3" data-k="c"><output></output></label>
-    <label class="rg">d <input type="range" min="1" max="14" value="6" data-k="d"><output></output></label>
-  </div>
-  <div class="readout"></div>
-</div>
-
-<p>Điều kiện trên <b>cột đầu tiên</b> của khoá luôn cắt được granule tốt. Điều kiện chỉ trên <b>cột thứ hai</b> chỉ cắt được những granule mà cột đầu giữ nguyên một giá trị từ mark này tới mark sau, vì chỉ khi đó cột thứ hai mới được sắp xếp trong granule. Cột thứ nhất càng ít giá trị khác nhau thì điều này càng hay xảy ra.</p>
-
-<h3 id="orderby">Chọn khoá ORDER BY</h3>
-
-<p>Khoá <code>ORDER BY</code> là quyết định quan trọng nhất khi thiết kế một bảng ClickHouse. Nó quyết định đồng thời ba thứ: cách sắp dữ liệu trên đĩa, chỉ mục thưa, và tỷ lệ nén (dữ liệu giống nhau đứng cạnh nhau thì nén tốt hơn). Mặc định <code>PRIMARY KEY</code> trùng với <code>ORDER BY</code>; có thể khai báo khoá chính là tiền tố ngắn hơn của khoá sắp xếp để chỉ mục nhỏ hơn.</p>
-<ul>
-<li>Đưa vào khoá những cột <b>hay xuất hiện trong WHERE</b>, cột lọc nhiều nhất đứng trước.</li>
-<li>Giữa các cột hay lọc ngang nhau, xếp cột <b>ít giá trị khác nhau</b> lên trước (ví dụ <code>tenant_id</code>, rồi <code>event_type</code>, rồi thời gian). Cách này giúp cả việc lọc trên các cột sau lẫn tỷ lệ nén.</li>
-<li>Không cần đưa cột có độ phân biệt rất cao (như <code>UUID</code>) lên đầu: chúng phá vỡ thứ tự của mọi cột phía sau.</li>
-<li><b>Khoá ORDER BY không bảo đảm duy nhất.</b> Hai dòng trùng khoá vẫn được lưu cả hai. Chống trùng là việc của ReplacingMergeTree (mục 9).</li>
-<li>Đổi khoá sắp xếp của bảng có dữ liệu nghĩa là phải tạo bảng mới và chép lại dữ liệu. Nghĩ kỹ từ đầu.</li>
-</ul>
-
-<h3 id="partition">Partition: chia theo thời gian để quản lý, không phải để tăng tốc</h3>
-
-<p><code>PARTITION BY toYYYYMM(EventDate)</code> tách dữ liệu thành các nhóm part riêng theo tháng. Part ở hai partition khác nhau không bao giờ bị gộp với nhau. Lợi ích chính là <b>quản lý vòng đời</b>: xoá nguyên tháng cũ bằng <code>ALTER TABLE ... DROP PARTITION</code> gần như tức thì, chuyển partition cũ sang đĩa rẻ, hoặc dùng <code>TTL</code>. Truy vấn có lọc theo thời gian cũng bỏ qua được những partition không liên quan.</p>
-
-<div class="callout warn"><div class="icon">⚠️</div><div>
-Lỗi rất hay gặp là chia partition quá mịn, ví dụ theo ngày cho bảng nhỏ hay theo <code>user_id</code>. Mỗi insert chạm vào bao nhiêu partition thì tạo ra bấy nhiêu part, và part không gộp được qua ranh giới partition. Kết quả là hàng nghìn part nhỏ và lỗi "too many parts" ở mục sau. Thông thường chia theo tháng là đủ, hoặc không chia partition gì cả. ClickHouse mặc định từ chối insert chạm vào hơn 100 partition một lúc (<code>max_partitions_per_insert_block</code>).
-</div></div>
-
-<!-- ======================================================= -->
-<h2 id="merges"><span class="num">7</span>Insert, merge nền và lỗi "too many parts"</h2>
-
-<p>Vì mỗi insert tạo ra một part, số part phụ thuộc trực tiếp vào <b>số lần insert</b>, không phải số dòng. Insert một triệu dòng một lần tạo một part. Insert một triệu lần, mỗi lần một dòng, tạo một triệu part. Merge nền phải gộp chúng lại, và mỗi lần gộp có chi phí cố định (mở tệp, ghi part mới, cập nhật metadata) không phụ thuộc part to hay nhỏ. Khi part sinh ra nhanh hơn merge kịp gộp, số part trong một partition tăng dần. Truy vấn chậm đi vì phải mở nhiều part, và tới một ngưỡng thì server bắt đầu làm chậm insert, rồi từ chối hẳn với lỗi <code>TOO_MANY_PARTS</code>.</p>
-
-<div class="widget" id="w-merge">
-  <div class="widget-head"><span class="widget-title">Insert tạo part, merge nền gộp part</span></div>
-  <p class="widget-hint">Mỗi ô là một part, rộng theo số dòng, màu đậm dần theo số tầng đã merge. Thử kéo "dòng mỗi insert" xuống 1 và "insert mỗi giây" lên cao: số part tăng vọt và server bắt đầu từ chối. Sau đó bật <code>async_insert</code>, hoặc gom thành lô lớn với cùng số dòng mỗi giây. Ngưỡng được thu nhỏ để dễ thấy (thật: 1000 và 3000 part mỗi partition).</p>
-  <svg class="kf" viewBox="0 0 760 270"></svg>
-  <div class="controls">
-    <label class="rg">Insert mỗi giây <input type="range" min="1" max="40" value="4" data-k="rate"><output></output></label>
-    <label class="rg">Dòng mỗi insert <input type="range" min="0" max="6" step="1" value="4" data-k="rows"><output></output></label>
-    <label class="ck"><input type="checkbox" data-k="async"> async_insert = 1</label>
-    <button class="btn" data-a="reset">Làm lại</button>
-  </div>
-  <div class="readout"><div class="stats"></div><div class="small msg"></div></div>
-</div>
-
-<h3 id="batching">Cách insert đúng</h3>
-<ul>
-<li><b>Gom lô ở phía client.</b> Khuyến nghị chung là mỗi insert từ vài nghìn tới vài trăm nghìn dòng, và khoảng một insert mỗi giây cho mỗi bảng là thoải mái. Dữ liệu từ Kafka thì để connector hoặc bảng engine Kafka gom lô hộ.</li>
-<li><b>Hoặc để server gom</b> bằng <code>async_insert = 1</code>: server giữ dữ liệu của nhiều insert nhỏ trong một bộ đệm và chỉ ghi part khi bộ đệm đủ lớn hoặc đủ lâu (<code>async_insert_max_data_size</code>, <code>async_insert_busy_timeout_max_ms</code>). Với <code>wait_for_async_insert = 1</code> (mặc định), client chỉ nhận xác nhận khi dữ liệu đã được ghi ra part; đặt 0 thì nhanh hơn nhưng dữ liệu trong bộ đệm có thể mất nếu server sập.</li>
-<li>Insert vào ít partition nhất có thể mỗi lần, lý tưởng là một.</li>
-</ul>
-
-<h3 id="mutations">UPDATE và DELETE: mutation là thao tác nặng</h3>
-
-<p>Part là bất biến, nên sửa hay xoá dòng không thể làm tại chỗ. <code>ALTER TABLE t UPDATE ... WHERE ...</code> và <code>ALTER TABLE t DELETE WHERE ...</code> là <b>mutation</b>: chạy bất đồng bộ ở nền, <b>viết lại toàn bộ</b> mỗi part có dòng bị ảnh hưởng (với UPDATE thì chỉ viết lại các cột bị sửa). Sửa một dòng trong part trăm triệu dòng nghĩa là viết lại cột đó của cả part. Theo dõi tiến độ trong <code>system.mutations</code>. Mutation là công cụ cho việc bảo trì thỉnh thoảng (sửa dữ liệu sai, xoá dữ liệu theo yêu cầu pháp lý), không phải cho luồng cập nhật thường xuyên.</p>
-
-<ul>
-<li><b>Lightweight DELETE</b> (<code>DELETE FROM t WHERE ...</code>): không viết lại dữ liệu, chỉ ghi một mặt nạ đánh dấu dòng nào đã bị xoá (cột ẩn <code>_row_exists</code>). Truy vấn tự bỏ qua các dòng này ngay; dữ liệu thật được dọn khi part được merge. Nhẹ hơn mutation nhiều, nhưng truy vấn sau đó tốn thêm chút công lọc.</li>
-<li>Các bản 2025 có thêm <b>lightweight UPDATE</b> dựa trên "patch part" nhỏ áp lên dữ liệu khi đọc. Kiểm tra trạng thái của tính năng này trong phiên bản bạn dùng.</li>
-<li>Với dữ liệu thay đổi thường xuyên, cách tự nhiên của ClickHouse là <b>chèn phiên bản mới</b> rồi để engine gộp, như mục 9.</li>
-</ul>
-
-<!-- ======================================================= -->
-<h2 id="skipping"><span class="num">8</span>Data skipping index</h2>
-
-<p>Chỉ mục chính chỉ giúp điều kiện trên các cột của khoá sắp xếp. Với các cột khác, ClickHouse có <b>chỉ mục bỏ qua dữ liệu</b> (data skipping index). Tên đã nói rõ: chúng không chỉ tới dòng nào, chúng chỉ tóm tắt từng khối granule để biết khối nào <b>chắc chắn không</b> chứa dòng cần tìm và bỏ qua khối đó.</p>
-
-<table class="t">
-<tr><th>Loại</th><th>Lưu gì cho mỗi khối</th><th>Bỏ qua được khi</th></tr>
-<tr><td><code>minmax</code></td><td>giá trị nhỏ nhất và lớn nhất</td><td>điều kiện khoảng nằm ngoài [min, max]</td></tr>
-<tr><td><code>set(N)</code></td><td>tập giá trị khác nhau, tối đa N (vượt quá thì không lưu gì)</td><td>giá trị cần tìm không có trong tập</td></tr>
-<tr><td><code>bloom_filter</code></td><td>bộ lọc Bloom của các giá trị</td><td>Bloom nói "chắc chắn không có" (có thể báo nhầm "có")</td></tr>
-<tr><td><code>tokenbf_v1</code>, <code>ngrambf_v1</code></td><td>Bloom của các từ hoặc n-gram trong chuỗi</td><td>tìm từ hoặc chuỗi con trong văn bản, log</td></tr>
-</table>
-
-<p>Tham số <code>GRANULARITY g</code> nghĩa là một mục của skip index tóm tắt $g$ granule liên tiếp. Điều kiện để skip index có ích là dữ liệu của cột đó <b>có cụm</b> theo thứ tự lưu trữ: những giá trị giống nhau hay đi cùng nhau. Nếu giá trị rải đều ngẫu nhiên, khối nào cũng chứa cả giá trị nhỏ lẫn lớn, và index chỉ làm chậm thêm.</p>
-
-<div class="widget" id="w-skip">
-  <div class="widget-head"><span class="widget-title">minmax index: khối nào được bỏ qua?</span></div>
-  <p class="widget-hint">Mỗi chấm là một dòng (bảng sắp theo thời gian), mỗi thanh dọc là [min, max] của một khối skip index. Truy vấn <code>WHERE duration &gt; X</code>: khối có max dưới đường ngưỡng được bỏ qua. Đổi kiểu dữ liệu sang "ngẫu nhiên" để thấy index mất tác dụng, và tăng GRANULARITY để thấy khối to hơn thì bỏ qua được ít hơn.</p>
-  <svg class="kf" viewBox="0 0 760 250"></svg>
-  <div class="controls">
-    <div class="seg" data-k="data"><button data-v="trend">tăng dần theo thời gian</button><button data-v="burst" class="on">có những đợt đột biến</button><button data-v="random">ngẫu nhiên đều</button></div>
-  </div>
-  <div class="controls">
-    <label class="rg">Ngưỡng X <input type="range" min="0" max="100" value="70" data-k="x"><output></output></label>
-    <label class="rg">GRANULARITY <input type="range" min="1" max="4" value="1" data-k="g"><output></output></label>
-  </div>
-  <div class="readout"></div>
-</div>
-
-<pre class="code">ALTER TABLE logs ADD INDEX idx_dur duration TYPE minmax GRANULARITY 1;
-ALTER TABLE logs ADD INDEX idx_tid trace_id TYPE bloom_filter(0.01) GRANULARITY 4;
-ALTER TABLE logs MATERIALIZE INDEX idx_dur;   <span class="c">-- dựng index cho dữ liệu đã có</span></pre>
-
-<h3 id="projections">Projection: một bản sao sắp theo khoá khác</h3>
-
-<p>Khi cùng một bảng phải phục vụ hai kiểu lọc khác hẳn nhau (theo <code>user_id</code> và theo <code>url</code>), skip index thường không đủ. <b>Projection</b> lưu kèm trong mỗi part một bản sao dữ liệu (hoặc một bản đã tổng hợp) được sắp theo khoá khác. Bộ tối ưu tự chọn projection khi nó giúp đọc ít hơn. Cái giá là thêm dung lượng và thêm công khi insert và merge.</p>
-
-<!-- ======================================================= -->
-<h2 id="family"><span class="num">9</span>Họ MergeTree: làm việc trong lúc merge</h2>
-
-<p>Merge nền đằng nào cũng đọc lại và ghi lại dữ liệu đã sắp theo khoá. Các dòng cùng khoá <code>ORDER BY</code> nằm cạnh nhau trong lúc trộn, nên đây là thời điểm rẻ để làm thêm việc với chúng. Các biến thể của MergeTree tận dụng đúng điều này:</p>
-
-<table class="t">
-<tr><th>Engine</th><th>Khi merge, các dòng cùng khoá sắp xếp được</th><th>Dùng cho</th></tr>
-<tr><td><code>ReplacingMergeTree(ver)</code></td><td>chỉ giữ dòng có <code>ver</code> lớn nhất (hoặc dòng chèn sau cùng)</td><td>bảng "trạng thái hiện tại" được cập nhật bằng cách chèn phiên bản mới, chống trùng</td></tr>
-<tr><td><code>SummingMergeTree</code></td><td>cộng các cột số lại thành một dòng</td><td>bộ đếm, tổng theo khoá</td></tr>
-<tr><td><code>AggregatingMergeTree</code></td><td>gộp các trạng thái tổng hợp <code>AggregateFunction</code></td><td>bảng đích của materialized view (mục 10)</td></tr>
-<tr><td><code>CollapsingMergeTree(sign)</code></td><td>triệt tiêu cặp dòng <code>sign = 1</code> và <code>sign = -1</code></td><td>"huỷ" một dòng cũ rồi chèn dòng mới</td></tr>
-<tr><td><code>VersionedCollapsingMergeTree</code></td><td>như trên, thêm cột version để chịu được dòng đến không theo thứ tự</td><td>đồng bộ thay đổi từ hệ khác</td></tr>
-</table>
-
-<div class="widget" id="w-replacing">
-  <div class="widget-head"><span class="widget-title">ReplacingMergeTree và SummingMergeTree: trước và sau merge</span></div>
-  <p class="widget-hint">Mỗi khung là một part. Chèn vài cập nhật cho cùng người dùng, xem kết quả <code>SELECT</code> có dòng trùng, rồi bật FINAL hoặc bấm OPTIMIZE để gộp. Chuyển sang SummingMergeTree để thấy cùng cơ chế nhưng phép gộp là phép cộng.</p>
-  <svg class="kf" viewBox="0 0 760 260"></svg>
-  <div class="controls">
-    <div class="seg" data-k="eng"><button data-v="rep" class="on">ReplacingMergeTree(ver)</button><button data-v="sum">SummingMergeTree</button></div>
-    <button class="btn primary" data-a="ins">✎ INSERT một lô</button>
-    <button class="btn" data-a="merge">🔀 Merge 2 part cũ nhất</button>
-    <button class="btn" data-a="opt">OPTIMIZE … FINAL</button>
-    <label class="ck"><input type="checkbox" data-k="final"> SELECT … FINAL</label>
-    <button class="btn" data-a="reset">Làm lại</button>
-  </div>
-  <div class="readout"></div>
-</div>
-
-<h3 id="final">Chống trùng là "sau cùng", và FINAL</h3>
-
-<p>Điểm quan trọng nhất: việc gộp chỉ xảy ra <b>khi merge</b>, và merge chạy lúc nào, gộp những part nào là do server tự quyết. Không có gì bảo đảm hai dòng cùng khoá đã bị gộp tại lúc bạn truy vấn, và hai part ở hai partition khác nhau thì không bao giờ được gộp. Vì vậy truy vấn phải tự chịu được dòng trùng. Có ba cách:</p>
-<ul>
-<li><code>SELECT ... FROM t FINAL</code>: gộp ngay lúc đọc. Kết quả đúng, đổi lại tốn thêm công. Các bản gần đây đã tối ưu FINAL nhiều (chạy song song, chỉ gộp những dải khoá có trùng), nên nó không còn đáng sợ như trước, nhưng vẫn nên đo.</li>
-<li>Viết truy vấn tự gộp: <code>argMax(name, ver) ... GROUP BY user_id</code> với Replacing, <code>sum(views) ... GROUP BY page</code> với Summing.</li>
-<li><code>OPTIMIZE TABLE t FINAL</code> ép gộp mọi part. Nặng, viết lại toàn bộ dữ liệu; chỉ dùng để bảo trì, không dùng sau mỗi lần insert.</li>
-</ul>
-
-<!-- ======================================================= -->
-<h2 id="mv"><span class="num">10</span>Materialized view và trạng thái tổng hợp</h2>
-
-<p>Materialized view trong ClickHouse hoạt động khác với Postgres. Nó không phải một kết quả truy vấn được làm mới định kỳ, mà là một <b>trigger khi insert</b>: mỗi khi một khối dữ liệu được chèn vào bảng nguồn, câu <code>SELECT</code> của view chạy <b>trên chính khối vừa chèn</b> (không phải trên cả bảng), và kết quả được chèn vào một bảng đích. View không nhìn thấy dữ liệu đã có từ trước khi tạo nó, cũng không phản ứng với UPDATE hay DELETE ở bảng nguồn.</p>
-
-<p>Vì mỗi lần chỉ thấy một khối, view không thể tính sẵn "trung bình của cả ngày". Nó chỉ tính được <b>một phần</b> từ khối hiện tại. Mấu chốt là lưu phần đó ở dạng <b>trạng thái trung gian</b> có thể gộp tiếp, chứ không phải giá trị cuối cùng:</p>
-<ul>
-<li><code>avgState(x)</code> lưu cặp (tổng, số lượng), không lưu giá trị trung bình.</li>
-<li><code>uniqState(user)</code> lưu cấu trúc phác thảo các giá trị đã thấy (mục 12), không lưu một con số.</li>
-<li>Bảng đích dùng <code>AggregatingMergeTree</code> với cột kiểu <code>AggregateFunction(avg, UInt32)</code>; khi merge, trạng thái cùng khoá được gộp lại.</li>
-<li>Lúc đọc, <code>avgMerge(col)</code> gộp các trạng thái còn lại rồi mới ra kết quả.</li>
-</ul>
-
-<div class="eq">$$\overline{x}_{A \cup B} = \frac{S_A + S_B}{n_A + n_B} \;\neq\; \frac{\overline{x}_A + \overline{x}_B}{2} \quad\text{(trừ khi } n_A = n_B\text{)}$$</div>
-
-<div class="widget" id="w-mv">
-  <div class="widget-head"><span class="widget-title">Materialized view: mỗi lô insert sinh ra trạng thái</span></div>
-  <p class="widget-hint">Mỗi lần bấm INSERT, một lô sự kiện ngẫu nhiên (số dòng khác nhau mỗi lô) đi vào bảng nguồn; view tính trạng thái cho riêng lô đó và chèn vào bảng đích. So sánh kết quả cuối với đáp án đúng khi lưu <code>avgState</code> và khi lưu thẳng <code>avg</code>.</p>
-  <svg class="kf" viewBox="0 0 760 270"></svg>
-  <div class="controls">
-    <button class="btn primary" data-a="ins">✎ INSERT một lô</button>
-    <label class="ck"><input type="checkbox" data-k="auto"> Tự insert</label>
-    <div class="seg" data-k="mode"><button data-v="state" class="on">lưu avgState (đúng)</button><button data-v="avg">lưu avg thẳng (sai)</button></div>
-    <button class="btn" data-a="merge">🔀 Merge bảng đích</button>
-    <button class="btn" data-a="reset">Làm lại</button>
-  </div>
-  <div class="readout"></div>
-</div>
-
-<pre class="code"><span class="c">-- bảng đích: mỗi (ngày, trang) một dòng sau khi merge</span>
-CREATE TABLE page_stats
-(
-    day      Date,
-    page     LowCardinality(String),
-    views    AggregateFunction(count),
-    visitors AggregateFunction(uniq, UInt64),
-    avg_dur  AggregateFunction(avg, UInt32)
-)
-ENGINE = AggregatingMergeTree
-ORDER BY (page, day);
-
-<span class="c">-- trigger: chạy trên mỗi khối được insert vào events</span>
-CREATE MATERIALIZED VIEW page_stats_mv TO page_stats AS
-SELECT toDate(ts) AS day, page,
-       countState()        AS views,
-       uniqState(user_id)  AS visitors,
-       avgState(duration)  AS avg_dur
-FROM events
-GROUP BY day, page;
-
-<span class="c">-- đọc: gộp các trạng thái còn lại</span>
-SELECT page, countMerge(views), uniqMerge(visitors), avgMerge(avg_dur)
-FROM page_stats
-WHERE day &gt;= today() - 7
-GROUP BY page;</pre>
-
-<div class="callout tip"><div class="icon">💡</div><div>
-<p>Vài điều nên biết:</p>
-<ul>
-<li>Dữ liệu cũ không tự chảy vào view. Muốn nạp lại, chạy <code>INSERT INTO page_stats SELECT ... FROM events</code> cho khoảng thời gian cũ (tránh tuỳ chọn <code>POPULATE</code> vì nó bỏ sót dữ liệu đến trong lúc nạp).</li>
-<li>Một bảng nguồn có thể có nhiều view, và view có thể nối chuỗi. Mỗi view làm insert chậm thêm một chút.</li>
-<li>Với <code>sum</code> hay <code>count</code>, <code>SummingMergeTree</code> với cột số thường đã đủ, không cần <code>AggregateFunction</code>. Các phép như <code>avg</code>, <code>uniq</code>, <code>quantile</code> mới cần trạng thái.</li>
-<li>Cần một bảng tổng hợp được tính lại toàn bộ theo lịch (kiểu Postgres) thì dùng <b>refreshable materialized view</b> (<code>REFRESH EVERY 1 HOUR</code>), có từ các bản 2024.</li>
-</ul>
-</div></div>
-
-<!-- ======================================================= -->
-<h2 id="distributed"><span class="num">11</span>Phân tán: shard, replica và Keeper</h2>
-
-<p>Một máy ClickHouse đã xử lý được lượng dữ liệu rất lớn, và nhiều hệ thống chạy cả đời trên một máy cộng một bản sao. Khi cần nhiều hơn, có hai trục mở rộng độc lập:</p>
-<ul>
-<li><b>Replica</b>: nhiều máy giữ <b>cùng dữ liệu</b>. Tăng độ bền và chia tải đọc.</li>
-<li><b>Shard</b>: mỗi máy (hoặc mỗi nhóm replica) giữ <b>một phần dữ liệu</b>. Tăng dung lượng và tốc độ quét, vì mỗi shard quét phần của mình song song.</li>
-</ul>
-
-<h3 id="replication">ReplicatedMergeTree và ClickHouse Keeper</h3>
-
-<p>Bảng dùng <code>ReplicatedMergeTree</code> thay cho <code>MergeTree</code> tự đồng bộ với các replica khác. Replication chạy theo từng bảng, <b>bất đồng bộ</b> và <b>đa chủ</b>: insert vào replica nào cũng được. Replica nhận insert ghi part ra đĩa rồi ghi một mục vào <b>log replication</b> nằm trong <b>ClickHouse Keeper</b>; các replica khác đọc log đó và tải part về. Merge cũng được điều phối qua log để mọi replica có cùng tập part. Mỗi khối insert được tính mã băm và ghi lại, nên gửi lại đúng khối đó sau khi mạng lỗi sẽ bị nhận ra là trùng và bỏ qua.</p>
-
-<p>ClickHouse Keeper là dịch vụ đồng thuận viết bằng C++ dựa trên Raft, nói cùng giao thức với ZooKeeper và được làm ra để thay ZooKeeper trong các cụm ClickHouse. Keeper chỉ giữ metadata (log replication, danh sách part, khoá), không giữ dữ liệu. Thường chạy 3 nút Keeper.</p>
-
-<h3 id="sharding">Bảng Distributed: một truy vấn, nhiều shard</h3>
-
-<p>Mỗi shard có bảng local của mình (ví dụ <code>hits_local</code>). Bảng engine <code>Distributed</code> không lưu dữ liệu, nó là một lớp định tuyến:</p>
-<ul>
-<li><b>Khi đọc</b>, node nhận truy vấn (initiator) gửi truy vấn tới <b>một replica của mỗi shard</b>. Mỗi shard tự lọc và tổng hợp phần của mình tới <b>trạng thái trung gian</b>, giống như ở mục 10, rồi gửi về. Initiator gộp các trạng thái và trả kết quả. Lượng dữ liệu đi qua mạng là kết quả đã tổng hợp, không phải dòng thô.</li>
-<li><b>Khi ghi</b>, dòng được chia về các shard theo <b>sharding key</b> (ví dụ <code>cityHash64(UserID)</code>). Mặc định việc gửi sang shard khác chạy nền và bất đồng bộ.</li>
-</ul>
-
-<div class="widget" id="w-dist">
-  <div class="widget-head"><span class="widget-title">Một truy vấn GROUP BY qua bảng Distributed</span></div>
-  <p class="widget-hint">Bấm Chạy truy vấn. Mỗi shard quét phần của mình rồi gửi về trạng thái tổng hợp nhỏ. Thử làm sập một replica: initiator chọn replica còn lại của shard đó. Làm sập cả hai replica của một shard thì truy vấn lỗi. Đổi sang chế độ IN không có GLOBAL để thấy số truy vấn con nhân lên.</p>
-  <svg class="kf" viewBox="0 0 760 300"></svg>
-  <div class="controls">
-    <button class="btn primary" data-a="run">▶ Chạy truy vấn</button>
-    <label class="rg">Số shard <input type="range" min="1" max="5" value="3" data-k="s"><output></output></label>
-    <div class="seg" data-k="q"><button data-v="agg" class="on">GROUP BY</button><button data-v="in">IN (subquery) thường</button><button data-v="gin">GLOBAL IN</button></div>
-  </div>
-  <div class="controls">
-    <span>Bấm vào một replica trên hình để làm sập hoặc bật lại nó.</span>
-    <button class="btn" data-a="heal">↻ Bật lại tất cả</button>
-  </div>
-  <div class="readout"></div>
+<span class="k">ENGINE</span> = MergeTree
+<span class="k">PARTITION BY</span> toYYYYMM(event_date)
+<span class="k">ORDER BY</span> (event_date, user_id);
+
+<span class="c">-- Distributed table: "cổng vào" cho cả cluster</span>
+<span class="k">CREATE TABLE</span> events_all <span class="k">ON CLUSTER</span> my_cluster
+<span class="k">AS</span> events_local
+<span class="k">ENGINE</span> = Distributed(my_cluster, my_database, events_local, cityHash64(user_id));
+<span class="c">--                     cluster     database     local table   sharding key</span></pre>
+
+<div class="widget" id="w_cluster">
+  <div class="widget-head"><span class="widget-title">Query local table hay distributed table?</span></div>
+  <p class="widget-hint">Chọn bảng để query rồi bấm <b>▶ count(*)</b>. <b>Bấm vào một node</b> để tắt/bật nó và xem replica còn lại gánh thay thế nào.</p>
 </div>
 
 <div class="callout warn"><div class="icon">⚠️</div><div>
-<p><b>IN và JOIN với bảng Distributed ở vế phải.</b> Nếu truy vấn trên bảng Distributed có <code>IN (SELECT ... FROM another_distributed)</code>, mỗi shard sẽ tự chạy subquery đó trên toàn cụm: $S$ shard thì thành $S^2$ truy vấn con. Mặc định ClickHouse chặn trường hợp này (<code>distributed_product_mode = 'deny'</code>). Viết <code>GLOBAL IN</code> hoặc <code>GLOBAL JOIN</code> để initiator chạy subquery một lần rồi gửi kết quả tới mọi shard; hoặc thiết kế để hai bảng được shard theo cùng khoá và join cục bộ trên từng shard.</p>
+<b>Lỗi kinh điển:</b> đứng ở Node 1 chạy <code>SELECT count(*) FROM events_local</code> và tưởng đó là tổng toàn cluster. Thực ra chỉ là <b>500M</b> dòng của shard đó. Muốn số toàn cluster phải query <code>events_all</code>.
 </div></div>
 
-<p class="small muted">ClickHouse Cloud dùng một kiến trúc khác (SharedMergeTree): dữ liệu nằm trên object storage, các node tính toán dùng chung dữ liệu đó, nên không cần tự chia shard và replica như trên. Những gì nói ở mục này áp dụng cho bản tự vận hành.</p>
+<h3 id="shard-vs-replica" data-toc="Shard vs Replica">Shard vs Replica: cách nhớ</h3>
+<div class="scroll"><table class="t">
+<tr><th></th><th>Shard</th><th>Replica</th></tr>
+<tr><td>Làm gì</td><td><b>Chia</b> data: mỗi shard giữ một phần khác nhau</td><td><b>Copy</b> data: các replica của một shard giữ cùng một phần</td></tr>
+<tr><td>Để làm gì</td><td>Scale: thêm storage, chia workload, dùng CPU/RAM nhiều server</td><td>Reliability: node chết vẫn còn bản khác, có thể chia tải đọc</td></tr>
+<tr><td>Thêm 1 cái thì</td><td>Chứa được nhiều data hơn, query nhanh hơn</td><td>An toàn hơn, không chứa thêm được data</td></tr>
+<tr><td>Engine liên quan</td><td><code>Distributed</code> + sharding key</td><td><code>ReplicatedMergeTree</code> + ClickHouse Keeper</td></tr>
+</table></div>
+
+<details><summary>Ghi vào Distributed table hay local table? <span class="extra-badge">Bổ sung</span></summary>
+<p>INSERT vào <code>events_all</code> thì ClickHouse tính <code>cityHash64(user_id)</code> để biết mỗi dòng thuộc shard nào và chuyển tiếp. Mặc định việc chuyển tiếp là <b>bất đồng bộ</b> (đệm trên node nhận rồi gửi dần), nên INSERT xong chưa chắc đã thấy ngay ở mọi shard. Nhiều hệ thống lớn chọn tự chia và ghi thẳng vào <code>events_local</code> của từng shard để kiểm soát tốt hơn.</p>
+</details>
 
 <!-- ======================================================= -->
-<h2 id="approx"><span class="num">12</span>Tính gần đúng: uniq và quantile</h2>
-
-<p>Đếm số người dùng khác nhau một cách chính xác (<code>uniqExact</code>, tương đương <code>count(DISTINCT ...)</code>) cần nhớ mọi giá trị đã thấy: trăm triệu người dùng thì bảng băm tốn cỡ gigabyte, và gộp kết quả giữa các shard thì phải gửi toàn bộ tập đó qua mạng. Với báo cáo, sai số dưới 1% thường hoàn toàn chấp nhận được, và đổi lại được bộ nhớ cố định vài KB.</p>
-
-<p><b>HyperLogLog</b> là thuật toán nổi tiếng nhất cho việc này. Băm mỗi giá trị ra một chuỗi bit ngẫu nhiên đều. Dùng $p$ bit đầu để chọn một trong $m = 2^p$ <b>thanh ghi</b>. Với phần bit còn lại, đếm vị trí của bit 1 đầu tiên $\rho$; mỗi thanh ghi chỉ nhớ $\rho$ lớn nhất từng thấy. Trực giác: thấy một giá trị băm bắt đầu bằng 10 số 0 liên tiếp là chuyện xác suất $2^{-10}$, nên nhiều khả năng đã có cỡ một nghìn giá trị khác nhau đi qua. Trung bình điều hoà trên $m$ thanh ghi làm ước lượng ổn định:</p>
-
-<div class="eq">$$\hat{n} = \alpha_m\, m^2 \Big(\sum_{j=1}^{m} 2^{-M_j}\Big)^{-1} \qquad\qquad \text{sai số chuẩn} \approx \frac{1.04}{\sqrt{m}}$$</div>
-
-<p>Giá trị trùng lặp băm ra cùng chuỗi bit nên không làm thay đổi gì: đếm "khác nhau" là tự nhiên. Hai bộ thanh ghi gộp lại bằng cách lấy max từng thanh ghi, nên trạng thái HLL gộp được qua các part, các lô của materialized view và các shard.</p>
-
-<div class="widget" id="w-hll">
-  <div class="widget-head"><span class="widget-title">HyperLogLog thật với số thanh ghi chỉnh được</span></div>
-  <p class="widget-hint">Mỗi cột là một thanh ghi, cao bằng $\rho$ lớn nhất đã thấy. Thêm người dùng mới, rồi thêm lượt truy cập lặp lại của người dùng cũ: ước lượng không đổi. Tăng $p$ để thấy sai số nhỏ đi theo 1/√m, và chạy lại vài lần để thấy sai số dao động quanh mức lý thuyết.</p>
-  <svg class="kf" viewBox="0 0 760 240"></svg>
-  <div class="controls">
-    <button class="btn primary" data-a="add">＋ 1 000 người dùng mới</button>
-    <button class="btn" data-a="add10">＋ 10 000</button>
-    <button class="btn" data-a="dup">↺ 5 000 lượt của người cũ</button>
-    <label class="ck"><input type="checkbox" data-k="auto"> Luồng liên tục</label>
-    <label class="rg">p <input type="range" min="4" max="12" value="8" data-k="p"><output></output></label>
-    <button class="btn" data-a="reset">Làm lại</button>
-  </div>
-  <div class="readout"></div>
-</div>
-
-<table class="t">
-<tr><th>Hàm</th><th>Cách làm</th><th>Ghi chú</th></tr>
-<tr><td><code>uniqExact</code></td><td>bảng băm chứa mọi giá trị</td><td>chính xác, bộ nhớ tăng theo số giá trị khác nhau</td></tr>
-<tr><td><code>uniq</code></td><td>lấy mẫu thích nghi theo giá trị băm (giữ tối đa 65 536 giá trị băm)</td><td>lựa chọn mặc định được khuyên dùng, rất nhanh, sai số nhỏ</td></tr>
-<tr><td><code>uniqCombined</code></td><td>mảng, rồi bảng băm, rồi HyperLogLog $2^{17}$ ô khi số lượng lớn dần</td><td>tốn ít bộ nhớ hơn <code>uniq</code>, chính xác hơn ở số lượng lớn</td></tr>
-<tr><td><code>uniqHLL12</code></td><td>HyperLogLog $2^{12}$ ô</td><td>tài liệu không khuyến khích dùng, nên chọn <code>uniq</code> hoặc <code>uniqCombined</code></td></tr>
-<tr><td><code>quantile</code></td><td>reservoir sampling 8192 phần tử</td><td>nhanh, gần đúng</td></tr>
-<tr><td><code>quantileTDigest</code></td><td>t-digest: gom điểm thành cụm, cụm nhỏ ở hai đuôi</td><td>chính xác ở p99, p99.9, gộp được</td></tr>
-<tr><td><code>quantileExact</code></td><td>giữ mọi giá trị rồi sắp xếp</td><td>chính xác, tốn bộ nhớ</td></tr>
-</table>
-
-<!-- ======================================================= -->
-<h2 id="joins"><span class="num">13</span>JOIN trong ClickHouse</h2>
-
-<p>ClickHouse làm được JOIN đầy đủ theo chuẩn SQL, nhưng cách nó chạy JOIN khác Postgres, và nhiều bất ngờ về hiệu năng đến từ chỗ này.</p>
-<ul>
-<li><b>Bảng bên phải được nạp vào bộ nhớ.</b> Thuật toán mặc định là hash join: ClickHouse đọc toàn bộ bảng bên phải (sau khi lọc), dựng bảng băm trong RAM, rồi quét bảng bên trái và tra từng dòng. Theo truyền thống, hãy đặt <b>bảng nhỏ ở bên phải</b>. Các bản từ cuối 2024 dùng <code>parallel_hash</code> và có thể tự đổi vế dựa trên kích thước ước lượng, nhưng đừng dựa hoàn toàn vào đó.</li>
-<li><b>Bảng bên phải quá lớn</b> thì có thể hết bộ nhớ. Có các thuật toán khác: <code>grace_hash</code> và <code>partial_merge</code> tràn ra đĩa, <code>full_sorting_merge</code> tận dụng dữ liệu đã sắp theo khoá join. Chọn bằng thiết lập <code>join_algorithm</code>.</li>
-<li><b>Lọc trước khi join.</b> Đẩy điều kiện <code>WHERE</code> vào subquery của vế phải để bảng băm nhỏ đi.</li>
-<li><b>Dictionary</b> cho bảng tra cứu nhỏ (tên quốc gia, thông tin sản phẩm): nạp sẵn vào RAM, tra bằng <code>dictGet(...)</code> nhanh hơn JOIN và không phải dựng lại bảng băm cho mỗi truy vấn.</li>
-<li><b>Phi chuẩn hoá</b> khi có thể. ClickHouse thích bảng rộng: chép sẵn các cột hay dùng vào bảng sự kiện lúc insert thay vì join mỗi lần truy vấn. Cột thêm vào gần như không tốn gì cho các truy vấn không dùng nó, nhờ lưu theo cột.</li>
-<li>Trên cụm nhiều shard, nhớ lại <code>GLOBAL JOIN</code> và việc shard hai bảng theo cùng khoá (mục 11).</li>
-</ul>
-
-<!-- ======================================================= -->
-<h2 id="cheatsheet"><span class="num">14</span>Tóm tắt và cẩm nang</h2>
-
-<div class="summary">
-  <h3>Mười câu nhớ về ClickHouse</h3>
-  <ol>
-    <li>Lưu theo cột: truy vấn chỉ đọc các cột nó cần. Chọn cột thay vì <code>SELECT *</code>.</li>
-    <li>Cột giống nhau nén rất tốt. Chọn kiểu nhỏ nhất đủ dùng, <code>LowCardinality</code> cho chuỗi lặp lại, codec Delta hoặc DoubleDelta cho thời gian.</li>
-    <li>Xử lý theo khối hàng chục nghìn giá trị, SIMD và đa luồng: một truy vấn dùng hết CPU của máy.</li>
-    <li>Mỗi insert là một part bất biến, đã sắp theo <code>ORDER BY</code>. Merge nền gộp part lại.</li>
-    <li>Insert ít lần, mỗi lần nhiều dòng, hoặc bật <code>async_insert</code>. Insert lắt nhắt dẫn tới "too many parts".</li>
-    <li>Chỉ mục chính là chỉ mục thưa: một mục cho mỗi granule 8192 dòng. <code>ORDER BY</code> là quyết định thiết kế quan trọng nhất.</li>
-    <li>Partition dùng để quản lý vòng đời dữ liệu, không chia quá mịn.</li>
-    <li>Replacing, Summing, Aggregating làm việc khi merge, nên kết quả là "sau cùng". Truy vấn phải chịu được dòng chưa gộp, hoặc dùng FINAL.</li>
-    <li>Materialized view là trigger khi insert, lưu trạng thái tổng hợp (<code>-State</code>) rồi đọc bằng <code>-Merge</code>.</li>
-    <li>UPDATE và DELETE là thao tác nặng. Thiết kế để chỉ thêm dữ liệu.</li>
-  </ol>
-</div>
-
-<h3 id="when">Khi nào nên và không nên dùng ClickHouse</h3>
-
-<table class="t">
-<tr><th>Hợp</th><th>Không hợp</th></tr>
-<tr><td>Log, trace, metric, dữ liệu quan sát hệ thống</td><td>Database chính của ứng dụng với giao dịch nhiều câu lệnh</td></tr>
-<tr><td>Phân tích hành vi người dùng, clickstream, quảng cáo</td><td>Đọc hoặc sửa từng dòng theo khoá với tần suất cao</td></tr>
-<tr><td>Dashboard thời gian thực trên dữ liệu gốc lớn</td><td>Dữ liệu thường xuyên UPDATE, cần nhất quán ngay lập tức</td></tr>
-<tr><td>Kho dữ liệu cho truy vấn tổng hợp, dữ liệu chuỗi thời gian</td><td>Kho tài liệu lưu và lấy nguyên đối tượng JSON theo ID</td></tr>
-<tr><td>Bảng rộng, phi chuẩn hoá, chủ yếu thêm mới</td><td>Mô hình chuẩn hoá cao với nhiều JOIN lớn giữa các bảng to</td></tr>
-<tr><td>Hàng triệu dòng mỗi giây được insert theo lô</td><td>Rất nhiều client, mỗi client insert từng dòng một (trừ khi dùng async insert)</td></tr>
-</table>
-
-<p>Kiến trúc hay gặp là dùng cả hai loại: Postgres hoặc MySQL làm database giao dịch, sự kiện và thay đổi được đẩy qua Kafka (hoặc CDC) vào ClickHouse để phân tích.</p>
-
-<h3 id="configs">Các thiết lập hay gặp</h3>
-
-<table class="t">
-<tr><th>Thiết lập</th><th>Mặc định</th><th>Ý nghĩa</th></tr>
-<tr><td><code>index_granularity</code></td><td><code>8192</code></td><td>số dòng mỗi granule, cũng là khoảng cách giữa hai mục chỉ mục</td></tr>
-<tr><td><code>index_granularity_bytes</code></td><td>10 MiB</td><td>giới hạn byte của một granule (granule thích nghi)</td></tr>
-<tr><td><code>parts_to_delay_insert</code></td><td><code>1000</code></td><td>số part đang hoạt động trong một partition để bắt đầu làm chậm insert</td></tr>
-<tr><td><code>parts_to_throw_insert</code></td><td><code>3000</code></td><td>vượt ngưỡng này thì insert bị từ chối với <code>TOO_MANY_PARTS</code></td></tr>
-<tr><td><code>max_partitions_per_insert_block</code></td><td><code>100</code></td><td>số partition tối đa một insert được chạm vào</td></tr>
-<tr><td><code>async_insert</code></td><td><code>0</code></td><td>cho server gom các insert nhỏ thành part lớn</td></tr>
-<tr><td><code>wait_for_async_insert</code></td><td><code>1</code></td><td>chờ dữ liệu được ghi ra part rồi mới xác nhận</td></tr>
-<tr><td><code>max_threads</code></td><td>số nhân CPU</td><td>số luồng cho một truy vấn</td></tr>
-<tr><td><code>max_memory_usage</code></td><td>theo cấu hình</td><td>giới hạn bộ nhớ cho một truy vấn</td></tr>
-<tr><td><code>join_algorithm</code></td><td>tuỳ phiên bản</td><td>chọn thuật toán JOIN (mục 13)</td></tr>
-<tr><td><code>distributed_product_mode</code></td><td><code>deny</code></td><td>xử lý IN/JOIN lồng nhau trên bảng Distributed</td></tr>
-</table>
-
-<p class="small muted">Giá trị mặc định có thay đổi qua các phiên bản (ClickHouse ra bản mới mỗi tháng, đánh số theo năm và tháng như 25.8, với các bản LTS hai lần mỗi năm). Kiểm tra bằng <code>SELECT * FROM system.settings WHERE name = '...'</code> và <code>system.merge_tree_settings</code>.</p>
-
-<h3 id="sql">Câu lệnh hay dùng</h3>
-
-<pre class="code"><span class="c">-- bảng sự kiện điển hình</span>
-CREATE TABLE events
-(
-    ts        DateTime64(3) CODEC(Delta, ZSTD(1)),
-    tenant_id UInt32,
-    event     LowCardinality(String),
-    user_id   UInt64,
-    url       String,
-    duration  UInt32
-)
-ENGINE = MergeTree
-PARTITION BY toYYYYMM(ts)
-ORDER BY (tenant_id, event, ts)
-TTL ts + INTERVAL 180 DAY;
-
-<span class="c">-- truy vấn đọc bao nhiêu granule? (xem dòng "Granules: x/y")</span>
-EXPLAIN indexes = 1
-SELECT count() FROM events WHERE tenant_id = 42 AND ts &gt;= now() - INTERVAL 1 DAY;
-
-<span class="c">-- số part đang hoạt động theo partition: theo dõi trước khi gặp TOO_MANY_PARTS</span>
-SELECT partition, count() AS parts, sum(rows) AS rows
-FROM system.parts WHERE active AND table = 'events'
-GROUP BY partition ORDER BY parts DESC;
-
-<span class="c">-- cột nào chiếm chỗ, nén được bao nhiêu</span>
-SELECT name,
-       formatReadableSize(data_compressed_bytes)   AS compressed,
-       formatReadableSize(data_uncompressed_bytes) AS raw,
-       round(data_uncompressed_bytes / data_compressed_bytes, 1) AS ratio
-FROM system.columns WHERE table = 'events' ORDER BY data_compressed_bytes DESC;
-
-<span class="c">-- mutation đang chạy</span>
-SELECT command, parts_to_do, is_done, latest_fail_reason FROM system.mutations WHERE NOT is_done;
-
-<span class="c">-- truy vấn chậm gần đây</span>
-SELECT query_duration_ms, read_rows, formatReadableSize(read_bytes), query
-FROM system.query_log WHERE type = 'QueryFinish'
-ORDER BY query_duration_ms DESC LIMIT 10;
-
-<span class="c">-- xoá nhẹ và xoá cả tháng</span>
-DELETE FROM events WHERE user_id = 1001;
-ALTER TABLE events DROP PARTITION 202601;</pre>
-
-<!-- ======================================================= -->
-<h2 id="references">Tài liệu tham khảo</h2>
-<ol class="refs">
-<li>ClickHouse Documentation: <em>Introduction</em>, <em>Architecture Overview</em>, <em>MergeTree</em>, <em>Sparse Primary Indexes</em>, <em>Data Skipping Indexes</em>, <em>Asynchronous Inserts</em>, <em>Materialized Views</em>: clickhouse.com/docs. (Mục 3–11.)</li>
-<li>R. Schulze, T. Schreiber, I. Yatsishin, R. Dahimene, A. Milovidov, “ClickHouse – Lightning Fast Analytics for Everyone”, <em>Proceedings of the VLDB Endowment</em> 17(12), 2024. (Mục 1, 3–7, 11.)</li>
-<li>A. Milovidov, “Evolution of data structures in Yandex.Metrica”, 2016, và trang <em>History of ClickHouse</em> trong tài liệu chính thức. (Mục 1.)</li>
-<li>Cloudflare Blog, “HTTP Analytics for 6M requests per second using ClickHouse”, 2018. (Mục 1.)</li>
-<li>T. Pelkonen et al., “Gorilla: A Fast, Scalable, In-Memory Time Series Database”, <em>PVLDB</em> 8(12), 2015. (Mục 4.)</li>
-<li>P. Boncz, M. Zukowski, N. Nes, “MonetDB/X100: Hyper-Pipelining Query Execution”, <em>CIDR</em>, 2005. (Mục 5.)</li>
-<li>P. Flajolet, É. Fusy, O. Gandouet, F. Meunier, “HyperLogLog: the analysis of a near-optimal cardinality estimation algorithm”, <em>AofA</em>, 2007. (Mục 12.)</li>
-<li>T. Dunning, O. Ertl, “Computing Extremely Accurate Quantiles Using t-Digests”, 2019. (Mục 12.)</li>
+<h2 id="s3" data-toc="3. MergeTree & data part"><span class="num">3</span>MergeTree: data part và merge nền</h2>
+<p>MergeTree là họ storage engine <b>quan trọng nhất</b>: nó quyết định data được tổ chức trên disk ra sao để hợp với analytical query. Ý tưởng cốt lõi:</p>
+<ol class="steps">
+<li>Mỗi lần <code>INSERT</code> một lô, ClickHouse ghi ra một <b>data part</b> mới: một thư mục bất biến, bên trong data <b>đã được sắp xếp</b> theo <code>ORDER BY</code>, mỗi cột một file nén.</li>
+<li>Không sửa part cũ. Thay vào đó, một tiến trình nền định kỳ <b>merge</b> các part nhỏ thành part lớn (giống merge sort).</li>
+<li>Các engine biến thể (Replacing, Summing, Aggregating…) chỉ khác nhau ở chỗ: <b>lúc merge thì làm gì với các dòng trùng khóa</b>.</li>
 </ol>
 
+<div class="widget" id="w_parts">
+  <div class="widget-head"><span class="widget-title">INSERT tạo part, merge nền gom part</span></div>
+  <p class="widget-hint">Bấm <b>INSERT 1 lô</b> vài lần và để merge nền chạy. Rồi thử <b>INSERT từng dòng</b> (cách làm sai) để thấy số part tăng vọt. Tên part: <code>partition_minBlock_maxBlock_level</code>.</p>
+</div>
+
+<div class="callout idea"><div class="icon">🧑‍🏫</div><div>
+<b>Ví dụ học sinh:</b> mỗi ngày giáo viên nhận một xấp bài kiểm tra (Thứ 2 → xấp A, Thứ 3 → xấp B…). Thay vì mỗi lần nhận lại sắp xếp lại cả kho, cô cứ để thành từng xấp đã sắp sẵn. Khi rảnh mới gom A + B + C thành một xấp lớn gọn gàng. Đó là MergeTree.
+</div></div>
+
+<div class="callout warn"><div class="icon">🚨</div><div>
+<b>Too many parts</b> <span class="extra-badge">Bổ sung</span>: mỗi INSERT = một part. INSERT từng dòng hàng nghìn lần mỗi giây → merge không theo kịp → ClickHouse chậm dần rồi <b>từ chối INSERT</b> với lỗi <code>TOO_MANY_PARTS</code>. Quy tắc: <b>ghi theo lô lớn</b> (hàng nghìn tới hàng trăm nghìn dòng mỗi lần, vài lần mỗi giây là đủ), hoặc bật <code>async_insert = 1</code> để server tự gom lô.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. PARTITION BY"><span class="num">4</span>PARTITION BY: chia thành các khối lớn</h2>
+<pre class="code"><span class="k">PARTITION BY</span> toYYYYMM(event_date)   <span class="c">-- mỗi tháng một partition: 202601, 202602, ...</span></pre>
+<p>Query có điều kiện trên <code>event_date</code> → ClickHouse <b>bỏ qua nguyên partition</b> không liên quan mà không cần mở file nào.</p>
+
+<div class="widget" id="w_partition">
+  <div class="widget-head"><span class="widget-title">Partition pruning</span></div>
+  <p class="widget-hint">Kéo khoảng thời gian trong <code>WHERE event_date …</code>. Partition xám = SKIP. Bật "WHERE không dùng event_date" để thấy pruning mất tác dụng.</p>
+</div>
+
+<div class="callout warn"><div class="icon">❗</div><div>
+<b>Không nên hiểu PARTITION BY = index.</b> Partition chủ yếu để <b>quản lý các khối data lớn</b>: xóa/archive cả tháng trong tích tắc bằng <code>ALTER TABLE events DROP PARTITION 202601</code>, đặt TTL, di chuyển sang disk rẻ. Partition quá nhỏ (theo ngày với data ít, hay theo <code>user_id</code>) sinh ra <b>quá nhiều part</b> và làm hệ thống chậm. Gợi ý thông thường: theo <b>tháng</b>, tối đa vài trăm partition. Việc "tìm nhanh" là nhiệm vụ của <code>ORDER BY</code>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. ORDER BY & sparse index"><span class="num">5</span>ORDER BY và sparse primary index</h2>
+<p>Trong ClickHouse, <code>ORDER BY</code> của bảng <b>cực kỳ quan trọng</b>: nó quyết định thứ tự data trên disk và cũng là <b>primary key</b> (mặc định). Với <code>ORDER BY (event_date, user_id)</code>, data sắp theo ngày, trong cùng ngày sắp theo user.</p>
+<p>ClickHouse <b>không</b> lưu index cho từng dòng như B-tree của PostgreSQL. Nó chia data thành các <b>granule</b> (mặc định <code>index_granularity = 8192</code> dòng) và chỉ ghi lại <b>giá trị khóa của dòng đầu tiên mỗi granule</b>, gọi là <b>mark</b>. Index vì thế rất nhỏ (1 tỷ dòng ≈ 122 nghìn mark), nằm gọn trong RAM. Khi query, nó tìm trên các mark để biết granule nào <b>có thể</b> chứa dữ liệu cần, các granule còn lại bị bỏ qua.</p>
+
+<div class="widget" id="w_index">
+  <div class="widget-head"><span class="widget-title">Sparse index: granule nào phải đọc?</span></div>
+  <p class="widget-hint">Bảng <code>ORDER BY (event_date, user_id)</code>, 14 granule (mỗi ô = 8192 dòng). Dòng trên = mark. Chọn query và xem granule nào bị SKIP.</p>
+</div>
+
+<div class="formula"><span class="a">ORDER BY tốt</span> → <span class="b">skip nhiều granule</span> → <span class="c">đọc ít data</span> → nhanh hơn rất nhiều</div>
+
+<div class="callout key"><div class="icon">🎯</div><div>
+<b>Cách chọn ORDER BY</b> <span class="extra-badge">Bổ sung</span>:
+<ul style="margin:6px 0 0;padding-left:20px">
+<li>Đặt cột hay xuất hiện trong <code>WHERE</code> lên <b>đầu</b>; cột đầu lọc được hiệu quả nhất.</li>
+<li>Thường đi từ cột <b>ít giá trị khác nhau</b> tới nhiều: <code>(tenant_id, event_type, event_date, user_id)</code>. Cũng giúp nén tốt hơn.</li>
+<li>Query lọc theo cột không nằm đầu ORDER BY → gần như quét hết. Khi đó cân nhắc <b>data skipping index</b> (<code>minmax</code>, <code>set</code>, <code>bloom_filter</code>), <b>projection</b>, hoặc materialized view sắp theo khóa khác.</li>
+<li>ORDER BY <b>không đổi được dễ dàng</b> sau khi có data; muốn đổi thường phải tạo bảng mới và copy. Hãy nghĩ kỹ từ đầu.</li>
+</ul>
+</div></div>
+
+<pre class="code"><span class="c">-- Xem query dùng index thế nào: số part / granule được chọn</span>
+<span class="k">EXPLAIN</span> indexes = 1
+<span class="k">SELECT</span> count() <span class="k">FROM</span> events_local <span class="k">WHERE</span> event_date = <span class="s">'2026-09-24'</span>;
+<span class="c">-- Output có dạng: PrimaryKey ... Parts: 3/48, Granules: 41/12007</span></pre>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Nén & LowCardinality"><span class="num">6</span>Nén rất tốt và LowCardinality</h2>
+<p>Lưu theo cột nghĩa là các giá trị <b>cùng kiểu, thường giống nhau</b> nằm cạnh nhau: <code>Vietnam, Vietnam, Vietnam…</code> hay <code>2026-09-24, 2026-09-24…</code>. Data như vậy nén cực tốt. Cộng thêm việc sắp theo <code>ORDER BY</code>, các giá trị trùng càng dồn lại thành từng khúc dài.</p>
+
+<div class="widget" id="w_compress">
+  <div class="widget-head"><span class="widget-title">Vì sao cột nén tốt?</span></div>
+  <p class="widget-hint">Một cột <code>country</code> của 32 dòng. Đổi thứ tự dữ liệu và bật <code>LowCardinality</code>. Số byte là <b>ước lượng minh họa</b> (ClickHouse thực tế dùng LZ4/ZSTD và các codec như Delta, DoubleDelta, Gorilla).</p>
+</div>
+
+<p><code>LowCardinality(String)</code> lưu một <b>từ điển</b> các giá trị khác nhau, còn mỗi dòng chỉ lưu một số nhỏ trỏ vào từ điển. Hợp với cột có ít giá trị khác nhau (thường dưới khoảng 10 nghìn): <code>gender</code>, <code>country</code>, <code>category</code>, <code>status</code>, <code>event_type</code>. Kết quả: data logic rất lớn → sau nén, data vật lý trên disk nhỏ hơn đáng kể (thường 5–20 lần với log/event).</p>
+
+<pre class="code"><span class="c">-- So sánh dung lượng trước và sau nén theo từng cột</span>
+<span class="k">SELECT</span> name,
+       formatReadableSize(data_uncompressed_bytes) <span class="k">AS</span> raw,
+       formatReadableSize(data_compressed_bytes)   <span class="k">AS</span> on_disk,
+       round(data_uncompressed_bytes / data_compressed_bytes, 1) <span class="k">AS</span> ratio
+<span class="k">FROM</span> system.columns
+<span class="k">WHERE</span> table = <span class="s">'events_local'</span>
+<span class="k">ORDER BY</span> data_compressed_bytes <span class="k">DESC</span>;</pre>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Vectorized & song song"><span class="num">7</span>Vectorized execution và chạy song song</h2>
+<p>ClickHouse không xử lý từng dòng một (<i>row 1 → tính, row 2 → tính…</i>). Nó xử lý theo <b>block</b>: mỗi lần một mảng hàng nghìn giá trị của một cột. Cách này tận dụng tốt <b>CPU cache</b>, lệnh <b>SIMD</b> (một lệnh CPU xử lý nhiều số cùng lúc), băng thông bộ nhớ, nên các phép <code>SUM</code>, <code>COUNT</code>, <code>AVG</code>, <code>GROUP BY</code>, filter trên lượng data lớn chạy cực nhanh.</p>
+<p>Rồi nhân thêm hai tầng song song: <b>nhiều CPU core trong một server</b> (mỗi thread lo một phần part/granule) và <b>nhiều shard trong cluster</b> (mỗi shard 16 core chẳng hạn).</p>
+
+<div class="widget" id="w_vector">
+  <div class="widget-head"><span class="widget-title">Cộng 1 triệu số: từng dòng vs theo block vs nhiều core</span></div>
+  <p class="widget-hint">Bấm ▶ Đua. Kéo số core và số shard. Tốc độ là minh họa tương đối, không phải benchmark thật.</p>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Vì sao nhanh?"><span class="num">8</span>Vì sao ClickHouse vừa nhanh vừa lưu được nhiều?</h2>
+<p>Không phải chỉ vì nó là columnar. Sức mạnh đến từ việc <b>cộng dồn</b> nhiều kỹ thuật:</p>
+<div class="formula" style="font-size:15px;line-height:1.9">
+<span class="a">Đọc ít data nhất</span> (cột cần thiết, skip partition, skip granule)<br>
++ <span class="b">Data trên disk nhỏ nhất</span> (nén, LowCardinality)<br>
++ <span class="c">Xử lý mỗi block nhanh nhất</span> (vectorized, SIMD)<br>
++ Chạy song song nhiều nhất (nhiều core × nhiều shard)
+</div>
+
+<div class="widget" id="w_why">
+  <div class="widget-head"><span class="widget-title">Bật từng kỹ thuật, xem query nhanh lên thế nào</span></div>
+  <p class="widget-hint">Bảng event 1 tỷ dòng, 100 cột, 12 tháng (~1 TB dữ liệu thô). Query: doanh thu theo giờ của <b>ngày 24/09</b>. Mỗi công tắc là một kỹ thuật; số liệu là ước lượng minh họa.</p>
+</div>
+
+<div class="callout ok"><div class="icon">✅</div><div>
+<b>Tóm tắt một câu:</b> ClickHouse nhanh vì nó <b>không cố đọc và xử lý toàn bộ data</b>. Nó tổ chức data để bỏ qua phần lớn data không cần, chỉ đọc cột cần thiết, xử lý theo block bằng nhiều CPU core và phân tán công việc trên nhiều shard.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Table Engine"><span class="num">9</span>Table Engine là gì?</h2>
+<p>Trong ClickHouse, mỗi bảng phải khai báo <code>ENGINE</code>. <b>Engine quyết định cách bảng lưu và xử lý data</b>: lưu ở đâu, merge thế nào, có replicate không, có deduplicate không, có tự cộng dồn không, data nằm local hay distributed.</p>
+<pre class="code">Table
+  ├── Schema   (user_id, event_date, revenue)
+  └── Engine → Lưu thế nào? Merge thế nào? Replicate? Deduplicate? Aggregate? Local hay distributed?</pre>
+
+<div class="callout idea"><div class="icon">📚</div><div>
+<b>Ví dụ:</b> ClickHouse là một <b>thư viện</b>, data là sách, engine là <b>quy tắc của thủ thư</b>.
+<b>MergeTree</b>: nhận sách rồi định kỳ sắp xếp lại · <b>Replacing</b>: nhiều bản của cùng một cuốn thì giữ bản mới · <b>Summing</b>: các tờ ghi cùng nội dung thì cộng số lại · <b>Aggregating</b>: lưu sẵn kết quả thống kê · <b>Replicated</b>: photocopy sách sang thư viện khác · <b>Distributed</b>: lễ tân biết sách nằm ở thư viện nào.
+</div></div>
+
+<div class="scroll"><table class="t">
+<tr><th>Engine</th><th>Chức năng chính</th><th>Cách nhớ</th></tr>
+<tr><td><code>MergeTree</code></td><td>Lưu analytics data thông thường</td><td>Gom và merge các xấp bài</td></tr>
+<tr><td><code>ReplacingMergeTree</code></td><td>Deduplicate / versioning</td><td>Giữ phiên bản bài mới nhất</td></tr>
+<tr><td><code>SummingMergeTree</code></td><td>Cộng giá trị số khi merge</td><td>Cộng số chai nước ở căng tin</td></tr>
+<tr><td><code>AggregatingMergeTree</code></td><td>Lưu aggregate state</td><td>Chuẩn bị sẵn thống kê</td></tr>
+<tr><td><code>ReplicatedMergeTree</code></td><td>Replication / HA</td><td>Photocopy tài liệu sang phòng khác</td></tr>
+<tr><td><code>Distributed</code></td><td>Query / routing cluster</td><td>Lễ tân hỏi nhiều thư viện</td></tr>
+<tr><td><code>Memory</code></td><td>Lưu trong RAM, mất khi restart</td><td>Bảng trắng</td></tr>
+<tr><td><code>Null</code></td><td>Nhận data nhưng không giữ</td><td>Máy đọc xong vứt giấy</td></tr>
+<tr><td><code>Log</code> / <code>TinyLog</code> / <code>StripeLog</code></td><td>Storage đơn giản cho bảng nhỏ</td><td>Quyển sổ nhỏ</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s10" data-toc="10. Replacing & Summing"><span class="num">10</span>ReplacingMergeTree và SummingMergeTree</h2>
+<p>Hai engine này giống MergeTree, chỉ thêm một luật: <b>khi merge</b>, các dòng có <b>cùng sorting key</b> (<code>ORDER BY</code>) được gộp lại. Replacing giữ một dòng (bản có <code>version</code> lớn nhất), Summing cộng các cột số.</p>
+
+<div class="two">
+<pre class="code" style="margin:0"><span class="k">CREATE TABLE</span> users (
+  user_id UInt64,
+  name    String,
+  version UInt64
+)
+<span class="k">ENGINE</span> = ReplacingMergeTree(version)
+<span class="k">ORDER BY</span> user_id;</pre>
+<pre class="code" style="margin:0"><span class="k">CREATE TABLE</span> revenue_daily (
+  date    Date,
+  product String,
+  revenue UInt64
+)
+<span class="k">ENGINE</span> = SummingMergeTree
+<span class="k">ORDER BY</span> (date, product);</pre>
+</div>
+
+<div class="widget" id="w_engines">
+  <div class="widget-head"><span class="widget-title">Dòng trùng biến mất lúc nào?</span></div>
+  <p class="widget-hint">Chọn engine rồi bấm từng bước. Để ý: ngay sau INSERT, các dòng trùng <b>vẫn còn</b>, chỉ biến mất sau <b>merge nền</b>.</p>
+</div>
+
+<div class="callout warn"><div class="icon">⏳</div><div>
+<b>Merge xảy ra khi nào thì không ai hứa trước.</b> Có thể vài giây, vài phút, hoặc không bao giờ (nếu các dòng nằm ở partition khác nhau, chúng không bao giờ được merge với nhau). Vì vậy:
+<ul style="margin:6px 0 0;padding-left:20px">
+<li>ReplacingMergeTree: cần kết quả đúng lúc query thì dùng <code>SELECT ... FINAL</code> (tốn thêm xử lý), hoặc <code>argMax(name, version) ... GROUP BY user_id</code>.</li>
+<li>SummingMergeTree: <b>luôn</b> query bằng <code>sum(revenue) ... GROUP BY date, product</code>, đừng giả định mỗi khóa chỉ còn một dòng.</li>
+<li><code>OPTIMIZE TABLE ... FINAL</code> ép merge ngay, nhưng rất nặng; chỉ dùng khi bảo trì, không dùng trong luồng ứng dụng.</li>
+</ul>
+</div></div>
+<p>ReplacingMergeTree thường dùng cho: deduplication, pipeline kiểu upsert, <b>CDC</b> (đồng bộ thay đổi từ MySQL/PostgreSQL qua Kafka/Debezium), versioning bản ghi. Bản mới còn có tham số <code>is_deleted</code> để đánh dấu xóa. SummingMergeTree hợp với: doanh thu theo ngày, page view, click count, counter, metric đã tổng hợp sẵn.</p>
+
+<!-- ======================================================= -->
+<h2 id="s11" data-toc="11. AggregatingMergeTree & MV"><span class="num">11</span>AggregatingMergeTree và Materialized View</h2>
+<p>Summing chỉ <b>cộng</b> được. Nhưng <code>avg</code>, <code>uniq</code> (đếm user khác nhau) thì không cộng thẳng được. AggregatingMergeTree lưu <b>aggregate state</b>: "trạng thái dở dang" của một phép tổng hợp, có thể <b>merge</b> với nhau mà vẫn ra kết quả đúng.</p>
+
+<div class="widget" id="w_avg">
+  <div class="widget-head"><span class="widget-title">Vì sao phải lưu state, không lưu kết quả?</span></div>
+  <p class="widget-hint">Hiệu trưởng hỏi điểm trung bình <b>toàn khối</b>. Lớp 7A có 3 bạn (8, 9, 10). Kéo số học sinh lớp 7B (mỗi bạn được 5 điểm) và so sánh hai cách.</p>
+</div>
+
+<p>Cặp hàm luôn đi cùng nhau: <code>xxxState()</code> khi ghi, <code>xxxMerge()</code> khi đọc (<code>sumState/sumMerge</code>, <code>avgState/avgMerge</code>, <code>uniqState/uniqMerge</code>…). Thường được nạp tự động bằng <b>Materialized View</b>: mỗi lô INSERT vào bảng raw sẽ kích hoạt MV tính state rồi ghi sang bảng tổng hợp.</p>
+<div class="flow" style="margin:16px 0">
+  <span class="box">✍️ INSERT raw events</span><span class="arr anim">→</span>
+  <span class="box k">⚙️ Materialized View (…State)</span><span class="arr anim">→</span>
+  <span class="box">🧮 AggregatingMergeTree</span><span class="arr anim">→</span>
+  <span class="box">📊 Dashboard (…Merge)</span>
+</div>
+<pre class="code"><span class="c">-- 1. Bảng đích lưu state</span>
+<span class="k">CREATE TABLE</span> product_stats (
+  product  LowCardinality(String),
+  users    AggregateFunction(uniq, UInt64),
+  avg_rev  AggregateFunction(avg, Float64)
+) <span class="k">ENGINE</span> = AggregatingMergeTree <span class="k">ORDER BY</span> product;
+
+<span class="c">-- 2. MV: chạy trên từng lô INSERT vào events, ghi state sang product_stats</span>
+<span class="k">CREATE MATERIALIZED VIEW</span> product_stats_mv <span class="k">TO</span> product_stats <span class="k">AS</span>
+<span class="k">SELECT</span> product, uniqState(user_id) <span class="k">AS</span> users, avgState(revenue) <span class="k">AS</span> avg_rev
+<span class="k">FROM</span> events <span class="k">GROUP BY</span> product;
+
+<span class="c">-- 3. Dashboard: merge các state, không đụng tới 1 tỷ event gốc</span>
+<span class="k">SELECT</span> product, uniqMerge(users) <span class="k">AS</span> users, avgMerge(avg_rev) <span class="k">AS</span> avg_rev
+<span class="k">FROM</span> product_stats <span class="k">GROUP BY</span> product;</pre>
+
+<div class="callout info"><div class="icon">💡</div><div>
+<b>Materialized View trong ClickHouse ≠ MV trong PostgreSQL</b> <span class="extra-badge">Bổ sung</span>. Nó giống một <b>trigger khi INSERT</b>: chỉ xử lý lô data <b>mới được chèn</b>, không quét lại bảng cũ. Data có từ trước khi tạo MV phải tự backfill bằng <code>INSERT INTO product_stats SELECT ...State(...) FROM events ...</code>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s12" data-toc="12. Replicated, Distributed & khác"><span class="num">12</span>ReplicatedMergeTree, Distributed và các engine khác</h2>
+
+<h3 id="replicated" data-toc="ReplicatedMergeTree">ReplicatedMergeTree</h3>
+<p>Phiên bản có <b>replication</b> của MergeTree: các replica của cùng một shard chứa cùng data logic. Node A chết thì Node B vẫn phục vụ. Mục tiêu: high availability, fault tolerance.</p>
+<pre class="code"><span class="k">CREATE TABLE</span> events_local <span class="k">ON CLUSTER</span> my_cluster ( ... )
+<span class="k">ENGINE</span> = ReplicatedMergeTree(<span class="s">'/clickhouse/tables/{shard}/events_local'</span>, <span class="s">'{replica}'</span>)
+<span class="k">PARTITION BY</span> toYYYYMM(event_date)
+<span class="k">ORDER BY</span> (event_date, user_id);
+<span class="c">-- {shard}, {replica} là macro, mỗi node tự điền theo cấu hình của nó</span></pre>
+<p>Replication được điều phối qua <b>ClickHouse Keeper</b> (hoặc ZooKeeper ở bản cũ) <span class="extra-badge">Bổ sung</span>: replica nhận INSERT ghi part, báo vào Keeper; replica khác thấy log mới thì <b>tự tải part về</b>. Merge cũng được ghi vào log để các replica làm giống nhau. Các replica ngang hàng, ghi vào replica nào cũng được. Có đủ bộ: <code>ReplicatedReplacingMergeTree</code>, <code>ReplicatedSummingMergeTree</code>, <code>ReplicatedAggregatingMergeTree</code>…</p>
+
+<h3 id="family" data-toc="Quan hệ giữa các engine">Quan hệ giữa các engine</h3>
+<pre class="code">                    MergeTree
+       ┌────────────────┼────────────────┐
+       ▼                ▼                ▼
+  Replacing          Summing        Aggregating      <span class="c">← đổi luật lúc merge</span>
+  MergeTree          MergeTree       MergeTree
+       └────────────────┼────────────────┘
+                        │ + Replication
+                        ▼
+              Replicated...MergeTree                 <span class="c">← nhiều bản copy</span>
+
+  Distributed  → không phải nơi data chính nằm, chỉ route query tới nhiều Local Table</pre>
+
+<h3 id="others" data-toc="Memory, Null, Log">Memory, Null, Log</h3>
+<div class="cards">
+  <div class="card"><div class="ic">🧽</div><b>Memory</b><span class="muted">Data trong RAM, rất nhanh, <b>mất khi restart</b>. Dùng cho data tạm, kết quả trung gian, lookup nhỏ, test. Như bảng trắng.</span></div>
+  <div class="card"><div class="ic">🕳️</div><b>Null</b><span class="muted">INSERT vào thì data <b>không được giữ</b>, nhưng Materialized View gắn vào vẫn chạy. Dùng làm "phễu": nhận raw, MV xử lý, raw vứt đi.</span></div>
+  <div class="card"><div class="ic">📓</div><b>Log / TinyLog / StripeLog</b><span class="muted">Đơn giản hơn MergeTree, không index, không merge. Cho bảng nhỏ, data tạm, test. Production lớn thì dùng họ MergeTree.</span></div>
+</div>
+<pre class="code"><span class="c">-- Pattern "phễu": Kafka → Null table → MV → bảng tổng hợp, không lưu raw</span>
+<span class="k">CREATE TABLE</span> events_in (user_id UInt64, event String) <span class="k">ENGINE</span> = Null;
+<span class="k">CREATE MATERIALIZED VIEW</span> events_mv <span class="k">TO</span> event_counts <span class="k">AS</span>
+<span class="k">SELECT</span> event, count() <span class="k">AS</span> c <span class="k">FROM</span> events_in <span class="k">GROUP BY</span> event;</pre>
+
+<div class="summary">
+<h3>Câu quan trọng nhất về engine</h3>
+<p style="margin:0"><b>MergeTree</b> quyết định cách data được lưu và tổ chức trên từng node; <b>Distributed</b> kết nối/query các local table trên nhiều node; <b>ReplicatedMergeTree</b> giúp cùng một shard có nhiều bản sao để chịu lỗi. Hiểu chắc <b>MergeTree, ReplacingMergeTree, ReplicatedMergeTree, Distributed</b> là đọc được phần lớn kiến trúc ClickHouse thực tế; Summing và Aggregating hữu ích khi bắt đầu tối ưu pre-aggregation.</p>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s13" data-toc="13. So sánh"><span class="num">13</span>ClickHouse đứng ở đâu? <span class="extra-badge">Bổ sung</span></h2>
+<div class="scroll"><table class="t">
+<tr><th></th><th>PostgreSQL</th><th>ClickHouse</th><th>Trino</th></tr>
+<tr><td>Loại</td><td>OLTP, row-store</td><td>OLAP database, column-store</td><td>Query engine, không lưu data</td></tr>
+<tr><td>Mạnh nhất</td><td>Transaction, update từng dòng</td><td>Aggregate trên tỷ dòng đã nạp vào</td><td>JOIN/query xuyên nhiều nguồn</td></tr>
+<tr><td>UPDATE / DELETE</td><td>Rẻ, thường xuyên</td><td>Đắt (mutation), nên tránh; dùng Replacing hay lightweight delete</td><td>Tùy connector</td></tr>
+<tr><td>JOIN lớn</td><td>Tốt</td><td>Được, nhưng bảng phải (bên phải) mặc định nạp vào RAM; thiết kế bảng "phẳng" sẵn thì tốt hơn</td><td>Tốt (broadcast/partitioned)</td></tr>
+<tr><td>Độ trễ dashboard</td><td>Chậm khi data lớn</td><td>Mili giây → giây</td><td>Giây</td></tr>
+</table></div>
+<p>Hai thứ này hay đi cùng nhau: dữ liệu event từ Kafka đổ vào ClickHouse cho dashboard realtime; Trino có <b>connector ClickHouse</b> để JOIN dữ liệu ClickHouse với PostgreSQL/MongoDB khi cần câu hỏi xuyên hệ thống.</p>
+
+<!-- ======================================================= -->
+<h2 id="s14" data-toc="14. Thực hành"><span class="num">14</span>Thực hành: Docker, SQL, Go <span class="extra-badge">Bổ sung</span></h2>
+<h3 id="docker" data-toc="Chạy thử bằng Docker">Chạy thử bằng Docker</h3>
+<pre class="code">docker run -d --name ch \
+  -p 8123:8123 -p 9000:9000 \
+  -e CLICKHOUSE_PASSWORD=secret \
+  --ulimit nofile=262144:262144 \
+  clickhouse/clickhouse-server
+
+docker exec -it ch clickhouse-client --password secret
+<span class="c"># 8123 = HTTP (curl, DBeaver, Grafana), 9000 = native TCP (clickhouse-client, driver Go)</span></pre>
+
+<h3 id="sql" data-toc="Tạo bảng & sinh data">Tạo bảng, sinh 100 triệu dòng, query</h3>
+<pre class="code"><span class="k">CREATE TABLE</span> events
+(
+    event_date  Date,
+    user_id     UInt64,
+    event_type  LowCardinality(String),
+    country     LowCardinality(String),
+    revenue     Float64
+)
+<span class="k">ENGINE</span> = MergeTree
+<span class="k">PARTITION BY</span> toYYYYMM(event_date)
+<span class="k">ORDER BY</span> (event_date, user_id);
+
+<span class="k">INSERT INTO</span> events
+<span class="k">SELECT</span>
+    toDate(<span class="s">'2026-01-01'</span>) + (number % 365),
+    rand() % 1000000,
+    [<span class="s">'view'</span>, <span class="s">'click'</span>, <span class="s">'buy'</span>][rand() % 3 + 1],
+    [<span class="s">'VN'</span>, <span class="s">'TH'</span>, <span class="s">'SG'</span>, <span class="s">'ID'</span>][rand() % 4 + 1],
+    rand() % 1000
+<span class="k">FROM</span> numbers(<span class="n">100000000</span>);
+
+<span class="k">SELECT</span> event_date, sum(revenue)
+<span class="k">FROM</span> events
+<span class="k">WHERE</span> event_date <span class="k">BETWEEN</span> <span class="s">'2026-09-01'</span> <span class="k">AND</span> <span class="s">'2026-09-30'</span>
+<span class="k">GROUP BY</span> event_date <span class="k">ORDER BY</span> event_date;
+<span class="c">-- client in ra số dòng đã đọc: "Processed ~8.x million rows" (khoảng 30/365 của 100 triệu) chứ không phải 100 triệu</span></pre>
+
+<h3 id="system" data-toc="Bảng system hữu ích">Bảng <code>system</code> hữu ích</h3>
+<pre class="code"><span class="c">-- Part đang có, theo partition</span>
+<span class="k">SELECT</span> partition, count() <span class="k">AS</span> parts, sum(rows) <span class="k">AS</span> rows,
+       formatReadableSize(sum(bytes_on_disk)) <span class="k">AS</span> size
+<span class="k">FROM</span> system.parts <span class="k">WHERE</span> table = <span class="s">'events'</span> <span class="k">AND</span> active
+<span class="k">GROUP BY</span> partition <span class="k">ORDER BY</span> partition;
+
+<span class="c">-- Merge đang chạy</span>
+<span class="k">SELECT</span> table, elapsed, progress, num_parts <span class="k">FROM</span> system.merges;
+
+<span class="c">-- Query chậm gần đây</span>
+<span class="k">SELECT</span> query_duration_ms, read_rows, formatReadableSize(memory_usage), query
+<span class="k">FROM</span> system.query_log
+<span class="k">WHERE</span> type = <span class="s">'QueryFinish'</span> <span class="k">ORDER BY</span> query_duration_ms <span class="k">DESC LIMIT</span> 10;</pre>
+
+<h3 id="go" data-toc="Go (clickhouse-go)">Go (clickhouse-go v2): ghi theo lô</h3>
+<pre class="code"><span class="k">package</span> main
+
+<span class="k">import</span> (
+	<span class="s">"context"</span>
+	<span class="s">"fmt"</span>
+	<span class="s">"time"</span>
+
+	<span class="s">"github.com/ClickHouse/clickhouse-go/v2"</span>
+)
+
+<span class="k">func</span> main() {
+	ctx := context.Background()
+	conn, err := clickhouse.Open(&amp;clickhouse.Options{
+		Addr: []<span class="k">string</span>{<span class="s">"localhost:9000"</span>},
+		Auth: clickhouse.Auth{Database: <span class="s">"default"</span>, Username: <span class="s">"default"</span>, Password: <span class="s">"secret"</span>},
+	})
+	<span class="k">if</span> err != <span class="k">nil</span> { panic(err) }
+
+	<span class="c">// Ghi theo LÔ: 1 batch = 1 part. Đừng INSERT từng dòng!</span>
+	batch, err := conn.PrepareBatch(ctx, <span class="s">"INSERT INTO events"</span>)
+	<span class="k">if</span> err != <span class="k">nil</span> { panic(err) }
+	<span class="k">for</span> i := <span class="n">0</span>; i &lt; <span class="n">10000</span>; i++ {
+		<span class="k">if</span> err := batch.Append(time.Now(), <span class="k">uint64</span>(i), <span class="s">"click"</span>, <span class="s">"VN"</span>, <span class="k">float64</span>(i%<span class="n">100</span>)); err != <span class="k">nil</span> { panic(err) }
+	}
+	<span class="k">if</span> err := batch.Send(); err != <span class="k">nil</span> { panic(err) }
+
+	rows, err := conn.Query(ctx, <span class="s">"SELECT event_type, count() FROM events GROUP BY event_type"</span>)
+	<span class="k">if</span> err != <span class="k">nil</span> { panic(err) }
+	<span class="k">defer</span> rows.Close()
+	<span class="k">for</span> rows.Next() {
+		<span class="k">var</span> t <span class="k">string</span>
+		<span class="k">var</span> c <span class="k">uint64</span>
+		<span class="k">if</span> err := rows.Scan(&amp;t, &amp;c); err != <span class="k">nil</span> { panic(err) }
+		fmt.Println(t, c)
+	}
+}</pre>
+
+<!-- ======================================================= -->
+<h2 id="s15" data-toc="15. Lưu ý production"><span class="num">15</span>Lưu ý quan trọng trong production <span class="extra-badge">Bổ sung</span></h2>
+<ul>
+<li><b>INSERT theo lô lớn</b> (hoặc <code>async_insert</code>); theo dõi số part mỗi partition để tránh <code>TOO_MANY_PARTS</code>.</li>
+<li><b>Chọn ORDER BY theo query thật</b> trước khi có data; PARTITION BY theo tháng là mặc định an toàn.</li>
+<li><b>Tránh UPDATE/DELETE thường xuyên.</b> <code>ALTER TABLE ... UPDATE/DELETE</code> là <b>mutation</b>: viết lại cả part, rất nặng. Thiết kế kiểu append-only + ReplacingMergeTree; xóa dữ liệu cũ bằng <code>DROP PARTITION</code> hoặc <code>TTL</code>.</li>
+<li><b>Dùng kiểu dữ liệu nhỏ nhất đủ dùng</b>: <code>UInt32</code> thay vì <code>Int64</code> khi đủ, <code>LowCardinality(String)</code> cho cột ít giá trị, tránh <code>Nullable</code> khi không cần.</li>
+<li><b>JOIN:</b> mặc định bảng <b>bên phải</b> được nạp vào RAM thành bảng băm (giống phía build ở bài Trino), nên đặt bảng nhỏ bên phải; với lookup cố định cân nhắc <b>Dictionary</b>.</li>
+<li><b>Replication cần Keeper</b> ổn định (3 node), theo dõi replication lag và hàng đợi trong <code>system.replication_queue</code>.</li>
+<li><b>Monitor:</b> số part, merge đang chạy, query chậm (<code>system.query_log</code>), bộ nhớ, disk, replica lag.</li>
+</ul>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="16. Tự kiểm tra"><span class="num">16</span>Tự kiểm tra</h2>
+<details><summary>Node 1 có 500M dòng, Node 2 có 600M, Node 3 có 400M. Đứng ở Node 1 chạy <code>count(*) FROM events_local</code> ra bao nhiêu?</summary><p><b>500M</b>. Local table chỉ thấy data của node mình. Muốn 1.5B phải query distributed table <code>events_all</code>.</p></details>
+<details><summary>Thêm một replica cho mỗi shard thì cluster chứa được nhiều data hơn không?</summary><p><b>Không.</b> Replica là bản copy, để HA và chia tải đọc. Muốn chứa nhiều hơn thì thêm <b>shard</b>.</p></details>
+<details><summary>Bảng 100 cột, query dùng 2 cột. Column-store đọc khoảng bao nhiêu phần trăm data so với row-store?</summary><p>Khoảng <b>2%</b> (2/100), chưa tính nén.</p></details>
+<details><summary><code>PARTITION BY toYYYYMM(event_date)</code>, query <code>WHERE user_id = 42</code>. Partition có giúp bỏ qua gì không?</summary><p><b>Không.</b> Điều kiện không dính tới <code>event_date</code> nên phải xem mọi partition. Partition không phải index.</p></details>
+<details><summary><code>ORDER BY (event_date, user_id)</code>. Query nào nhanh hơn: lọc theo <code>event_date</code> hay chỉ lọc theo <code>user_id</code>?</summary><p>Lọc theo <b>event_date</b> (cột đầu của khóa) skip được nhiều granule nhất. Chỉ lọc theo <code>user_id</code> thì gần như phải đọc hết, vì user_id chỉ có thứ tự <b>trong từng ngày</b>.</p></details>
+<details><summary>Ứng dụng INSERT từng event một, 2000 lần mỗi giây. Chuyện gì sẽ xảy ra?</summary><p>Mỗi INSERT tạo một part → merge không theo kịp → <code>TOO_MANY_PARTS</code>. Cần gom lô (ví dụ 1 lần/giây với 2000 dòng) hoặc bật <code>async_insert</code>.</p></details>
+<details><summary>ReplacingMergeTree, vừa INSERT 3 version của user 1. <code>SELECT * FROM users</code> ra mấy dòng?</summary><p><b>Có thể 3 dòng</b>: dedup chỉ xảy ra khi merge. Muốn chắc 1 dòng: <code>FINAL</code> hoặc <code>argMax(name, version) GROUP BY user_id</code>.</p></details>
+<details><summary>Vì sao không lưu sẵn điểm trung bình từng lớp rồi lấy trung bình của chúng?</summary><p>Trung bình của các trung bình <b>sai</b> khi các lớp có sĩ số khác nhau. Phải lưu <b>state</b> (tổng, số lượng) rồi merge: đó là <code>avgState</code>/<code>avgMerge</code> với AggregatingMergeTree.</p></details>
+<details><summary>Muốn nhận event từ Kafka, chỉ giữ số liệu đếm theo loại event, không giữ raw. Dùng engine gì?</summary><p>Bảng nhận <code>ENGINE = Null</code> + <b>Materialized View</b> ghi sang bảng Summing/AggregatingMergeTree.</p></details>
+
+<div class="summary">
+<h3>8 điều cần nhớ</h3>
+<ol style="margin:0;padding-left:20px">
+<li>ClickHouse = <b>column-oriented OLAP database</b>: query tỷ dòng, không phải OLTP.</li>
+<li><b>Local table</b> chứa data thật; <b>Distributed</b> là cổng vào toàn cluster, không chứa data.</li>
+<li><b>Shard</b> = chia data để scale; <b>Replica</b> = copy data để HA.</li>
+<li><b>MergeTree</b>: mỗi INSERT một part đã sắp, merge nền gom lại → <b>ghi theo lô</b>.</li>
+<li><b>PARTITION BY</b> để quản lý khối lớn (drop/TTL), không phải index.</li>
+<li><b>ORDER BY</b> + sparse index (granule 8192 dòng) quyết định skip được bao nhiêu data.</li>
+<li>Replacing / Summing gộp dòng <b>khi merge</b>, không phải khi INSERT → dùng FINAL / GROUP BY.</li>
+<li>Nhanh = đọc ít nhất + nén chặt nhất + xử lý theo block + song song nhiều core × nhiều shard.</li>
+</ol>
+</div>
+
 <footer class="page">
-HyperLogLog, DoubleDelta và phép chọn granule trong các mô phỏng là thuật toán thật chạy trên dữ liệu sinh ngẫu nhiên. Kích thước sau nén chung được đo bằng DEFLATE của trình duyệt, không phải LZ4 hay ZSTD. Các mô phỏng khác (merge, phân tán) là mô hình đơn giản hoá để nhìn thấy cơ chế, thời gian và ngưỡng được thu nhỏ, không phải số đo hiệu năng.
+Nguồn: ghi chú Notion <i>Technical / Database / Clickhouse</i> (Kiến trúc hệ thống, Clickhouse Engine) ·
+<a href="https://clickhouse.com/docs">ClickHouse Documentation</a> ·
+<a href="https://clickhouse.com/docs/engines/table-engines/mergetree-family/mergetree">MergeTree</a> ·
+<a href="https://clickhouse.com/docs/guides/best-practices/sparse-primary-indexes">Sparse primary indexes</a> ·
+<a href="https://github.com/ClickHouse/clickhouse-go">clickhouse-go</a>.
+Hình và widget được vẽ bằng code; số liệu trong mô phỏng là minh họa.
 </footer>
 
 </div></main>

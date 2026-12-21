@@ -5,26 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="author" content="hoangvifx">
 <title>Kafka · Nền tảng event streaming</title>
-<meta name="description" content="Apache Kafka: khái niệm, components, nguyên lý hoạt động, thứ tự, consumer group, lag, rebalance, offset, commit, các config quan trọng, use case, ưu nhược điểm, thực hành CLI và Go. Có mô phỏng tương tác.">
+<meta name="description" content="Apache Kafka: lịch sử, khái niệm, components, nguyên lý hoạt động, thứ tự, consumer group, lag, rebalance, offset, commit, các config quan trọng, use case, ưu nhược điểm, thực hành CLI và Go. Có mô phỏng tương tác.">
 <link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
 <link rel="stylesheet" href="../../assets/css/mml.css">
 <link rel="stylesheet" href="../../assets/css/fourier.css">
 <link rel="stylesheet" href="../../assets/css/kit.css">
-<link rel="stylesheet" href="kafka.css?v=30">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=40">
 <link rel="stylesheet" href="../../assets/css/themes.css">
 <script src="../../assets/js/theme.js"></script>
 <script defer src="../../assets/vendor/katex/katex.min.js"></script>
 <script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
 <script defer src="../../assets/js/mml.js"></script>
 <script defer src="../../assets/js/kit.js"></script>
-<script defer src="kafka.js?v=30"></script>
+<script defer src="../../assets/js/notes.js?v=40"></script>
+<script defer src="kafka.js?v=40"></script>
 </head>
 <body>
 <div class="progress"></div>
 <div class="layout">
 <aside class="toc">
   <a class="back" href="../../">← Mục lục</a>
-  <h4>Apache Kafka</h4>
+  <h4>Kafka</h4>
   <ol></ol>
 </aside>
 
@@ -51,7 +52,6 @@
 <div class="callout tip"><div class="icon">🕹️</div><div>
 <b>Cách học:</b> bài có nhiều widget. Widget động thì cứ để chạy và đổi tham số; widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì nên bấm từng bước và đọc dòng giải thích ngay bên dưới hình. Phần có nhãn <span class="extra-badge" style="margin:0">Bổ sung</span> là kiến thức thêm ngoài ghi chú Notion gốc.
 </div></div>
-
 
 <!-- ======================================================= -->
 <h2 id="history" data-toc="0. Lịch sử"><span class="num">0</span>Lịch sử: vì sao Kafka ra đời</h2>

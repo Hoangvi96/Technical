@@ -26,9 +26,15 @@ window.CATALOG = [
       },
       {
         path: "Database/ClickHouse/", name: "ClickHouse", thumb: "columns", color: "var(--gold)",
-        title: "Quét hàng tỷ dòng trong chớp mắt",
-        desc: "OLAP và lưu theo cột, codec nén, thực thi vector hoá, MergeTree với granule và sparse index, materialized view, truy vấn phân tán, HyperLogLog.",
-        tags: ["OLAP", "columnar", "analytics"], sections: 14, sims: 10, added: "2026-12-19",
+        title: "Đọc ít nhất, nén chặt nhất, chạy song song nhiều nhất",
+        desc: "Lịch sử từ Yandex.Metrica, kiến trúc cluster, MergeTree và data part, sparse index, nén và LowCardinality, các table engine, materialized view, thực hành Docker, SQL, Go.",
+        tags: ["OLAP", "columnar", "analytics"], sections: 17, sims: 11, added: "2026-12-19",
+      },
+      {
+        path: "Database/Trino/", name: "Trino", thumb: "fanin", color: "var(--c5)",
+        title: "Một câu SQL, đọc mọi nguồn dữ liệu",
+        desc: "Lịch sử từ Presto, coordinator và worker, vòng đời một query, connector MongoDB và Redis, hash join và phân phối JOIN, pushdown, dynamic filtering, EXPLAIN.",
+        tags: ["SQL", "query engine", "federated"], sections: 16, sims: 12, added: "2026-12-22",
       },
       {
         path: "Database/ScyllaDB/", name: "ScyllaDB", thumb: "ring", color: "var(--c4)",

@@ -46,6 +46,10 @@
         P.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="${near.includes(i) ? "var(--k)" : "var(--muted)"}" opacity="${near.includes(i) ? 1 : 0.4}"/>`).join("") +
         `<circle cx="${q[0]}" cy="${q[1]}" r="6" fill="none" stroke="var(--k)" stroke-width="3"/>`;
     },
+    // nhiều nguồn dữ liệu đổ về một engine SQL
+    fanin: () => [0, 1, 2, 3].map(i => `<rect x="10" y="${12 + i * 21}" width="30" height="15" rx="4" fill="var(--muted)" opacity=".35"/>` +
+      `<path d="M40 ${19.5 + i * 21}C66 ${19.5 + i * 21} 62 50 84 50" fill="none" stroke="var(--k)" stroke-width="2" opacity=".75"/>`).join("") +
+      `<rect x="84" y="34" width="38" height="32" rx="7" fill="var(--k)"/><text x="103" y="55" text-anchor="middle" font-family="var(--mono)" font-size="11" font-weight="700" fill="var(--paper)">SQL</text>`,
     // các làn chạy xen kẽ (goroutine)
     lanes: () => [0, 1, 2, 3].map(r => `<path d="M14 ${22 + r * 19}H118" stroke="var(--muted)" stroke-opacity=".25" stroke-width="1.5"/>` +
       [0, 1, 2].map(j => `<rect x="${18 + j * 34 + r * 7}" y="${16 + r * 19}" width="16" height="12" rx="3" fill="var(--k)" opacity="${0.4 + j * 0.25}"/>`).join("")).join(""),

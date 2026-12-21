@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="trino" data-page="trino">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Trino · SQL query engine phân tán</title>
+<meta name="description" content="Trino: lịch sử từ Presto, khái niệm, kiến trúc coordinator và worker, vòng đời một query, connector MongoDB và Redis, JOIN và phân phối JOIN, pushdown, dynamic filtering, EXPLAIN, config, thực hành. Có mô phỏng tương tác.">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=40">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=40"></script>
+<script defer src="trino.js?v=40"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>Trino</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · Database · Query Engine</p>
+  <h1>Trino: một câu SQL, đọc mọi nguồn dữ liệu</h1>
+  <p class="lead">SQL query engine <b>phân tán</b> dùng cho phân tích: bạn viết một câu SQL, Trino tự đi đọc PostgreSQL, MongoDB, Redis, data lake… <b>ngay tại chỗ</b>, rồi lọc, tổng hợp, JOIN chúng với nhau trên một cụm máy chạy song song. Trino không lưu dữ liệu của riêng nó.</p>
+</header>
+
+<div class="summary">
+  <h3>Trino trong một dòng</h3>
+  <div class="formula"><span class="a">🧠 Coordinator (lập kế hoạch)</span> + <span class="b">⚙️ Workers (xử lý song song)</span> + <span class="c">🔌 Connectors (đọc nguồn)</span></div>
+  <div class="flow">
+    <span class="box">💬 SQL</span><span class="arr anim">→</span>
+    <span class="box k">🧠 Coordinator: parse · plan · tối ưu</span><span class="arr anim">→</span>
+    <span class="box">🧩 Stage / Task / Split</span><span class="arr anim">→</span>
+    <span class="box">⚙️ Workers đọc qua connector</span><span class="arr anim">→</span>
+    <span class="box">📄 Kết quả từng trang (nextUri)</span>
+  </div>
+</div>
+
+<div class="callout tip"><div class="icon">🕹️</div><div>
+<b>Cách học:</b> giống bài Kafka, bài này có nhiều widget. Widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Phần có nhãn <span class="extra-badge" style="margin:0">Bổ sung</span> là kiến thức thêm ngoài ghi chú Notion gốc.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="history" data-toc="0. Lịch sử"><span class="num">0</span>Lịch sử: từ Hive chậm tới Presto và Trino</h2>
+<p>Khoảng năm 2008, Facebook đã có kho dữ liệu Hive trên Hadoop cỡ hàng chục rồi hàng trăm petabyte. Hive cho phép viết SQL, nhưng mỗi câu bị dịch thành các job MapReduce ghi kết quả trung gian xuống đĩa, nên một câu hỏi đơn giản cũng mất vài phút tới vài giờ. Nhà phân tích muốn hỏi và nhận câu trả lời trong lúc còn ngồi trước màn hình.</p>
+<p>Năm 2012, <b>Martin Traverso, Dain Sundstrom, David Phillips và Eric Hwang</b> ở Facebook viết <b>Presto</b>: một engine SQL phân tán chạy trong bộ nhớ, chuyển dữ liệu theo pipeline giữa các stage thay vì ghi xuống đĩa, và đọc dữ liệu qua <b>connector</b> nên không gắn chặt với Hive. Presto được mở mã nguồn năm 2013 và nhanh chóng được nhiều công ty dùng, kể cả Amazon Athena.</p>
+<p>Các tác giả gốc rời Facebook và từ năm 2019 phát triển nhánh <b>PrestoSQL</b>; cuối năm 2020 nhánh này đổi tên thành <b>Trino</b>. Nhánh của Facebook vẫn tên là PrestoDB. Vì vậy hai cái tên Presto và Trino có chung gốc nhưng nay là hai dự án riêng.</p>
+<div class="widget" id="w-history">
+  <div class="widget-head"><span class="widget-title">Dòng thời gian: từ Hive tới Trino</span></div>
+  <p class="widget-hint">Bấm vào từng mốc, hoặc bấm ▶ để tự chạy. Màu cho biết loại mốc: xanh dương là bối cảnh (Hive, Dremel), tím là Presto ở Facebook, cam là công ty và dịch vụ, xanh ngọc là Trino.</p>
+  <svg class="kf" viewBox="0 0 760 210"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="play">▶ Tự chạy</button>
+    <button class="btn" data-a="prev">← Trước</button>
+    <button class="btn" data-a="next">Sau →</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Giới thiệu"><span class="num">1</span>Giới thiệu: Trino giải quyết chuyện gì?</h2>
+<p>Dữ liệu của một công ty thường nằm rải rác: đơn hàng ở <b>PostgreSQL</b>, hồ sơ khách hàng ở <b>MongoDB</b>, trạng thái realtime ở <b>Redis</b>, log lịch sử ở <b>data lake</b> (S3 + Iceberg/Hive). Muốn trả lời câu hỏi "khách ở Hà Nội tháng này đặt bao nhiêu đơn?" thì phải ghép dữ liệu từ nhiều nơi.</p>
+<p>Cách truyền thống: viết pipeline ETL copy hết về một data warehouse rồi mới query. Cách của Trino: <b>để dữ liệu nằm yên ở nguồn</b>, Trino đóng vai một "bộ não SQL" đứng trên tất cả, đi đọc đúng phần cần thiết lúc chạy query.</p>
+
+<div class="widget" id="w_intro">
+  <div class="widget-head"><span class="widget-title">Trước và sau khi có Trino</span></div>
+  <p class="widget-hint">Bấm để chuyển. Để ý dữ liệu phải <b>đi đâu</b> và <b>khi nào</b>.</p>
+</div>
+
+<div class="callout key"><div class="icon">🔑</div><div>
+Trino cung cấp <b>một lớp SQL chung</b>. Dữ liệu gốc vẫn ở hệ thống nguồn. Việc ánh xạ kiểu dữ liệu, phép toán nào được hỗ trợ và hiệu năng ra sao <b>phụ thuộc vào từng connector</b>. Cùng một câu SQL, chạy trên Iceberg có thể rất nhanh, chạy trên Redis có thể phải quét toàn bộ key.
+</div></div>
+
+<div class="callout warn"><div class="icon">⚠️</div><div>
+<b>Trino không phải database</b> và không thay cho database giao dịch (OLTP). Nó không có storage riêng, không tối ưu cho hàng nghìn câu <code>UPDATE</code> nhỏ mỗi giây. Nó sinh ra cho <b>câu hỏi phân tích</b>: quét nhiều, tổng hợp, JOIN lớn.
+</div></div>
+
+<h3 id="history" data-toc="Presto → Trino">Presto → Trino <span class="extra-badge">Bổ sung</span></h3>
+<p>Trino bắt đầu là <b>Presto</b>, do Facebook xây năm 2012 để query data warehouse Hive cỡ petabyte nhanh hơn MapReduce. Năm 2018 các tác giả gốc rời Facebook và tiếp tục dự án dưới tên PrestoSQL; cuối năm 2020 đổi tên thành <b>Trino</b>. Vì vậy trong tài liệu cũ bạn sẽ gặp header <code>X-Presto-*</code>, còn bản hiện tại dùng <code>X-Trino-*</code>. Presto (PrestoDB) của Meta vẫn tồn tại như một nhánh riêng.</p>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Khái niệm cơ bản"><span class="num">2</span>Khái niệm cơ bản</h2>
+
+<div class="formula"><span class="a">catalog</span>.<span class="b">schema</span>.<span class="c">table</span> &nbsp;→&nbsp; <span class="a">postgresql</span>.<span class="b">public</span>.<span class="c">orders</span></div>
+
+<div class="scroll"><table class="t">
+<tr><th>Khái niệm</th><th>Nghĩa</th><th>Ví dụ</th></tr>
+<tr><td><b>Connector</b></td><td>"Driver" biết cách nói chuyện với một loại hệ thống: lấy metadata, chia dữ liệu thành split, đọc/ghi dữ liệu, ánh xạ kiểu.</td><td>postgresql, mongodb, redis, iceberg, hive, kafka</td></tr>
+<tr><td><b>Catalog</b></td><td>Một <b>cấu hình kết nối cụ thể</b> dùng một connector. Mỗi file <code>etc/catalog/&lt;tên&gt;.properties</code> là một catalog. Có thể có hai catalog cùng connector (ví dụ <code>pg_prod</code>, <code>pg_report</code>).</td><td><code>postgresql</code>, <code>mongodb</code></td></tr>
+<tr><td><b>Schema</b></td><td>Nhóm bảng bên trong catalog. Ý nghĩa do connector quyết định: schema PostgreSQL, database MongoDB, schema trong Redis table definition…</td><td><code>public</code>, <code>crm</code></td></tr>
+<tr><td><b>Table</b></td><td>Thứ mà SQL nhìn thấy như một bảng: table thật, collection MongoDB, tập key Redis…</td><td><code>orders</code>, <code>customers</code></td></tr>
+</table></div>
+
+<pre class="code"><span class="c">-- etc/catalog/postgresql.properties</span>
+connector.name=postgresql
+connection-url=jdbc:postgresql://pg-host:5432/shop
+connection-user=trino
+connection-password=${ENV:PG_PASSWORD}
+
+<span class="c">-- etc/catalog/mongodb.properties</span>
+connector.name=mongodb
+mongodb.connection-url=mongodb://trino:secret@mongo-host:27017/</pre>
+
+<pre class="code"><span class="k">SHOW CATALOGS</span>;
+<span class="k">SHOW SCHEMAS FROM</span> mongodb;
+<span class="k">SHOW TABLES FROM</span> postgresql.public;
+<span class="k">DESCRIBE</span> mongodb.crm.customers;      <span class="c">-- xem cột + kiểu SQL đã ánh xạ</span></pre>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Kiến trúc"><span class="num">3</span>Kiến trúc: coordinator và worker</h2>
+<p>Một cụm Trino có <b>một coordinator</b> và <b>nhiều worker</b>, đều là tiến trình Java giống nhau, chỉ khác cấu hình (<code>coordinator=true/false</code>).</p>
+<div class="cards">
+  <div class="card"><div class="ic">🧠</div><b>Coordinator</b><span class="muted">Nhận SQL từ client, parse, phân tích, lập kế hoạch, tối ưu, chia việc và theo dõi worker. Không nên tự đọc dữ liệu trong production.</span></div>
+  <div class="card"><div class="ic">⚙️</div><b>Worker</b><span class="muted">Đọc dữ liệu qua connector, lọc, tính toán, JOIN, trao đổi dữ liệu với worker khác. Thêm worker = thêm sức xử lý song song.</span></div>
+  <div class="card"><div class="ic">🔌</div><b>Connector / Catalog</b><span class="muted">Chạy bên trong coordinator (metadata, chia split) và worker (đọc dữ liệu thật).</span></div>
+  <div class="card"><div class="ic">💻</div><b>Client</b><span class="muted">CLI, JDBC, Python, Go, DBeaver, Superset… nói chuyện với coordinator qua HTTP REST.</span></div>
+</div>
+
+<div class="widget" id="w_arch">
+  <div class="widget-head"><span class="widget-title">Bản đồ một cụm Trino</span></div>
+  <p class="widget-hint"><b>Rê chuột hoặc bấm vào từng khái niệm</b> bên dưới để thấy nó nằm ở đâu trong hình.</p>
+</div>
+
+<h3 id="units" data-toc="Query → Stage → Task → Split">Query → Stage → Task → Split → Page <span class="extra-badge">Bổ sung</span></h3>
+<p>Đây là bộ từ vựng bạn sẽ thấy trên Web UI (cổng 8080) và trong <code>EXPLAIN</code>:</p>
+<div class="scroll"><table class="t">
+<tr><th>Đơn vị</th><th>Là gì</th><th>Ví von</th></tr>
+<tr><td><b>Query</b></td><td>Một câu SQL đang chạy. Có trạng thái QUEUED → PLANNING → STARTING → RUNNING → FINISHING → FINISHED/FAILED.</td><td>Cả dự án</td></tr>
+<tr><td><b>Stage</b></td><td>Một mảnh (fragment) của kế hoạch. Các stage nối với nhau qua <b>exchange</b> (dữ liệu chảy qua mạng).</td><td>Một công đoạn trong dây chuyền</td></tr>
+<tr><td><b>Task</b></td><td>Phần của một stage chạy trên <b>một worker</b>. Stage có 4 task = chạy trên 4 worker.</td><td>Một tổ làm công đoạn đó ở một xưởng</td></tr>
+<tr><td><b>Split</b></td><td>Một lát dữ liệu nguồn do connector chia ra (một file Parquet, một khoảng dòng, một shard…). Task nhận split để đọc.</td><td>Một thùng nguyên liệu</td></tr>
+<tr><td><b>Driver / Operator</b></td><td>Pipeline các toán tử (scan → filter → project → join…) chạy trong task, mỗi driver xử lý một split.</td><td>Một công nhân với chuỗi thao tác</td></tr>
+<tr><td><b>Page</b></td><td>Lô vài nghìn hàng lưu theo <b>cột</b> trong bộ nhớ, đơn vị dữ liệu chảy giữa các operator.</td><td>Một khay hàng trên băng chuyền</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Vòng đời một query"><span class="num">4</span>Vòng đời một câu query <span class="extra-badge">Bổ sung</span></h2>
+<p>Ví dụ xuyên suốt bài: JOIN đơn hàng ở PostgreSQL với khách hàng ở MongoDB.</p>
+<pre class="code"><span class="k">SELECT</span> o.order_id, c.name
+<span class="k">FROM</span>   postgresql.public.orders <span class="k">AS</span> o
+<span class="k">JOIN</span>   mongodb.crm.customers    <span class="k">AS</span> c
+  <span class="k">ON</span>   o.customer_id = c.customer_id;</pre>
+
+<div class="widget" id="w_life">
+  <div class="widget-head"><span class="widget-title">Hành trình của một câu SQL</span></div>
+  <p class="widget-hint">Bấm ▶ Chạy hoặc từng bước. Màu cam = dữ liệu orders, màu xanh lá = dữ liệu customers.</p>
+</div>
+
+<div class="callout info"><div class="icon">💡</div><div>
+Trino xử lý theo kiểu <b>pipeline trong bộ nhớ</b>: dữ liệu chảy qua các operator theo từng page, không ghi kết quả trung gian xuống đĩa giữa các stage như MapReduce. Đó là lý do nó nhanh cho câu hỏi tương tác, và cũng là lý do một query quá lớn có thể bị lỗi <b>hết bộ nhớ</b> (xem mục 11).
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. MongoDB & Redis"><span class="num">5</span>Connector MongoDB và Redis</h2>
+<p>Hai nguồn này <b>không có bảng</b> theo nghĩa SQL, nên connector phải "dựng" ra bảng. Hiểu cách dựng giúp bạn tránh bất ngờ về kiểu dữ liệu và hiệu năng.</p>
+
+<h3 id="mongo" data-toc="MongoDB">🍃 MongoDB</h3>
+<p>Connector ánh xạ <b>database → schema</b>, <b>collection → table</b>, <b>document → row</b>, <b>field → cột</b> có kiểu SQL. Vì MongoDB không ép schema, connector lưu định nghĩa bảng trong một collection đặc biệt (mặc định <code>_schema</code>) của mỗi database: mỗi bảng một document liệt kê tên cột, kiểu và cờ <code>hidden</code>. Kiểu được <b>đoán</b> theo bảng ánh xạ, nên có thể đoán sai và cần sửa tay.</p>
+
+<div class="widget" id="w_mongo">
+  <div class="widget-head"><span class="widget-title">Document → Row</span></div>
+  <p class="widget-hint">Bấm vào từng document để thấy nó thành hàng nào. Chuyển sang "Document lệch cấu trúc" để thấy chuyện gì xảy ra khi các document không giống nhau.</p>
+</div>
+
+<div class="scroll"><table class="t">
+<tr><th>Kiểu MongoDB</th><th>Kiểu trong Trino</th></tr>
+<tr><td>ObjectId (<code>_id</code>)</td><td><code>ObjectId</code>, cột <code>_id</code> ẩn (phải gọi tên mới thấy). Có hàm <code>objectid_timestamp()</code></td></tr>
+<tr><td>Int32 / Int64</td><td><code>BIGINT</code></td></tr>
+<tr><td>Date</td><td><code>TIMESTAMP(3)</code></td></tr>
+<tr><td>Decimal128</td><td><code>DECIMAL</code></td></tr>
+<tr><td>Object lồng nhau</td><td><code>ROW(...)</code> → truy cập <code>address.city</code></td></tr>
+<tr><td>Array</td><td><code>ARRAY(...)</code>, hoặc <code>ROW</code> nếu phần tử khác kiểu nhau</td></tr>
+</table></div>
+
+<div class="callout warn"><div class="icon">⚠️</div><div>
+<b>Kiểm tra schema và kiểu dữ liệu</b> khi document có cấu trúc khác nhau: chạy <code>DESCRIBE</code>, xem collection <code>_schema</code>. Collection bị xóa bên MongoDB thì Trino không tự biết, phải <code>DROP TABLE</code> hoặc xóa entry trong <code>_schema</code>. User kết nối cần quyền ghi vào collection schema.
+</div></div>
+
+<details><summary>Mẹo: đẩy nguyên câu lọc MongoDB xuống bằng table function <code>query()</code></summary>
+<p>Khi cần tính năng riêng của MongoDB hoặc muốn MongoDB tự lọc, dùng:</p>
+<pre class="code"><span class="k">SELECT</span> * <span class="k">FROM TABLE</span>(
+  mongodb.system.query(
+    database   => <span class="s">'crm'</span>,
+    collection => <span class="s">'customers'</span>,
+    filter     => <span class="s">'{ city: "Hà Nội", vip: true }'</span>
+  ));</pre>
+</details>
+
+<h3 id="redis" data-toc="Redis">🟥 Redis</h3>
+<p>Connector biến <b>mỗi cặp key/value thành một hàng</b>. Một file <b>table definition</b> (JSON trong <code>etc/redis/</code>) quyết định trường nào thành cột SQL thông qua <b>bộ giải mã</b> (<code>raw</code>, <code>csv</code>, <code>json</code>, <code>avro</code>, và riêng value có thêm <code>hash</code>). Không có file định nghĩa thì chỉ có các cột nội bộ như <code>_key</code>, <code>_value</code>.</p>
+
+<div class="widget" id="w_redis">
+  <div class="widget-head"><span class="widget-title">Key/Value → bảng SQL</span></div>
+  <p class="widget-hint">Chọn cách cấu hình bảng và xem bảng SQL thay đổi thế nào.</p>
+</div>
+
+<div class="callout warn"><div class="icon">🐢</div><div>
+Redis không có index cho SQL. Connector chỉ đẩy được điều kiện <b>bằng</b> (<code>=</code>, <code>IN</code>) trên <b>key kiểu string</b>. Điều kiện kiểu <code>WHERE city = 'HCM'</code> hay khoảng giá trị → <b>SCAN toàn bộ key</b>. Không hỗ trợ Redis Cluster. Bật <code>redis.key-prefix-schema-table=true</code> để chỉ quét key có tiền tố <code>schema:table</code>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. SELECT trả về gì?"><span class="num">6</span>SELECT trả về gì?</h2>
+<p><code>SELECT</code> trả về một <b>tập kết quả</b>: các hàng + <b>metadata của cột</b> (tên, kiểu). Cách bạn "cầm" tập kết quả đó tùy client:</p>
+<div class="scroll"><table class="t">
+<tr><th>Client</th><th>Nhận được gì</th></tr>
+<tr><td>HTTP (REST)</td><td>Từng phần JSON. Mỗi phần có <code>columns</code>, <code>data</code> và <code>nextUri</code> để lấy phần tiếp theo.</td></tr>
+<tr><td>JDBC (Java, DBeaver)</td><td><code>ResultSet</code>: duyệt từng hàng bằng <code>next()</code>, driver tự gọi <code>nextUri</code> bên dưới.</td></tr>
+<tr><td>Python (<code>trino</code>)</td><td>Danh sách tuple qua <code>cursor.fetchall()</code>, có thể đưa vào <b>DataFrame</b> ở phía client.</td></tr>
+<tr><td>Muốn có file Parquet</td><td>Không "tải về Parquet" trực tiếp. Ghi kết quả vào <b>bảng đích</b> dùng Parquet qua connector phù hợp, ví dụ Iceberg: <code>CREATE TABLE ... WITH (format='PARQUET') AS SELECT ...</code></td></tr>
+</table></div>
+
+<div class="widget" id="w_proto">
+  <div class="widget-head"><span class="widget-title">Client kéo kết quả bằng nextUri</span></div>
+  <p class="widget-hint">Bấm từng bước để xem các request/response HTTP thật trông thế nào (đã rút gọn).</p>
+</div>
+
+<div class="callout idea"><div class="icon">🧠</div><div>
+<b>Hệ quả thực tế:</b> client đọc chậm thì query cũng chạy chậm theo (buffer đầy, worker phải chờ). Kéo 50 triệu hàng về laptop qua Python là cách dùng Trino tệ nhất; hãy tổng hợp trong SQL hoặc ghi ra bảng đích. Bản Trino mới còn có <b>spooling protocol</b>: kết quả lớn được ghi ra object storage theo từng segment để client tải song song. <span class="extra-badge">Bổ sung</span>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Trino JOIN thế nào?"><span class="num">7</span>Trino thực hiện JOIN như thế nào?</h2>
+<p>Với điều kiện bằng nhau như <code>a.id = b.id</code>, Trino thường dùng <b>Hash Join</b>. Gọi <code>B</code> là phía <b>build</b> (thường là bảng nhỏ hơn) và <code>A</code> là phía <b>probe</b>.</p>
+<ol class="steps">
+<li><b>Build.</b> Duyệt <code>B</code>, tạo bảng băm từ <code>id</code> → danh sách các hàng có cùng <code>id</code>.</li>
+<li><b>Probe.</b> Duyệt <code>A</code>, tra bảng băm theo <code>id</code>, xuất một cặp kết quả cho <b>mỗi</b> hàng khớp trong <code>B</code>.</li>
+</ol>
+
+<div class="widget" id="w_hash">
+  <div class="widget-head"><span class="widget-title">Hash Join từng bước</span></div>
+  <p class="widget-hint">B = addresses (địa chỉ của khách, build, 4 hàng; một khách có thể có nhiều địa chỉ), A = orders (probe, 5 hàng). Hàm băm minh họa <code>h(id) = id mod 3</code>. Đếm số phép so sánh ở góc phải.</p>
+</div>
+
+<h3 id="cost" data-toc="Vì sao Hash Join nhanh?">Vì sao Hash Join nhanh hơn Nested Loop?</h3>
+<p><b>Nested Loop Join</b> duyệt từng cặp hàng: cài đặt trực tiếp cần <code>N × M</code> phép so sánh. <b>Hash Join</b> có chi phí trung bình phần xử lý cục bộ khoảng <code>O(N + M + K)</code>, với <code>K</code> là số hàng kết quả, giả sử tra bảng băm tốn thời gian hằng số trung bình. Vòng lặp bên trong chỉ duyệt các hàng <b>thật sự khớp</b>.</p>
+<div class="formula"><span class="a">Nested Loop: N × M</span> &nbsp;vs&nbsp; <span class="c">Hash Join: N + M + K</span></div>
+
+<div class="widget" id="w_cost">
+  <div class="widget-head"><span class="widget-title">So sánh số phép tính</span></div>
+  <p class="widget-hint">Kéo kích thước hai bảng. Thanh dùng thang <b>log</b> (mỗi vạch ×10). Thời gian ước lượng giả sử 100 triệu phép/giây.</p>
+</div>
+
+<div class="callout key"><div class="icon">✖️</div><div>
+<b>K có thể rất lớn.</b> Nếu một khóa xuất hiện 3 lần ở <code>A</code> và 4 lần ở <code>B</code>, riêng khóa đó tạo ra <b>3 × 4 = 12</b> hàng kết quả. JOIN trên cột có nhiều giá trị trùng (ví dụ <code>status</code>, <code>country</code>) có thể "nổ" ra hàng tỷ dòng dù hai bảng không lớn. Một số <code>CROSS JOIN</code> hoặc phép nối <b>thiếu điều kiện bằng nhau</b> (chỉ có <code>&lt;</code>, <code>BETWEEN</code>…) không dùng được hash join và có thể dùng cách thực thi khác, chậm hơn nhiều.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Phân phối JOIN"><span class="num">8</span>Phân phối JOIN giữa các worker</h2>
+<p>Hash join ở trên là chuyện <b>trong một worker</b>. Khi có nhiều worker, câu hỏi là: làm sao để hàng của A và hàng của B có cùng khóa <b>gặp nhau trên cùng một máy</b>? Trino có hai chiến lược chính:</p>
+<div class="two">
+  <div class="pc pro"><b>📡 Broadcast Join</b> (REPLICATED)<ul><li>Sao chép <b>toàn bộ</b> phía build tới mỗi worker xử lý phía probe.</li><li>Phía probe không phải di chuyển.</li><li>Phù hợp khi build <b>sau khi lọc</b> đủ nhỏ để vừa bộ nhớ mỗi worker.</li></ul></div>
+  <div class="pc info"><b>🔀 Partitioned Join</b> (PARTITIONED)<ul><li>Chia lại <b>cả hai phía</b> theo hash của khóa nối, hàng cùng khóa về cùng worker.</li><li>Phía build được <b>chia nhỏ</b> giữa các worker.</li><li>Tốn mạng hơn; độ lệch khóa (skew) có thể làm một worker gánh hết.</li></ul></div>
+</div>
+
+<div class="widget" id="w_dist">
+  <div class="widget-head"><span class="widget-title">Broadcast hay Partitioned?</span></div>
+  <p class="widget-hint">Đổi chiến lược, kích thước phía build và số worker. Cột trong mỗi worker = bộ nhớ cần cho bảng băm (vạch đỏ = giới hạn bộ nhớ một node, minh họa 4 GB). Bật <b>skew</b> để thấy chuyện gì xảy ra khi một khóa chiếm 50% dữ liệu.</p>
+</div>
+
+<p>Mặc định <code>join_distribution_type = AUTOMATIC</code>: optimizer dựa trên <b>thống kê bảng</b> (số hàng, kích thước, số giá trị khác nhau) để chọn. Không có thống kê thì nó phải đoán, và đoán sai là chuyện thường gặp với connector như MongoDB, Redis.</p>
+<pre class="code"><span class="c">-- xem thống kê optimizer đang dùng</span>
+<span class="k">SHOW STATS FOR</span> postgresql.public.orders;
+<span class="c">-- thu thập thống kê (connector hỗ trợ: hive, iceberg, delta…)</span>
+<span class="k">ANALYZE</span> iceberg.sales.orders;
+<span class="c">-- ép chiến lược cho phiên hiện tại khi biết rõ hơn optimizer</span>
+<span class="k">SET SESSION</span> join_distribution_type = <span class="s">'BROADCAST'</span>;   <span class="c">-- AUTOMATIC | BROADCAST | PARTITIONED</span>
+<span class="k">SET SESSION</span> join_max_broadcast_table_size = <span class="s">'200MB'</span>;</pre>
+
+<h3 id="reorder" data-toc="Thứ tự JOIN">Thứ tự JOIN cũng được tối ưu <span class="extra-badge">Bổ sung</span></h3>
+<p>Với <code>A JOIN B JOIN C</code>, optimizer theo chi phí (CBO) có thể đổi thứ tự JOIN và đổi bên build/probe để bảng trung gian nhỏ nhất (<code>join_reordering_strategy = AUTOMATIC</code>). Khi thiếu thống kê, Trino giữ gần với thứ tự bạn viết, nên <b>viết bảng lớn trước, bảng nhỏ sau</b> là thói quen tốt: bên phải của JOIN thường thành phía build.</p>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Pushdown & dynamic filtering"><span class="num">9</span>Pushdown và dynamic filtering</h2>
+<p>Dữ liệu nhanh nhất là dữ liệu <b>không phải đọc</b>. Trino cố đẩy việc xuống nguồn càng nhiều càng tốt:</p>
+<div class="cards">
+  <div class="card"><div class="ic">⬇️</div><b>Predicate pushdown</b><span class="muted"><code>WHERE created_at &gt;= DATE '2026-12-01'</code> được gửi xuống PostgreSQL thành mệnh đề WHERE, PostgreSQL dùng index của nó.</span></div>
+  <div class="card"><div class="ic">📐</div><b>Projection pushdown</b><span class="muted">Chỉ đọc các cột cần dùng. Với Parquet/ORC, cột không dùng không bị đọc từ đĩa.</span></div>
+  <div class="card"><div class="ic">🧮</div><b>Aggregation / Limit / Join pushdown</b><span class="muted">Nếu hai bảng thuộc <b>cùng catalog</b> và connector hỗ trợ, Trino có thể giao luôn phép JOIN hay GROUP BY cho nguồn.</span></div>
+  <div class="card"><div class="ic">⚡</div><b>Dynamic filtering</b><span class="muted">Dùng các giá trị khóa tìm được <b>lúc chạy</b> ở phía build để giảm dữ liệu phải quét ở phía probe.</span></div>
+</div>
+
+<div class="widget" id="w_df">
+  <div class="widget-head"><span class="widget-title">Dynamic filtering</span></div>
+  <p class="widget-hint">Query: đơn hàng của khách <b>VIP</b>. Phía build (customers, lọc <code>vip = true</code>) chỉ còn 3 khách. Bật/tắt dynamic filtering rồi bấm ▶ Quét để xem phía probe (orders, 48 hàng) phải đọc bao nhiêu.</p>
+</div>
+
+<pre class="code"><span class="k">SELECT</span> o.order_id, o.total
+<span class="k">FROM</span>   postgresql.public.orders o
+<span class="k">JOIN</span>   mongodb.crm.customers c <span class="k">ON</span> o.customer_id = c.customer_id
+<span class="k">WHERE</span>  c.vip = <span class="k">true</span>;
+<span class="c">-- Không có điều kiện nào trên orders, nhưng nhờ dynamic filtering</span>
+<span class="c">-- Trino vẫn gửi xuống PostgreSQL: WHERE customer_id IN (2, 5, 7)</span></pre>
+
+<div class="callout info"><div class="icon">💡</div><div>
+Dynamic filtering bật mặc định (<code>enable_dynamic_filtering</code>). Nó hiệu quả nhất khi phía build <b>nhỏ và có lọc chọn lọc</b>, phía probe lớn và connector biết dùng bộ lọc (bỏ qua file/partition, đẩy thành WHERE…). Trong <code>EXPLAIN</code> bạn sẽ thấy <code>dynamicFilterAssignments</code> ở toán tử Join và <code>dynamicFilters</code> ở toán tử scan.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s10" data-toc="10. Xem kế hoạch truy vấn"><span class="num">10</span>Xem kế hoạch truy vấn</h2>
+<p>Ví dụ JOIN đơn hàng từ PostgreSQL với khách hàng từ MongoDB. Tên catalog và bảng giả định đã được cấu hình; hai cột <code>customer_id</code> cần có <b>kiểu tương thích</b> (ví dụ cùng <code>BIGINT</code>; nếu một bên là <code>VARCHAR</code> phải <code>CAST</code>).</p>
+<pre class="code"><span class="k">EXPLAIN</span> (<span class="k">TYPE DISTRIBUTED</span>)
+<span class="k">SELECT</span> o.order_id, c.name
+<span class="k">FROM</span> postgresql.public.orders <span class="k">AS</span> o
+<span class="k">JOIN</span> mongodb.crm.customers <span class="k">AS</span> c
+  <span class="k">ON</span> o.customer_id = c.customer_id;</pre>
+
+<div class="widget" id="w_explain">
+  <div class="widget-head"><span class="widget-title">Đọc output của EXPLAIN</span></div>
+  <p class="widget-hint"><b>Bấm vào từng dòng</b> để xem nghĩa. Output đã rút gọn và mang tính minh họa; bản thật có thêm ước lượng chi phí, layout cột…</p>
+</div>
+
+<div class="callout tip"><div class="icon">🔎</div><div>
+<b>Cách đọc nhanh:</b> tìm toán tử <code>Join</code> → xem <code>distribution</code> (REPLICATED = broadcast, PARTITIONED = partitioned) → xem các <code>Exchange</code>/<code>RemoteSource</code> để biết dữ liệu di chuyển giữa các fragment ở đâu → xem toán tử scan có <code>dynamicFilters</code> và điều kiện đã được đẩy xuống chưa.
+</div></div>
+
+<h3 id="analyze" data-toc="EXPLAIN ANALYZE">EXPLAIN ANALYZE <span class="extra-badge">Bổ sung</span></h3>
+<p><code>EXPLAIN</code> chỉ là kế hoạch dự kiến. <code>EXPLAIN ANALYZE</code> <b>chạy thật</b> query rồi in kế hoạch kèm số liệu thực: số hàng vào/ra mỗi toán tử, CPU, bộ nhớ đỉnh, thời gian chờ. Rất hữu ích để thấy ước lượng của optimizer lệch bao xa so với thực tế, hay toán tử nào đang ngốn thời gian.</p>
+<pre class="code"><span class="k">EXPLAIN ANALYZE</span>
+<span class="k">SELECT</span> c.city, count(*) <span class="k">FROM</span> postgresql.public.orders o
+<span class="k">JOIN</span> mongodb.crm.customers c <span class="k">ON</span> o.customer_id = c.customer_id
+<span class="k">GROUP BY</span> c.city;</pre>
+
+<!-- ======================================================= -->
+<h2 id="s11" data-toc="11. Config quan trọng"><span class="num">11</span>Các config quan trọng <span class="extra-badge">Bổ sung</span></h2>
+<p>Trino cấu hình bằng file trong thư mục <code>etc/</code>: <code>config.properties</code> (server), <code>jvm.config</code> (Java), <code>node.properties</code>, <code>catalog/*.properties</code>. Session property (chữ thường, gạch dưới) chỉnh được cho từng phiên bằng <code>SET SESSION</code>.</p>
+
+<h3 id="cfg-server" data-toc="Server / cluster">🖥️ Server / cluster</h3>
+<div class="scroll"><table class="t">
+<tr><th>Config</th><th>Ý nghĩa</th><th>Gợi ý</th></tr>
+<tr><td><code>coordinator</code></td><td>Node này là coordinator hay worker.</td><td>Một coordinator duy nhất</td></tr>
+<tr><td><code>node-scheduler.include-coordinator</code></td><td>Có cho coordinator xử lý dữ liệu không.</td><td><code>false</code> trong production</td></tr>
+<tr><td><code>discovery.uri</code></td><td>Địa chỉ coordinator để worker đăng ký.</td><td><code>http://coordinator:8080</code></td></tr>
+<tr><td><code>http-server.http.port</code></td><td>Cổng HTTP (client, Web UI, giao tiếp nội bộ).</td><td>8080</td></tr>
+</table></div>
+
+<h3 id="cfg-mem" data-toc="Bộ nhớ & giới hạn">🧠 Bộ nhớ và giới hạn query</h3>
+<div class="scroll"><table class="t">
+<tr><th>Config</th><th>Ý nghĩa</th></tr>
+<tr><td><code>query.max-memory</code></td><td>Tổng bộ nhớ user một query được dùng trên <b>toàn cụm</b>. Vượt → query bị kill với lỗi <code>EXCEEDED_GLOBAL_MEMORY_LIMIT</code>.</td></tr>
+<tr><td><code>query.max-memory-per-node</code></td><td>Bộ nhớ một query được dùng trên <b>một worker</b>. Broadcast join với phía build lớn hay chạm giới hạn này trước.</td></tr>
+<tr><td><code>query.max-execution-time</code> / <code>query.max-run-time</code></td><td>Giới hạn thời gian chạy, tránh query "treo" chiếm cụm.</td></tr>
+<tr><td><code>spill-enabled</code></td><td>Cho phép tràn xuống đĩa khi thiếu RAM (aggregation, join, sort, window). Mặc định tắt; chạy chậm hơn nhưng ít chết vì OOM.</td></tr>
+<tr><td><code>retry-policy</code></td><td><code>NONE</code> | <code>QUERY</code> | <code>TASK</code>. <b>Fault-tolerant execution</b>: worker chết thì chạy lại query/task thay vì fail. <code>TASK</code> cần cấu hình <b>exchange manager</b> (lưu dữ liệu trung gian ra S3/HDFS…), phù hợp batch ETL dài.</td></tr>
+</table></div>
+
+<h3 id="cfg-session" data-toc="Session properties hay dùng">🎛️ Session properties hay dùng</h3>
+<div class="scroll"><table class="t">
+<tr><th>Property</th><th>Giá trị</th><th>Dùng khi</th></tr>
+<tr><td><code>join_distribution_type</code></td><td>AUTOMATIC · BROADCAST · PARTITIONED</td><td>Optimizer chọn sai chiến lược JOIN</td></tr>
+<tr><td><code>join_max_broadcast_table_size</code></td><td>mặc định 100MB</td><td>Ngưỡng tối đa để AUTOMATIC chọn broadcast</td></tr>
+<tr><td><code>join_reordering_strategy</code></td><td>AUTOMATIC · ELIMINATE_CROSS_JOINS · NONE</td><td>Muốn giữ đúng thứ tự JOIN mình viết</td></tr>
+<tr><td><code>enable_dynamic_filtering</code></td><td>true / false</td><td>Debug, so sánh hiệu năng</td></tr>
+<tr><td><code>query_max_execution_time</code></td><td>vd <code>'15m'</code></td><td>Tự giới hạn query của mình</td></tr>
+</table></div>
+
+<div class="summary">
+<h3>Những config cần nhớ nhất</h3>
+<ul style="margin:0;padding-left:20px">
+<li><code>node-scheduler.include-coordinator=false</code>: để coordinator chỉ lo điều phối.</li>
+<li><code>query.max-memory</code> và <code>query.max-memory-per-node</code>: hai giới hạn gây lỗi OOM thường gặp nhất.</li>
+<li><code>join_distribution_type</code>: công tắc đầu tiên để thử khi JOIN chậm hoặc hết bộ nhớ.</li>
+<li><code>retry-policy</code>: bật khi chạy job ETL dài trên Trino.</li>
+</ul>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s12" data-toc="12. Use cases"><span class="num">12</span>Use cases phổ biến <span class="extra-badge">Bổ sung</span></h2>
+<div class="uc"><h4>🔗 Federated query: JOIN xuyên hệ thống</h4><p>Ghép đơn hàng PostgreSQL với hồ sơ MongoDB để trả lời câu hỏi nghiệp vụ mà không cần pipeline copy dữ liệu.</p></div>
+<div class="uc"><h4>🏞️ SQL engine cho data lake / lakehouse</h4><p>Query trực tiếp file Parquet/ORC trên S3 qua Iceberg, Delta Lake, Hive. Đây là use case lớn nhất của Trino.</p></div>
+<div class="uc"><h4>📊 Backend cho BI và ad-hoc</h4><p>Superset, Metabase, Tableau, DBeaver kết nối vào Trino, analyst viết SQL quen thuộc trên mọi nguồn.</p></div>
+<div class="uc"><h4>🔁 ETL bằng SQL</h4><p><code>INSERT INTO iceberg... SELECT ... FROM postgresql...</code> để chuyển dữ liệu từ nguồn vào lakehouse, thường kết hợp dbt và <code>retry-policy=TASK</code>.</p></div>
+
+<h3 id="procon" data-toc="Ưu & nhược điểm">Ưu &amp; nhược điểm</h3>
+<div class="two">
+  <div class="pc pro"><b>👍 Ưu điểm</b><ul><li>Một SQL chuẩn ANSI cho mọi nguồn</li><li>Không cần copy dữ liệu trước</li><li>Nhanh cho query tương tác (pipeline trong RAM)</li><li>Scale ngang bằng cách thêm worker</li><li>Rất nhiều connector, mã nguồn mở</li></ul></div>
+  <div class="pc con"><b>👎 Nhược điểm</b><ul><li>Không phải OLTP, không có storage riêng</li><li>Hiệu năng phụ thuộc connector và nguồn</li><li>Query lớn có thể chết vì hết bộ nhớ</li><li>Federated JOIN có thể kéo nhiều dữ liệu qua mạng, gây tải lên DB nguồn</li><li>Thiếu thống kê → optimizer đoán sai</li></ul></div>
+</div>
+
+<h3 id="vs" data-toc="Trino vs Spark vs ClickHouse">Trino vs Spark SQL vs ClickHouse</h3>
+<div class="scroll"><table class="t">
+<tr><th></th><th>Trino</th><th>Spark SQL</th><th>ClickHouse</th></tr>
+<tr><td>Bản chất</td><td>Query engine, không lưu dữ liệu</td><td>Framework xử lý phân tán</td><td>Database cột, có storage riêng</td></tr>
+<tr><td>Mạnh nhất ở</td><td>Ad-hoc, federated, lakehouse</td><td>ETL nặng, job dài, ML</td><td>Dashboard độ trễ cực thấp trên dữ liệu đã nạp</td></tr>
+<tr><td>Độ trễ</td><td>Giây</td><td>Giây → phút (khởi động job)</td><td>Mili giây → giây</td></tr>
+<tr><td>Chịu lỗi</td><td>Mặc định fail cả query; có FTE</td><td>Retry task sẵn có</td><td>Replication ở tầng lưu trữ</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s13" data-toc="13. Thực hành"><span class="num">13</span>Thực hành: Docker, CLI, Python, Go <span class="extra-badge">Bổ sung</span></h2>
+<h3 id="docker" data-toc="Chạy thử bằng Docker">Chạy thử bằng Docker</h3>
+<pre class="code"><span class="c"># image chính thức có sẵn catalog tpch, tpcds để tập</span>
+docker run -d --name trino -p 8080:8080 trinodb/trino
+docker exec -it trino trino            <span class="c"># mở CLI bên trong container</span>
+
+<span class="c"># Web UI: http://localhost:8080 (user bất kỳ khi chưa bật auth)</span></pre>
+<pre class="code"><span class="k">SHOW CATALOGS</span>;
+<span class="k">SELECT</span> n.name, count(*) <span class="k">AS</span> customers
+<span class="k">FROM</span> tpch.tiny.customer c
+<span class="k">JOIN</span> tpch.tiny.nation n <span class="k">ON</span> c.nationkey = n.nationkey
+<span class="k">GROUP BY</span> n.name <span class="k">ORDER BY</span> customers <span class="k">DESC</span>;
+
+<span class="c">-- query nào đang chạy?</span>
+<span class="k">SELECT</span> query_id, state, query <span class="k">FROM</span> system.runtime.queries <span class="k">WHERE</span> state = <span class="s">'RUNNING'</span>;</pre>
+
+<p>Gắn thêm catalog: mount thư mục chứa file <code>.properties</code> vào <code>/etc/trino/catalog</code>:</p>
+<pre class="code">docker run -d --name trino -p 8080:8080 \
+  -v $PWD/catalog:/etc/trino/catalog \
+  trinodb/trino</pre>
+
+<h3 id="python" data-toc="Python">Python → DataFrame</h3>
+<pre class="code"><span class="c"># pip install trino pandas</span>
+<span class="k">import</span> pandas <span class="k">as</span> pd
+<span class="k">from</span> trino.dbapi <span class="k">import</span> connect
+
+conn = connect(host=<span class="s">"localhost"</span>, port=<span class="n">8080</span>, user=<span class="s">"vi"</span>, catalog=<span class="s">"tpch"</span>, schema=<span class="s">"tiny"</span>)
+cur = conn.cursor()
+cur.execute(<span class="s">"SELECT nationkey, count(*) AS n FROM customer GROUP BY 1"</span>)
+rows = cur.fetchall()                              <span class="c"># driver tự đi theo nextUri</span>
+cols = [d[<span class="n">0</span>] <span class="k">for</span> d <span class="k">in</span> cur.description]         <span class="c"># metadata cột</span>
+df = pd.DataFrame(rows, columns=cols)</pre>
+
+<h3 id="go" data-toc="Go">Go (trino-go-client)</h3>
+<pre class="code"><span class="k">package</span> main
+
+<span class="k">import</span> (
+	<span class="s">"database/sql"</span>
+	<span class="s">"fmt"</span>
+
+	_ <span class="s">"github.com/trinodb/trino-go-client/trino"</span>
+)
+
+<span class="k">func</span> main() {
+	db, err := sql.Open(<span class="s">"trino"</span>, <span class="s">"http://vi@localhost:8080?catalog=tpch&amp;schema=tiny"</span>)
+	<span class="k">if</span> err != <span class="k">nil</span> { panic(err) }
+	<span class="k">defer</span> db.Close()
+
+	rows, err := db.Query(<span class="s">"SELECT name, regionkey FROM nation ORDER BY name LIMIT 5"</span>)
+	<span class="k">if</span> err != <span class="k">nil</span> { panic(err) }
+	<span class="k">defer</span> rows.Close()
+	<span class="k">for</span> rows.Next() {               <span class="c">// giống ResultSet: mỗi lần Next() là một hàng</span>
+		<span class="k">var</span> name <span class="k">string</span>
+		<span class="k">var</span> region <span class="k">int64</span>
+		<span class="k">if</span> err := rows.Scan(&amp;name, &amp;region); err != <span class="k">nil</span> { panic(err) }
+		fmt.Println(name, region)
+	}
+}</pre>
+
+<h3 id="ctas" data-toc="Ghi kết quả ra Parquet">Ghi kết quả ra Parquet (Iceberg)</h3>
+<pre class="code"><span class="k">CREATE TABLE</span> iceberg.analytics.vip_orders
+<span class="k">WITH</span> (format = <span class="s">'PARQUET'</span>, partitioning = ARRAY[<span class="s">'month(order_date)'</span>])
+<span class="k">AS</span>
+<span class="k">SELECT</span> o.order_id, o.order_date, o.total, c.name
+<span class="k">FROM</span> postgresql.public.orders o
+<span class="k">JOIN</span> mongodb.crm.customers c <span class="k">ON</span> o.customer_id = c.customer_id
+<span class="k">WHERE</span> c.vip;</pre>
+
+<!-- ======================================================= -->
+<h2 id="s14" data-toc="14. Lưu ý production"><span class="num">14</span>Lưu ý quan trọng trong production</h2>
+<ul>
+<li><b>Federated query đánh vào DB nguồn.</b> Một câu quét full bảng PostgreSQL production có thể làm chậm cả app. Trỏ catalog vào <b>replica</b>, giới hạn connection.</li>
+<li><b>Kiểu dữ liệu ở khóa JOIN phải khớp</b>; JOIN <code>BIGINT</code> với <code>VARCHAR</code> cần <code>CAST</code>, và CAST trên cột có thể làm mất pushdown.</li>
+<li><b>Lọc sớm, chọn ít cột</b>: tránh <code>SELECT *</code>, đặt điều kiện để pushdown được.</li>
+<li><b>Có thống kê</b> cho bảng lớn (<code>ANALYZE</code> với Iceberg/Hive) để optimizer chọn đúng thứ tự và kiểu JOIN.</li>
+<li><b>Coordinator là điểm đơn</b>: không cho nó xử lý dữ liệu, cấp đủ RAM/CPU, theo dõi sát.</li>
+<li><b>Resource groups</b> để chia tài nguyên giữa dashboard, analyst và job ETL, tránh một query chiếm cả cụm.</li>
+<li><b>Monitor:</b> số query queued/running, query failed theo lỗi (OOM, timeout), bộ nhớ worker, CPU, dung lượng exchange, thời gian GC JVM.</li>
+<li><b>Bảo mật:</b> bật TLS + xác thực (password/OAuth2/LDAP) và phân quyền theo catalog; mật khẩu nguồn đặt qua biến môi trường <code>${ENV:...}</code>.</li>
+</ul>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="15. Tự kiểm tra"><span class="num">15</span>Tự kiểm tra</h2>
+<details><summary>Trino có lưu dữ liệu không? Có thay được PostgreSQL cho app không?</summary><p><b>Không.</b> Trino chỉ là query engine, dữ liệu nằm ở nguồn. Nó cho phân tích, không cho giao dịch OLTP.</p></details>
+<details><summary>Tên đầy đủ <code>mongodb.crm.customers</code> gồm những phần nào?</summary><p><code>mongodb</code> = <b>catalog</b> (file <code>mongodb.properties</code>), <code>crm</code> = <b>schema</b> (database MongoDB), <code>customers</code> = <b>table</b> (collection).</p></details>
+<details><summary>Document MongoDB thiếu trường <code>phone</code> thì cột <code>phone</code> của hàng đó là gì?</summary><p><b>NULL</b>. Nhưng nếu trường có mặt mà <b>sai kiểu</b> so với schema đã đoán, kết quả có thể bất ngờ, nên phải kiểm tra <code>DESCRIBE</code> và collection <code>_schema</code>.</p></details>
+<details><summary><code>WHERE city = 'HCM'</code> trên bảng Redis có được đẩy xuống Redis không?</summary><p><b>Không.</b> Connector chỉ đẩy điều kiện bằng trên <b>key</b> string. Điều kiện trên giá trị → quét toàn bộ key.</p></details>
+<details><summary>Client gọi API nhận response không có <code>nextUri</code>. Nghĩa là gì?</summary><p>Query đã <b>kết thúc</b> (FINISHED hoặc FAILED), không còn phần kết quả nào để lấy.</p></details>
+<details><summary>A có 1 triệu hàng, B có 1 nghìn hàng, mỗi hàng A khớp đúng 1 hàng B. So sánh Nested Loop và Hash Join?</summary><p>Nested loop: 10⁶ × 10³ = <b>10⁹</b> phép so sánh. Hash join: N + M + K = 10⁶ + 10³ + 10⁶ ≈ <b>2 × 10⁶</b>. Nhanh hơn khoảng 500 lần.</p></details>
+<details><summary>Khóa <code>x</code> xuất hiện 5 lần ở A và 6 lần ở B. Riêng khóa này tạo bao nhiêu hàng?</summary><p>5 × 6 = <b>30</b> hàng.</p></details>
+<details><summary>Phía build 2 GB sau lọc, cụm 10 worker, mỗi worker được 4 GB cho query. Broadcast hay partitioned?</summary><p>Broadcast cần 2 GB bảng băm <b>trên mỗi worker</b> và gửi 2 GB × 10 = 20 GB qua mạng: sát giới hạn, rủi ro cao. <b>Partitioned</b>: mỗi worker giữ khoảng 200 MB, an toàn hơn (nếu khóa không bị lệch).</p></details>
+<details><summary>Trong EXPLAIN thấy <code>distribution = REPLICATED</code>. Đó là gì?</summary><p>Là <b>broadcast join</b>: phía build được nhân bản tới mọi worker.</p></details>
+<details><summary>JOIN orders (1 tỷ hàng) với customers lọc <code>vip = true</code> (50 khách). Tính năng nào giúp không phải đọc hết orders?</summary><p><b>Dynamic filtering</b>: Trino gom 50 <code>customer_id</code> từ phía build rồi đẩy thành bộ lọc xuống phía scan orders.</p></details>
+
+<div class="summary">
+<h3>8 điều cần nhớ</h3>
+<ol style="margin:0;padding-left:20px">
+<li>Trino = <b>SQL query engine phân tán</b>, không lưu dữ liệu, dùng cho phân tích.</li>
+<li><b>Coordinator</b> lập kế hoạch và điều phối; <b>worker</b> đọc và xử lý song song.</li>
+<li>Bảng luôn là <code>catalog.schema.table</code>; <b>catalog</b> = một cấu hình kết nối dùng một <b>connector</b>.</li>
+<li>Kiểu dữ liệu, pushdown và hiệu năng <b>phụ thuộc connector</b> (MongoDB đoán schema, Redis cần table definition).</li>
+<li>Kết quả trả về theo <b>từng phần</b>; client đi theo <code>nextUri</code> tới khi hết.</li>
+<li>JOIN bằng nhau → <b>Hash Join</b>: build bảng băm từ B, probe bằng A, chi phí ~ <code>N + M + K</code>.</li>
+<li><b>Broadcast</b> khi build nhỏ, <b>Partitioned</b> khi build lớn; coi chừng skew và giới hạn bộ nhớ.</li>
+<li>Đọc <code>EXPLAIN (TYPE DISTRIBUTED)</code>: tìm Join, distribution, Exchange, dynamic filters.</li>
+</ol>
+</div>
+
+<footer class="page">
+Nguồn: ghi chú Notion <i>Technical / Database / Trino</i> ·
+<a href="https://trino.io/docs/current/">Trino Documentation</a> ·
+<a href="https://trino.io/docs/current/connector/mongodb.html">MongoDB connector</a> ·
+<a href="https://trino.io/docs/current/connector/redis.html">Redis connector</a> ·
+<a href="https://trino.io/docs/current/develop/client-protocol.html">Client REST API</a> ·
+<a href="https://trino.io/docs/current/optimizer/cost-based-optimizations.html">Cost-based optimizations</a>.
+Hình và widget được vẽ bằng code; số liệu trong mô phỏng là minh họa.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>
