@@ -2,7 +2,7 @@
    Danh sách bài — nguồn dữ liệu duy nhất cho trang mục lục (index.html).
    Thêm bài mới: thêm một mục vào đúng nhóm bên dưới.
      path   : đường dẫn thư mục bài, tính từ gốc repo, kết thúc bằng "/"
-     thumb  : kiểu hình nhỏ trên thẻ (log, loop, columns, ring, doc, vector, fanin, btree, table, versions, lanes)
+     thumb  : kiểu hình nhỏ trên thẻ (log, loop, columns, ring, doc, vector, fanin, btree, table, versions, lanes, curves)
      color  : biến màu CSS làm điểm nhấn của thẻ
      added  : ngày đưa bài lên (YYYY-MM-DD)
    ========================================================== */
@@ -71,6 +71,19 @@ window.CATALOG = [
         title: "Tìm theo ý nghĩa trong hàng tỷ vector",
         desc: "Lịch sử, embedding và độ đo, ANN, index IVF và HNSW, kiến trúc, segment và flush, consistency level, tune recall và latency.",
         tags: ["vector", "ANN", "RAG"], sections: 13, sims: 10, added: "2026-12-19",
+      },
+    ],
+  },
+  {
+    id: "algorithm",
+    title: "Thuật toán",
+    desc: "Nền tảng để đánh giá và chọn thuật toán: bắt đầu từ trực giác đời thường, rồi tới ký hiệu, cách tính và mô phỏng đếm bước thật.",
+    items: [
+      {
+        path: "Algorithm/Complexity/", name: "Độ phức tạp thuật toán", thumb: "curves", color: "var(--c2)",
+        title: "Dữ liệu gấp đôi thì chương trình chậm đi bao nhiêu?",
+        desc: "Đếm bước thay vì bấm giờ, Big-O, Ω, Θ, các lớp từ O(1) tới O(n!), đọc độ phức tạp từ code, cây đệ quy và định lý Master, tốt nhất và xấu nhất, amortized, bộ nhớ, chọn thuật toán từ n.",
+        tags: ["Big-O", "algorithm", "complexity"], sections: 12, sims: 10, added: "2026-12-21",
       },
     ],
   },

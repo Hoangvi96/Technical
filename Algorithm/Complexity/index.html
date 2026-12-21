@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="complexity" data-page="complexity">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Độ phức tạp thuật toán · Big-O</title>
+<meta name="description" content="Độ phức tạp thuật toán: đếm bước thay vì bấm giờ, Big-O, Omega, Theta, các lớp O(1) tới O(n!), quy tắc tính từ code, đệ quy và định lý Master, trường hợp tốt nhất và xấu nhất, amortized, bộ nhớ, chọn thuật toán từ giới hạn n. Có mô phỏng tương tác.">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=41">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=40"></script>
+<script defer src="complexity.js?v=1"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>Độ phức tạp</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · Algorithm · Nền tảng</p>
+  <h1>Độ phức tạp thuật toán: khi dữ liệu lớn gấp đôi, chương trình chậm đi bao nhiêu?</h1>
+  <p class="lead">Một đoạn code chạy 5 ms với 1.000 dòng dữ liệu. Với 1 triệu dòng thì sao: 5 giây, 80 phút hay 150 năm? <b>Độ phức tạp</b> trả lời câu đó mà không cần chạy thử. Bài đi từ cách <b>đếm bước</b> thay cho bấm giờ, tới ký hiệu <b>Big-O</b>, các lớp tăng trưởng thường gặp, cách đọc độ phức tạp từ code và từ đệ quy, rồi tới <b>amortized</b>, bộ nhớ và cách chọn thuật toán từ giới hạn đề bài.</p>
+</header>
+
+<div class="summary">
+  <h3>Độ phức tạp trong một dòng</h3>
+  <div class="formula"><span class="a">đếm số bước</span> theo <span class="b">kích thước đầu vào n</span>, rồi chỉ giữ <span class="c">hạng tử lớn nhất</span></div>
+  <div class="flow">
+    <span class="box">O(1)</span><span class="arr anim">&lt;</span>
+    <span class="box">O(log n)</span><span class="arr anim">&lt;</span>
+    <span class="box">O(n)</span><span class="arr anim">&lt;</span>
+    <span class="box k">O(n log n)</span><span class="arr anim">&lt;</span>
+    <span class="box">O(n²)</span><span class="arr anim">&lt;</span>
+    <span class="box">O(2ⁿ)</span><span class="arr anim">&lt;</span>
+    <span class="box">O(n!)</span>
+  </div>
+</div>
+
+<div class="callout tip"><div class="icon">🕹️</div><div>
+<b>Cách học:</b> mỗi mục có một widget nhỏ. Widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình; widget có thanh kéo thì kéo <b>n</b> lên thật lớn và xem đường nào "bay" khỏi khung trước. Code ví dụ viết bằng Go.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="history" data-toc="0. Lịch sử"><span class="num">0</span>Lịch sử: từ ký hiệu của nhà toán học tới ngôn ngữ chung của lập trình viên</h2>
+<p>Chữ <b>O</b> có từ năm 1894: nhà toán học Paul Bachmann dùng nó trong lý thuyết số để nói "hàm này lớn cỡ chừng ấy, bỏ qua hằng số". Edmund Landau phổ biến nó, nên đôi khi gọi là <i>ký hiệu Landau</i>. Khi đó chưa có máy tính, O chỉ dùng để ước lượng sai số.</p>
+<p>Năm 1965, Juris Hartmanis và Richard Stearns viết bài <i>On the computational complexity of algorithms</i>: họ đo một bài toán "khó" bằng <b>số bước máy Turing cần</b>, tính theo độ dài đầu vào. Ngành <b>lý thuyết độ phức tạp</b> ra đời từ đó. Năm 1976, Donald Knuth đề xuất dùng thống nhất bộ ba <b>O, Ω, Θ</b> cho phân tích thuật toán, và cách viết ấy trở thành chuẩn trong sách giáo khoa tới nay.</p>
+<div class="widget" id="w-history">
+  <div class="widget-head"><span class="widget-title">Dòng thời gian</span></div>
+  <p class="widget-hint">Bấm vào từng mốc, hoặc bấm ▶ để tự chạy. Xanh dương là toán học, tím là lý thuyết độ phức tạp, xanh ngọc là các thuật toán làm thay đổi con số.</p>
+  <svg class="kf" viewBox="0 0 760 210"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="play">▶ Tự chạy</button>
+    <button class="btn" data-a="prev">← Trước</button>
+    <button class="btn" data-a="next">Sau →</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Đếm bước, không bấm giờ"><span class="num">1</span>Vì sao đếm bước thay vì bấm giờ?</h2>
+<p>Bấm giờ thì phụ thuộc quá nhiều thứ: máy nhanh hay chậm, ngôn ngữ gì, cache nóng hay nguội, máy đang chạy gì khác. Cùng một đoạn code, laptop và server cho hai con số khác nhau. Thứ <b>không đổi</b> giữa các máy là: <b>khi đầu vào lớn lên, số bước tăng theo kiểu nào</b>.</p>
+<p>Ví dụ đời thường: tìm tên "Minh" trong danh bạ 1.000 trang.</p>
+<div class="two">
+  <div class="pc cause"><b>📖 Lật từng trang</b><ul><li>Xui thì phải lật hết 1.000 trang.</li><li>Danh bạ dày gấp đôi → lật gấp đôi.</li><li>Số bước <b>tỉ lệ với n</b>: $O(n)$.</li></ul></div>
+  <div class="pc pro"><b>✂️ Mở giữa, bỏ một nửa</b><ul><li>Mở trang giữa, "Minh" đứng sau thì bỏ nửa đầu, cứ thế.</li><li>1.000 trang chỉ cần khoảng 10 lần mở.</li><li>Danh bạ dày gấp đôi → chỉ thêm <b>1 lần</b>: $O(\log n)$.</li></ul></div>
+</div>
+
+<div class="widget" id="w_search">
+  <div class="widget-head"><span class="widget-title">Lật từng trang và mở giữa</span></div>
+  <p class="widget-hint">Chọn số trang và vị trí cần tìm, bấm <b>▶ Chạy</b>. Mỗi tô màu là một bước. So số bước của hai cách, rồi tăng n lên 1.000.000.</p>
+</div>
+
+<div class="callout key"><div class="icon">🔑</div><div>
+Phân tích độ phức tạp là đếm <b>số thao tác cơ bản</b> (một phép so sánh, một phép cộng, một lần đọc phần tử) dưới dạng hàm của <b>n</b>, kích thước đầu vào. n là gì tùy bài: số phần tử mảng, số ký tự chuỗi, số đỉnh và cạnh của đồ thị.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Big-O, Ω, Θ"><span class="num">2</span>Big-O, Big-Omega, Big-Theta</h2>
+<p>Đếm chính xác thường ra một biểu thức lộn xộn, ví dụ $T(n) = 3n^2 + 5n + 20$. Khi n lớn, $3n^2$ lấn át tất cả; hằng số 3 thì đổi theo máy và ngôn ngữ. Nên ta chỉ nói: <b>T(n) tăng cỡ $n^2$</b>, viết $T(n) = O(n^2)$.</p>
+<p>Định nghĩa chính xác: $f(n) = O(g(n))$ nếu có hằng số $c &gt; 0$ và $n_0$ sao cho</p>
+$$f(n) \le c \cdot g(n) \quad \text{với mọi } n \ge n_0$$
+<p>Nghĩa là <b>từ một lúc nào đó trở đi</b>, $f$ bị kẹp dưới $c \cdot g$. Phần đầu (n nhỏ) không tính.</p>
+<div class="scroll"><table class="t">
+<tr><th>Ký hiệu</th><th>Nghĩa</th><th>Ví von</th></tr>
+<tr><td>$f = O(g)$</td><td>$f$ <b>không lớn hơn</b> $g$ (chặn trên)</td><td>"tối đa cỡ chừng này"</td></tr>
+<tr><td>$f = \Omega(g)$</td><td>$f$ <b>không nhỏ hơn</b> $g$ (chặn dưới)</td><td>"ít nhất cỡ chừng này"</td></tr>
+<tr><td>$f = \Theta(g)$</td><td>vừa $O$ vừa $\Omega$: <b>đúng cỡ</b> $g$</td><td>"chính xác cỡ chừng này"</td></tr>
+</table></div>
+
+<div class="widget" id="w_bigo">
+  <div class="widget-head"><span class="widget-title">Kẹp f(n) = 3n² + 5n + 20 bằng c·n²</span></div>
+  <p class="widget-hint">Kéo <b>c</b>. Vùng đỏ là nơi f(n) vượt c·n². Tìm c nhỏ nhất để từ một điểm n₀ trở đi không còn đỏ. Bật "chặn dưới" để xem Ω.</p>
+</div>
+
+<div class="callout info"><div class="icon">💬</div><div>
+Trong thực tế, khi lập trình viên nói "thuật toán này O(n log n)" họ thường ngầm hiểu <b>Θ</b>, tức là chặn chặt. Về lý thuyết, tìm tuyến tính cũng "là" $O(n^2)$ (vì $n \le n^2$), nhưng nói vậy vô ích. Khi phân tích, hãy đưa ra chặn <b>chặt nhất</b> có thể.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Các lớp tăng trưởng"><span class="num">3</span>Các lớp tăng trưởng thường gặp</h2>
+<div class="scroll"><table class="t">
+<tr><th>Lớp</th><th>Tên gọi</th><th>Ví dụ</th><th>n gấp đôi thì…</th></tr>
+<tr><td>$O(1)$</td><td>hằng số</td><td>đọc <code>a[i]</code>, tra <code>map</code></td><td>không đổi</td></tr>
+<tr><td>$O(\log n)$</td><td>logarit</td><td>tìm nhị phân, thao tác trên cây cân bằng</td><td>thêm 1 bước</td></tr>
+<tr><td>$O(n)$</td><td>tuyến tính</td><td>duyệt mảng, tính tổng</td><td>gấp đôi</td></tr>
+<tr><td>$O(n \log n)$</td><td>tuyến tính-log</td><td>merge sort, heap sort, <code>sort.Slice</code></td><td>hơn gấp đôi một chút</td></tr>
+<tr><td>$O(n^2)$</td><td>bậc hai</td><td>hai vòng lặp lồng, bubble sort</td><td>gấp 4</td></tr>
+<tr><td>$O(n^3)$</td><td>bậc ba</td><td>nhân ma trận thường, Floyd–Warshall</td><td>gấp 8</td></tr>
+<tr><td>$O(2^n)$</td><td>mũ</td><td>duyệt mọi tập con</td><td><b>bình phương</b> số bước</td></tr>
+<tr><td>$O(n!)$</td><td>giai thừa</td><td>thử mọi hoán vị (người bán hàng, vét cạn)</td><td>không cứu được</td></tr>
+</table></div>
+
+<div class="widget" id="w_growth">
+  <div class="widget-head"><span class="widget-title">Cuộc đua tăng trưởng</span></div>
+  <p class="widget-hint">Kéo <b>n</b>, bấm vào tên một lớp để ẩn/hiện. Đổi sang <b>thang log</b> để thấy cả 7 đường trên cùng một hình. Bảng bên dưới giả sử máy chạy <b>1 tỷ bước mỗi giây</b>.</p>
+</div>
+
+<div class="callout warn"><div class="icon">⚠️</div><div>
+Hãy nhìn cột "n = 100" của $2^n$: khoảng $10^{30}$ bước, tức là <b>hàng nghìn tỷ tỷ năm</b> dù máy nhanh gấp triệu lần. Không phần cứng nào cứu được thuật toán mũ; chỉ có <b>thuật toán tốt hơn</b> mới cứu được.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Đọc độ phức tạp từ code"><span class="num">4</span>Đọc độ phức tạp từ code</h2>
+<p>Không cần đếm chính xác từng phép. Năm quy tắc dưới đây đủ cho phần lớn code hằng ngày:</p>
+<div class="cards">
+  <div class="card"><div class="ic">✂️</div><b>Bỏ hằng số</b><span class="muted">$O(3n) = O(n)$, $O(n/2) = O(n)$. Hằng số phụ thuộc máy, không phụ thuộc thuật toán.</span></div>
+  <div class="card"><div class="ic">👑</div><b>Giữ hạng tử lớn nhất</b><span class="muted">$O(n^2 + n + 100) = O(n^2)$. Khi n lớn, hạng tử nhỏ không đáng kể.</span></div>
+  <div class="card"><div class="ic">➕</div><b>Tuần tự thì cộng</b><span class="muted">Một vòng $O(n)$ rồi một vòng $O(m)$: $O(n + m)$. Nếu cùng n thì vẫn $O(n)$.</span></div>
+  <div class="card"><div class="ic">✖️</div><b>Lồng nhau thì nhân</b><span class="muted">Vòng $n$ chứa vòng $m$: $O(n \cdot m)$. Hai vòng cùng n: $O(n^2)$.</span></div>
+  <div class="card"><div class="ic">➗</div><b>Chia đôi thì log</b><span class="muted">Biến chạy <code>i *= 2</code> hoặc <code>n /= 2</code>: số vòng là $\log_2 n$.</span></div>
+</div>
+
+<div class="widget" id="w_code">
+  <div class="widget-head"><span class="widget-title">Đếm phép trong từng đoạn code</span></div>
+  <p class="widget-hint">Chọn một đoạn code và kéo n. Bộ đếm chạy thật đoạn code đó và đếm số lần dòng trong cùng được thực thi, rồi so với công thức.</p>
+</div>
+
+<div class="callout key"><div class="icon">🪤</div><div>
+<b>Vòng lặp ẩn:</b> một dòng code không có nghĩa là một bước. <code>slices.Contains(list, x)</code>, <code>strings.Index</code>, <code>append(a[:i], a[i+1:]...)</code>, <code>s += "x"</code> với chuỗi đều là $O(n)$. Đặt chúng trong một vòng lặp là có ngay $O(n^2)$ mà không thấy hai vòng <code>for</code> nào.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Đệ quy & định lý Master"><span class="num">5</span>Đệ quy: vẽ cây rồi cộng từng tầng</h2>
+<p>Với hàm đệ quy, viết <b>công thức truy hồi</b> rồi vẽ <b>cây đệ quy</b>. Merge sort chia mảng làm đôi, sắp hai nửa, rồi trộn mất $n$ bước:</p>
+$$T(n) = 2\,T(n/2) + n$$
+<p>Mỗi tầng của cây tổng cộng làm $n$ việc, cây cao $\log_2 n$ tầng, nên tổng là $n \log n$.</p>
+
+<div class="widget" id="w_tree">
+  <div class="widget-head"><span class="widget-title">Cây đệ quy: merge sort và Fibonacci ngây thơ</span></div>
+  <p class="widget-hint">Chọn công thức. Mỗi ô là một lần gọi hàm, số trong ô là việc làm ở lần gọi đó. Cột bên phải cộng việc theo từng tầng.</p>
+</div>
+
+<p>Với dạng tổng quát $T(n) = a\,T(n/b) + f(n)$ (chia làm $a$ bài con, mỗi bài nhỏ đi $b$ lần), <b>định lý Master</b> cho kết quả ngay bằng cách so $f(n)$ với $n^{\log_b a}$:</p>
+<div class="scroll"><table class="t">
+<tr><th>Trường hợp</th><th>Kết quả</th><th>Ví dụ</th></tr>
+<tr><td>$f(n)$ nhỏ hơn $n^{\log_b a}$: lá thắng</td><td>$\Theta(n^{\log_b a})$</td><td>$T = 8T(n/2) + n^2$ → $\Theta(n^3)$</td></tr>
+<tr><td>$f(n)$ bằng cỡ $n^{\log_b a}$: hòa</td><td>$\Theta(n^{\log_b a} \log n)$</td><td>merge sort $2T(n/2)+n$ → $\Theta(n \log n)$; tìm nhị phân $T(n/2)+1$ → $\Theta(\log n)$</td></tr>
+<tr><td>$f(n)$ lớn hơn $n^{\log_b a}$: gốc thắng</td><td>$\Theta(f(n))$</td><td>$T = 2T(n/2) + n^2$ → $\Theta(n^2)$</td></tr>
+</table></div>
+<div class="callout ok"><div class="icon">🧠</div><div>
+Fibonacci ngây thơ $T(n) = T(n-1) + T(n-2) + 1$ không có dạng Master, và cây của nó gần như nhân đôi mỗi tầng: $O(2^n)$ (chính xác hơn là $O(1{,}618^n)$). Thêm một <b>map nhớ kết quả</b> (memoization) thì mỗi giá trị chỉ tính một lần: còn $O(n)$. Đó là ý tưởng của quy hoạch động.
+</div></div>
+<pre class="code"><span class="c">// O(2^n): fib(40) gọi hàm hơn 300 triệu lần</span>
+<span class="k">func</span> fib(n <span class="k">int</span>) <span class="k">int</span> {
+    <span class="k">if</span> n &lt; <span class="n">2</span> { <span class="k">return</span> n }
+    <span class="k">return</span> fib(n-<span class="n">1</span>) + fib(n-<span class="n">2</span>)
+}
+
+<span class="c">// O(n): mỗi n chỉ tính một lần</span>
+<span class="k">func</span> fibMemo(n <span class="k">int</span>, memo <span class="k">map</span>[<span class="k">int</span>]<span class="k">int</span>) <span class="k">int</span> {
+    <span class="k">if</span> n &lt; <span class="n">2</span> { <span class="k">return</span> n }
+    <span class="k">if</span> v, ok := memo[n]; ok { <span class="k">return</span> v }
+    memo[n] = fibMemo(n-<span class="n">1</span>, memo) + fibMemo(n-<span class="n">2</span>, memo)
+    <span class="k">return</span> memo[n]
+}</pre>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tốt nhất, trung bình, xấu nhất"><span class="num">6</span>Trường hợp tốt nhất, trung bình, xấu nhất</h2>
+<p>Cùng một thuật toán, cùng n, số bước có thể khác hẳn tùy <b>dữ liệu cụ thể</b>. Tìm tuyến tính gặp phần tử ở ô đầu thì 1 bước, ở cuối thì n bước. Vì vậy người ta nói rõ đang nói trường hợp nào:</p>
+<div class="scroll"><table class="t">
+<tr><th>Thuật toán</th><th>Tốt nhất</th><th>Trung bình</th><th>Xấu nhất</th><th>Xấu nhất xảy ra khi</th></tr>
+<tr><td>Tìm tuyến tính</td><td>$O(1)$</td><td>$O(n)$</td><td>$O(n)$</td><td>không có, hoặc ở cuối</td></tr>
+<tr><td>Insertion sort</td><td>$O(n)$</td><td>$O(n^2)$</td><td>$O(n^2)$</td><td>mảng sắp ngược</td></tr>
+<tr><td>Quicksort</td><td>$O(n \log n)$</td><td>$O(n \log n)$</td><td>$O(n^2)$</td><td>pivot luôn là min/max</td></tr>
+<tr><td>Hash map (tra)</td><td>$O(1)$</td><td>$O(1)$</td><td>$O(n)$</td><td>mọi key rơi vào một bucket</td></tr>
+<tr><td>Merge sort</td><td>$O(n \log n)$</td><td>$O(n \log n)$</td><td>$O(n \log n)$</td><td>(không đổi)</td></tr>
+</table></div>
+
+<div class="widget" id="w_quick">
+  <div class="widget-head"><span class="widget-title">Quicksort: chọn pivot tốt và pivot tệ</span></div>
+  <p class="widget-hint">Chọn kiểu dữ liệu và cách chọn pivot rồi bấm <b>▶ Chạy</b>. Mỗi hàng là một tầng phân hoạch. Mảng đã sắp + pivot là phần tử đầu = cây lệch hẳn một phía.</p>
+</div>
+
+<div class="callout warn"><div class="icon">🛡️</div><div>
+Với hệ thống nhận dữ liệu từ người ngoài, <b>trường hợp xấu nhất là trường hợp kẻ tấn công chọn</b>. Hash flooding (gửi hàng nghìn key cùng bucket) từng làm sập nhiều web server năm 2011; Go và các ngôn ngữ khác vì thế dùng <b>hash có seed ngẫu nhiên</b>. Thư viện sort chuẩn của Go (pdqsort) cũng tự chuyển sang heap sort khi thấy quicksort đi xấu, để giữ $O(n \log n)$.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Amortized"><span class="num">7</span>Amortized: trả góp chi phí</h2>
+<p><code>append</code> vào slice Go thường là $O(1)$, nhưng khi hết chỗ, Go cấp mảng mới lớn gấp đôi (với slice nhỏ) và <b>chép toàn bộ</b> sang: lần đó tốn $O(n)$. Vậy <code>append</code> là $O(1)$ hay $O(n)$?</p>
+<p>Câu trả lời: <b>$O(1)$ amortized</b>. Lần chép đắt chỉ xảy ra ở 1, 2, 4, 8, 16… phần tử, nên tổng chi phí chép sau $n$ lần append là $1 + 2 + 4 + \dots + n &lt; 2n$. Chia đều ra, mỗi lần append tốn chưa tới 3 đơn vị.</p>
+
+<div class="widget" id="w_amort">
+  <div class="widget-head"><span class="widget-title">append vào slice: nhân đôi và cộng thêm cố định</span></div>
+  <p class="widget-hint">Bấm <b>+1</b> hoặc <b>+16</b> để append. Cột cao là lần phải chép cả mảng. Đổi chiến lược sang "cộng thêm 4 ô" để thấy vì sao phải <b>nhân</b> chứ không <b>cộng</b>.</p>
+</div>
+
+<div class="callout info"><div class="icon">💡</div><div>
+Amortized khác <b>trung bình</b>: trung bình là kỳ vọng trên dữ liệu ngẫu nhiên; amortized là bảo đảm cho <b>mọi</b> chuỗi thao tác, không cần may mắn. Nếu biết trước kích thước, <code>make([]T, 0, n)</code> bỏ luôn các lần chép.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Độ phức tạp bộ nhớ"><span class="num">8</span>Độ phức tạp bộ nhớ</h2>
+<p>Bộ nhớ cũng phân tích y như thời gian: đếm <b>bộ nhớ phụ</b> (ngoài đầu vào) cần dùng theo n. Thường phải đổi chác giữa hai thứ:</p>
+<div class="scroll"><table class="t">
+<tr><th>Bài toán</th><th>Cách A</th><th>Cách B</th></tr>
+<tr><td>Mảng có phần tử trùng không?</td><td>Hai vòng lặp: thời gian $O(n^2)$, bộ nhớ $O(1)$</td><td>Một <code>map</code>: thời gian $O(n)$, bộ nhớ $O(n)$</td></tr>
+<tr><td>Fibonacci thứ n</td><td>Memo map: $O(n)$ thời gian, $O(n)$ bộ nhớ</td><td>Giữ 2 biến: $O(n)$ thời gian, $O(1)$ bộ nhớ</td></tr>
+<tr><td>Sắp xếp</td><td>Merge sort: cần mảng phụ $O(n)$</td><td>Heap sort: tại chỗ $O(1)$, nhưng chậm hơn vì cache</td></tr>
+</table></div>
+<div class="callout key"><div class="icon">📚</div><div>
+<b>Đệ quy cũng tốn bộ nhớ</b>: mỗi lần gọi chiếm một khung trên stack. Đệ quy sâu $n$ tầng là $O(n)$ bộ nhớ dù không tạo slice nào. Quicksort đệ quy vào nửa nhỏ trước để giữ stack ở $O(\log n)$. Goroutine Go có stack tự lớn nên ít khi tràn, nhưng vẫn tốn RAM.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Đua sắp xếp"><span class="num">9</span>Đua sắp xếp: O(n²) và O(n log n) ngoài đời</h2>
+<p>Lý thuyết nói $n^2$ thua $n \log n$. Widget dưới chạy <b>thật</b> ba thuật toán trên cùng một mảng ngẫu nhiên và đếm số phép so sánh. Hãy để ý: ở n nhỏ, insertion sort không thua kém gì, thậm chí thắng nhờ đơn giản. Đó là lý do các thư viện sort thật dùng insertion sort cho đoạn nhỏ (khoảng dưới 12–16 phần tử).</p>
+
+<div class="widget" id="w_race">
+  <div class="widget-head"><span class="widget-title">Bubble, insertion, merge: ai so sánh ít hơn?</span></div>
+  <p class="widget-hint">Kéo n, bấm <b>▶ Đua</b>. Thanh dài là số phép so sánh đã làm; mỗi khung hình mọi thuật toán được làm cùng một số phép.</p>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s10" data-toc="10. Chọn thuật toán từ n"><span class="num">10</span>Từ giới hạn n đoán ra thuật toán cần dùng</h2>
+<p>Một máy bình thường làm cỡ <b>$10^8$ thao tác đơn giản mỗi giây</b> (Go, C++, Java). Biết n tối đa và thời gian cho phép, ta biết ngay độ phức tạp nào chấp nhận được, trước khi viết dòng code nào. Đây là mẹo quen thuộc khi luyện thuật toán, và cũng dùng được khi ước lượng một job batch hay một API.</p>
+<div class="scroll"><table class="t">
+<tr><th>n tối đa</th><th>Độ phức tạp chạy kịp trong ~1 giây</th><th>Thường là</th></tr>
+<tr><td>≤ 10–11</td><td>$O(n!)$</td><td>thử mọi hoán vị</td></tr>
+<tr><td>≤ 20–25</td><td>$O(2^n)$, $O(2^n \cdot n)$</td><td>duyệt tập con, quy hoạch động trên bitmask</td></tr>
+<tr><td>≤ 500</td><td>$O(n^3)$</td><td>Floyd–Warshall, quy hoạch động 3 chiều</td></tr>
+<tr><td>≤ 5.000–10.000</td><td>$O(n^2)$</td><td>hai vòng lặp, quy hoạch động 2 chiều</td></tr>
+<tr><td>≤ $10^6$</td><td>$O(n \log n)$</td><td>sort, heap, cây phân đoạn, tìm nhị phân</td></tr>
+<tr><td>≤ $10^8$</td><td>$O(n)$</td><td>một lần duyệt, hai con trỏ, hash map</td></tr>
+<tr><td>lớn hơn</td><td>$O(\log n)$ hoặc $O(1)$</td><td>công thức, tìm nhị phân trên kết quả</td></tr>
+</table></div>
+
+<div class="widget" id="w_budget">
+  <div class="widget-head"><span class="widget-title">Máy tính ngân sách thời gian</span></div>
+  <p class="widget-hint">Kéo n (theo thang log) và thời gian cho phép. Mỗi thanh là thời gian ước tính của một lớp; xanh là kịp, đỏ là không kịp.</p>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s11" data-toc="11. Cạm bẫy"><span class="num">11</span>Những điều Big-O không nói</h2>
+<div class="cards">
+  <div class="card"><div class="ic">🐘</div><b>Hằng số vẫn có thật</b><span class="muted">$100n$ chậm hơn $n^2$ khi $n &lt; 100$. Big-O chỉ nói về n lớn; với n nhỏ, cách đơn giản thường thắng.</span></div>
+  <div class="card"><div class="ic">🧊</div><b>Cache quan trọng</b><span class="muted">Duyệt slice liên tục nhanh hơn duyệt linked list cùng $O(n)$ nhiều lần, vì CPU đọc trước được dữ liệu kề nhau.</span></div>
+  <div class="card"><div class="ic">🌐</div><b>I/O lấn át CPU</b><span class="muted">Một vòng $O(n)$ gọi database mỗi lần (N+1 query) chậm hơn rất nhiều một thuật toán $O(n^2)$ chạy trong RAM.</span></div>
+  <div class="card"><div class="ic">🎲</div><b>"O(1)" của map là trung bình</b><span class="muted">Bảo đảm nhờ hàm băm tốt và resize; xấu nhất vẫn có thể là $O(n)$.</span></div>
+  <div class="card"><div class="ic">🔢</div><b>n có thể là nhiều biến</b><span class="muted">Đồ thị là $O(V + E)$, ghép hai chuỗi là $O(n + m)$. Gộp hết thành "n" dễ đánh giá sai.</span></div>
+  <div class="card"><div class="ic">📏</div><b>Đo lại khi nghi ngờ</b><span class="muted">Big-O để chọn hướng; <code>go test -bench</code> và pprof để quyết định cuối cùng.</span></div>
+</div>
+<pre class="code"><span class="c">// Trông như O(n), thật ra là O(n²): mỗi lần += tạo chuỗi mới và chép lại toàn bộ</span>
+s := <span class="s">""</span>
+<span class="k">for</span> _, w := <span class="k">range</span> words {
+    s += w
+}
+
+<span class="c">// O(n): strings.Builder nối vào một buffer tự lớn dần (amortized O(1) mỗi lần)</span>
+<span class="k">var</span> b strings.Builder
+<span class="k">for</span> _, w := <span class="k">range</span> words {
+    b.WriteString(w)
+}
+s = b.String()</pre>
+
+<!-- ======================================================= -->
+<div class="summary">
+<h3>8 điều cần nhớ</h3>
+<ol style="margin:0;padding-left:20px">
+<li>Độ phức tạp đo <b>số bước tăng thế nào khi n tăng</b>, không đo giây.</li>
+<li>$O$ là chặn trên, $\Omega$ là chặn dưới, $\Theta$ là chặn chặt; bỏ hằng số, giữ hạng tử lớn nhất.</li>
+<li>Thứ tự cần thuộc: $1 &lt; \log n &lt; n &lt; n \log n &lt; n^2 &lt; 2^n &lt; n!$.</li>
+<li>Từ code: tuần tự thì <b>cộng</b>, lồng nhau thì <b>nhân</b>, chia đôi thì <b>log</b>; coi chừng vòng lặp ẩn trong hàm thư viện.</li>
+<li>Đệ quy: viết công thức truy hồi, vẽ cây, cộng từng tầng; dạng $aT(n/b)+f(n)$ thì dùng định lý Master.</li>
+<li>Nói rõ <b>tốt nhất / trung bình / xấu nhất</b>; với dữ liệu từ bên ngoài, hãy lo trường hợp xấu nhất.</li>
+<li><b>Amortized</b>: thỉnh thoảng đắt nhưng chia đều vẫn rẻ (append, map resize, strings.Builder).</li>
+<li>Ước lượng nhanh: cỡ $10^8$ bước/giây; từ n tối đa suy ra độ phức tạp chấp nhận được.</li>
+</ol>
+</div>
+<div class="callout ok"><div class="icon">🎯</div><div>
+<b>Nếu chỉ nhớ một câu:</b> trước khi tối ưu từng dòng, hãy hỏi "nếu dữ liệu lớn gấp 10 lần thì code này chậm đi bao nhiêu lần?". Gấp 10 là $O(n)$, gấp 100 là $O(n^2)$, còn nếu không trả lời được thì đó chính là chỗ cần đọc lại.
+</div></div>
+
+<footer class="page">
+Nguồn: Cormen, Leiserson, Rivest, Stein, <i>Introduction to Algorithms</i> (chương 2–4, 17) ·
+Hartmanis &amp; Stearns, <i>On the computational complexity of algorithms</i> (1965) ·
+Knuth, <i>Big Omicron and big Omega and big Theta</i> (1976) ·
+<a href="https://go.dev/blog/slices-intro">Go Blog: Slices</a> ·
+<a href="https://www.bigocheatsheet.com/">Big-O Cheat Sheet</a>.
+Hình và widget được vẽ bằng code; số bước trong mô phỏng được đếm thật, thời gian là ước lượng.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>

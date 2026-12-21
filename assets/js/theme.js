@@ -39,6 +39,7 @@
     home: ["partition = hash(key) mod N", "slot = CRC16(key) mod 16384", "R + W > RF", "HW = min LEO(ISR)", "w: \"majority\"",
       "cos θ = a·b / ‖a‖‖b‖", "granule = 8192 rows", "go f()", "ch <- v", "lag = LEO − committed"],
     trino: ["SELECT … FROM mongodb.shop.orders", "JOIN postgresql.public.users", "EXPLAIN (TYPE DISTRIBUTED)", "coordinator → workers", "split → task → stage", "nextUri", "dynamic filtering", "BROADCAST vs PARTITIONED", "hash(key) mod N", "catalog.schema.table"],
+    complexity: ["f(n) ≤ c·g(n), ∀n ≥ n₀", "T(n) = 2T(n/2) + n", "O(n log n)", "log₂ 10⁶ ≈ 20", "1 + 2 + 4 + … + n < 2n", "Θ(n^{log_b a})", "O(1) < O(log n) < O(n)", "n! ≈ √(2πn)(n/e)^{n}", "10^{8} ops/s", "φ^{n}, φ ≈ 1,618"],
     golang: ["go f()", "ch <- v", "v := <-ch", "G · M · P", "GOMAXPROCS = NumCPU", "select { case <-ctx.Done() }", "wg.Wait()", "go mod tidy", "stack ≈ 2 KB → grows", "make(chan T, n)"],
   };
   const SLOTS = [[110, 150, -6, 36], [1080, 120, 4, 44], [960, 430, -3, 32], [150, 640, 3, 34], [1080, 790, -5, 34],

@@ -15,6 +15,7 @@ Các bài giải thích kỹ thuật bằng tiếng Việt, mỗi bài là một
 | [ScyllaDB](Database/ScyllaDB/) | shard-per-core, token ring, mức nhất quán, LSM, compaction, tombstone, repair |
 | [MongoDB](Database/MongoDB/) | mô hình document, WiredTiger, index và quy tắc ESR, aggregation, replica set, sharding |
 | [Milvus](Database/Milvus/) | embedding, độ đo, IVF, PQ, HNSW, hybrid search, kiến trúc, mức nhất quán |
+| [Độ phức tạp thuật toán](Algorithm/Complexity/) | đếm bước, Big-O/Ω/Θ, các lớp tăng trưởng, đọc từ code, đệ quy và định lý Master, amortized, bộ nhớ, chọn thuật toán từ n |
 | [Golang](Golang/) | goroutine, channel, bộ lập lịch, đồng thời vs song song, go mod |
 
 ## Xem trên máy
@@ -45,6 +46,7 @@ assets/
   vendor/katex/                KaTeX (MIT)
 index.html                     trang mục lục
 Database/<Tên>/                index.html + <tên>.css + <tên>.js của từng bài
+Algorithm/<Tên>/               các bài thuật toán, cùng cấu trúc
 Golang/
 ```
 
