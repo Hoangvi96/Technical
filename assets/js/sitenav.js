@@ -24,13 +24,21 @@
     }).join("");
     const total = groups.reduce((s, g) => s + g.items.length, 0);
     const body = `<ol class="sn-tree">${tree}</ol><a class="sn-home" href="${esc(root)}">← Trang mục lục · ${total} bài</a>`;
-    // cột phải
+    // cột phải: hàng có hình nhỏ (thumbs.js), chia nhóm
+    const th = window.thumbSVG || (() => "");
+    const railTree = groups.map((g, i) => `<li class="sr-g" style="--g:${DOT[i % DOT.length]}"><a class="sr-gh" href="${esc(root)}#${esc(g.id)}">${esc(g.title)}</a><ol>` +
+      g.items.map(it => {
+        const cur = here.endsWith("/" + it.path);
+        const inner = `<span class="rail-thumb">${th(it.thumb)}</span><span class="rail-txt">${esc(it.name)}</span>`;
+        return cur ? `<li class="cur" aria-current="page" style="--k:${esc(it.color)}"><span class="rail-item">${inner}</span></li>`
+          : `<li style="--k:${esc(it.color)}"><a class="rail-item" href="${esc(root + it.path)}" title="${esc(it.title)}">${inner}</a></li>`;
+      }).join("") + "</ol></li>").join("");
     const rail = document.createElement("aside");
     rail.className = "rail sitenav"; rail.setAttribute("aria-label", "Các bài viết");
-    rail.innerHTML = `<h4>Các bài viết</h4>${body}`;
+    rail.innerHTML = `<h4>Các bài viết</h4><ol class="sr-tree">${railTree}</ol><a class="sn-home" href="${esc(root)}">← Trang mục lục · ${total} bài</a>`;
     layout.appendChild(rail); layout.classList.add("has-rail");
     const c = rail.querySelector("li.cur");
-    if (c) requestAnimationFrame(() => { rail.scrollTop = Math.max(0, c.offsetTop - rail.clientHeight / 2); });
+    if (c) requestAnimationFrame(() => { rail.scrollTop = Math.max(0, c.offsetTop - rail.clientHeight / 2 + c.offsetHeight / 2); });
     // cuối mục lục trái (màn hình hẹp)
     if (toc) {
       const d = document.createElement("details");
