@@ -2,7 +2,7 @@
    Danh sách bài — nguồn dữ liệu duy nhất cho trang mục lục (index.html).
    Thêm bài mới: thêm một mục vào đúng nhóm bên dưới.
      path   : đường dẫn thư mục bài, tính từ gốc repo, kết thúc bằng "/"
-     thumb  : kiểu hình nhỏ trên thẻ (log, loop, columns, ring, doc, vector, fanin, btree, table, lanes)
+     thumb  : kiểu hình nhỏ trên thẻ (log, loop, columns, ring, doc, vector, fanin, btree, table, versions, lanes)
      color  : biến màu CSS làm điểm nhấn của thẻ
      added  : ngày đưa bài lên (YYYY-MM-DD)
    ========================================================== */
@@ -41,6 +41,12 @@ window.CATALOG = [
         title: "Database quan hệ quen thuộc của web",
         desc: "Lịch sử, kiến trúc, InnoDB và clustered index, B+tree và EXPLAIN, buffer pool và redo log, MVCC, isolation và lock, binlog và replication.",
         tags: ["SQL", "relational", "InnoDB"], sections: 13, sims: 10, added: "2026-12-22",
+      },
+      {
+        path: "Database/PostgreSQL/", name: "PostgreSQL", thumb: "versions", color: "var(--c1)",
+        title: "Database quan hệ đa năng, mở rộng bằng extension",
+        desc: "Lịch sử từ Berkeley, mỗi kết nối một process, heap và index, MVCC và VACUUM, các loại index, EXPLAIN, JSONB, WAL, replication, partitioning.",
+        tags: ["SQL", "relational", "MVCC"], sections: 14, sims: 10, added: "2026-12-22",
       },
       {
         path: "Database/MSSQL/", name: "SQL Server", thumb: "btree", color: "var(--c4)",

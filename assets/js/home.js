@@ -46,6 +46,10 @@
         P.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="${near.includes(i) ? "var(--k)" : "var(--muted)"}" opacity="${near.includes(i) ? 1 : 0.4}"/>`).join("") +
         `<circle cx="${q[0]}" cy="${q[1]}" r="6" fill="none" stroke="var(--k)" stroke-width="3"/>`;
     },
+    // các phiên bản của một dòng (MVCC): bản cũ mờ dần
+    versions: () => [0, 1, 2].map(i => `<rect x="${18 + i * 14}" y="${16 + i * 22}" width="76" height="18" rx="4" fill="var(--k)" opacity="${[.25, .5, 1][i]}"/>` +
+      (i < 2 ? `<path d="M${56 + i * 14} ${34 + i * 22}v4" stroke="var(--k)" stroke-width="2" opacity=".6"/>` : "")).join("") +
+      `<text x="66" y="94" text-anchor="middle" font-family="var(--mono)" font-size="9" fill="var(--muted)">xmin · xmax</text>`,
     // cây B-tree: gốc, nhánh, lá
     btree: () => `<rect x="50" y="10" width="32" height="16" rx="4" fill="var(--k)"/>` +
       [22, 66, 110].map(x => `<path d="M66 26L${x} 46" stroke="var(--k)" stroke-width="2" opacity=".6"/><rect x="${x - 16}" y="46" width="32" height="14" rx="4" fill="var(--k)" opacity=".55"/>`).join("") +

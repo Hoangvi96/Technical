@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="postgres" data-page="postgres">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>PostgreSQL · Database quan hệ mã nguồn mở</title>
+<meta name="description" content="PostgreSQL: lịch sử từ Berkeley, kiến trúc process, heap và index, MVCC và VACUUM, các loại index, EXPLAIN, JSONB, WAL, replication, partitioning. Có mô phỏng tương tác.">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=40">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=40"></script>
+<script defer src="postgres.js?v=40"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>PostgreSQL</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · Database · Relational Database</p>
+  <h1>PostgreSQL: heap, MVCC, VACUUM và WAL</h1>
+  <p class="lead">Database quan hệ mã nguồn mở "đa năng": SQL chuẩn và chặt, kiểu dữ liệu phong phú (<b>jsonb</b>, mảng, range), cắm thêm <b>extension</b>. Cách nó lưu và sửa dữ liệu <b>khác hẳn</b> MySQL và SQL Server: mỗi kết nối là một process, bảng là heap, UPDATE tạo dòng mới và cần <b>VACUUM</b> dọn rác.</p>
+</header>
+
+<div class="summary">
+  <h3>PostgreSQL trong một dòng</h3>
+  <div class="formula"><span class="a">🐘 1 kết nối = 1 process</span> + <span class="b">📦 Heap + MVCC (VACUUM dọn)</span> + <span class="c">📜 WAL → standby</span></div>
+  <div class="flow">
+    <span class="box">💬 SQL</span><span class="arr anim">→</span>
+    <span class="box">🔌 Backend process</span><span class="arr anim">→</span>
+    <span class="box k">🧭 Planner (thống kê)</span><span class="arr anim">→</span>
+    <span class="box">⚙️ Executor</span><span class="arr anim">→</span>
+    <span class="box">🧠 Shared buffers</span><span class="arr anim">→</span>
+    <span class="box">📜 WAL + 💾 heap</span>
+  </div>
+</div>
+
+<div class="callout tip"><div class="icon">🕹️</div><div>
+<b>Cách học:</b> giống các bài MySQL và SQL Server. Widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích dưới hình; widget có thanh kéo thì kéo thử các giá trị cực đoan. Bài nhấn vào chỗ PostgreSQL <b>khác</b> hai hệ kia.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="history" data-toc="0. Lịch sử"><span class="num">0</span>Lịch sử: từ phòng thí nghiệm Berkeley tới database "đa năng"</h2>
+<p>Đầu thập niên 1970, Michael Stonebraker và Eugene Wong ở Đại học California, Berkeley xây <b>Ingres</b>, một trong những database quan hệ đầu tiên. Nhiều người từ dự án Ingres về sau lập ra các công ty database thương mại, trong đó có Sybase, tổ tiên của SQL Server.</p>
+<p>Năm 1986 Stonebraker bắt đầu dự án kế tiếp, <b>POSTGRES</b> (nghĩa là "sau Ingres"), nhắm vào chỗ database quan hệ thời đó còn yếu: cho người dùng tự định nghĩa kiểu dữ liệu, hàm và toán tử. Ý tưởng "mở rộng được" này là lý do PostgreSQL ngày nay có JSONB, PostGIS, pgvector. Năm 1994 hai sinh viên thay ngôn ngữ POSTQUEL bằng SQL, ra <b>Postgres95</b>, và năm 1996 dự án đổi tên thành <b>PostgreSQL</b>.</p>
+<p>Khác MySQL hay SQL Server, PostgreSQL không thuộc công ty nào: một nhóm phát triển toàn cầu phát hành mỗi năm một bản lớn, theo giấy phép PostgreSQL rất thoáng. Sau streaming replication (9.0, 2010) và JSONB (9.4, 2014), nó thành database quan hệ được nhiều đội mới chọn làm mặc định.</p>
+<div class="widget" id="w-history">
+  <div class="widget-head"><span class="widget-title">Dòng thời gian của PostgreSQL</span></div>
+  <p class="widget-hint">Bấm vào từng mốc, hoặc bấm ▶ để tự chạy. Màu cho biết loại mốc: xanh dương là giai đoạn ở Berkeley, tím là lõi và phiên bản, xanh ngọc là replication, cam là kiểu dữ liệu và extension.</p>
+  <svg class="kf" viewBox="0 0 760 210"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="play">▶ Tự chạy</button>
+    <button class="btn" data-a="prev">← Trước</button>
+    <button class="btn" data-a="next">Sau →</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Giới thiệu"><span class="num">1</span>Giới thiệu: PostgreSQL là gì?</h2>
+<p>PostgreSQL (gọi tắt <b>Postgres</b>) là database quan hệ: bảng, khóa, JOIN, transaction ACID, giống MySQL và SQL Server. Điểm riêng của nó là <b>làm nhiều việc trong một chỗ</b>: vừa là database giao dịch, vừa lưu được JSON có index, dữ liệu bản đồ (PostGIS), vector cho AI (pgvector), full-text search.</p>
+<p>Ví dụ dùng xuyên suốt: shop có bảng <code>users</code>, <code>orders</code>, <code>accounts</code> (số dư) và <code>products</code> có cột thuộc tính linh hoạt kiểu <code>jsonb</code>.</p>
+<div class="two">
+  <div class="pc pro"><b>Hợp khi</b><ul>
+    <li>Cần SQL mạnh: CTE, window function, ràng buộc chặt, transaction đúng.</li>
+    <li>Dữ liệu nửa có cấu trúc (JSON), địa lý, vector, mảng nằm chung với bảng thường.</li>
+    <li>Muốn mã nguồn mở thật sự (giấy phép kiểu BSD), không phụ thuộc một hãng.</li>
+  </ul></div>
+  <div class="pc con"><b>Cân nhắc khi</b><ul>
+    <li>Hàng nghìn kết nối đồng thời mà không có connection pooler (mục 2).</li>
+    <li>Bảng bị UPDATE cực dày (counter, hàng đợi): sinh nhiều dead tuple, phải canh VACUUM (mục 5).</li>
+    <li>Báo cáo quét hàng tỷ dòng: kho cột (ClickHouse) nhanh hơn nhiều.</li>
+  </ul></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Kiến trúc process"><span class="num">2</span>Kiến trúc: mỗi kết nối là một process</h2>
+<p>MySQL và SQL Server phục vụ mỗi kết nối bằng một <b>thread</b>. Postgres thì khác: process cha <b>postmaster</b> nhận kết nối rồi <b>fork</b> ra một <b>backend process</b> riêng cho kết nối đó. Các process chia nhau vùng nhớ chung <b>shared buffers</b> (cache page), và có vài process nền:</p>
+<div class="cards">
+  <div class="card"><div class="ic">📜</div><b>WAL writer</b><span class="muted">Đẩy WAL từ RAM xuống disk đều đặn.</span></div>
+  <div class="card"><div class="ic">🏁</div><b>Checkpointer</b><span class="muted">Định kỳ ghi dirty page từ shared buffers ra file dữ liệu.</span></div>
+  <div class="card"><div class="ic">🧹</div><b>Autovacuum</b><span class="muted">Tự chạy VACUUM, ANALYZE trên bảng có nhiều dòng chết (mục 5).</span></div>
+</div>
+<div class="widget" id="w_proc">
+  <div class="widget-head"><span class="widget-title">Kết nối, backend process và RAM</span></div>
+  <p class="widget-hint">Kéo số kết nối từ app lên cao, rồi bật <b>PgBouncer</b>. Ô xanh là backend đang chạy query, ô trắng là backend ngồi chờ.</p>
+</div>
+<p>Process nặng hơn thread: mỗi backend tốn vài MB RAM, và hầu hết thời gian chỉ ngồi chờ. Vì thế production gần như luôn đặt <b>PgBouncer</b> phía trước (chế độ <code>transaction</code>: client chỉ mượn kết nối thật trong lúc chạy transaction). Phía ứng dụng Go thì dùng pool của <code>pgx</code>:</p>
+<pre class="code"><span class="k">import</span> (
+    <span class="s">"context"</span>
+    <span class="s">"os"</span>
+    <span class="s">"time"</span>
+
+    <span class="s">"github.com/jackc/pgx/v5/pgxpool"</span>
+)
+
+<span class="k">func</span> <span class="n">openPool</span>(ctx context.Context) (*pgxpool.Pool, <span class="k">error</span>) {
+    cfg, err := pgxpool.ParseConfig(os.Getenv(<span class="s">"DATABASE_URL"</span>)) <span class="c">// "postgres://app:***@db:5432/shop"</span>
+    <span class="k">if</span> err != <span class="k">nil</span> { <span class="k">return nil</span>, err }
+    cfg.<span class="n">MaxConns</span> = 20                      <span class="c">// trần kết nối = trần backend process của instance này</span>
+    cfg.<span class="n">MinConns</span> = 2                       <span class="c">// giữ sẵn vài kết nối ấm</span>
+    cfg.<span class="n">MaxConnLifetime</span> = 30 * time.Minute <span class="c">// xoay vòng kết nối định kỳ</span>
+    cfg.<span class="n">MaxConnIdleTime</span> = 5 * time.Minute  <span class="c">// trả bớt kết nối rảnh</span>
+    pool, err := pgxpool.NewWithConfig(ctx, cfg)
+    <span class="k">if</span> err != <span class="k">nil</span> { <span class="k">return nil</span>, err }
+    <span class="k">return</span> pool, pool.Ping(ctx)
+}</pre>
+<div class="callout info"><div class="icon">💡</div><div>
+<code>max_connections</code> mặc định là <b>100</b>. Tổng <b>số pod × MaxConns</b> phải nằm dưới con số đó (chừa vài kết nối cho admin). Đi qua PgBouncer chế độ transaction mà PgBouncer cũ hơn 1.21 thì prepared statement không dùng được: đặt <code>cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol</code>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Heap, page & ctid"><span class="num">3</span>Lưu trữ: heap, page 8 KB và ctid</h2>
+<p>Postgres lưu bảng dạng <b>heap</b>: dòng nằm trong các <b>page 8 KB</b> theo thứ tự được chèn, <b>không</b> sắp theo primary key. Mỗi dòng (gọi là <b>tuple</b>) có địa chỉ <b>ctid</b> = (số page, số thứ tự trong page), ví dụ <code>(1,2)</code>.</p>
+<p><b>Mọi index</b>, kể cả primary key, đều là cấu trúc riêng, lá chứa <b>ctid</b>. Khác InnoDB (bảng chính là cây theo PK, secondary index lưu PK): ở Postgres, tra index nào cũng chỉ <b>một cây + một lần nhảy vào heap</b>.</p>
+<pre class="code"><span class="k">SELECT</span> ctid, id, email <span class="k">FROM</span> users <span class="k">LIMIT</span> 3;
+<span class="c">--  ctid  | id |   email</span>
+<span class="c">-- (0,1)  |  1 | an@x.vn</span>
+<span class="c">-- (0,2)  |  2 | binh@x.vn</span>
+<span class="c">-- (0,3)  |  3 | chi@x.vn</span></pre>
+<div class="widget" id="w_heap">
+  <div class="widget-head"><span class="widget-title">Tra <code>WHERE email = 'chi@x.vn'</code>: index → ctid → heap</span></div>
+  <p class="widget-hint">Bấm từng bước. Mỗi page có line pointer ở đầu, tuple xếp từ cuối page lên.</p>
+</div>
+<div class="callout key"><div class="icon">🔑</div><div>
+Hệ quả: PK ngẫu nhiên (UUID) <b>không gây page split cho bảng</b> như InnoDB (vẫn làm index PK phân mảnh hơn). Đổi lại, khi dòng đổi chỗ (UPDATE tạo bản mới), các index có thể phải thêm entry trỏ tới ctid mới. Giá trị lớn hơn khoảng 2 KB được nén và cất riêng (<b>TOAST</b>).
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. MVCC kiểu Postgres"><span class="num">4</span>MVCC kiểu Postgres: UPDATE là chèn dòng mới</h2>
+<p>MySQL sửa dòng tại chỗ và cất bản cũ vào undo log. Postgres làm ngược lại: <b>UPDATE = đánh dấu dòng cũ hết hạn + chèn một tuple mới</b> ngay trong heap. Mỗi tuple mang hai số:</p>
+<ul>
+  <li><b>xmin</b>: transaction đã tạo ra tuple này.</li>
+  <li><b>xmax</b>: transaction đã xóa/cập nhật nó (trống nếu tuple còn sống).</li>
+</ul>
+<p>Mỗi câu lệnh có một <b>snapshot</b>: biết transaction nào đã commit. Tuple nào có xmin đã commit và xmax chưa commit (hoặc trống) thì <b>nhìn thấy</b>. Đọc không bao giờ chờ ghi.</p>
+<div class="widget" id="w_mvcc">
+  <div class="widget-head"><span class="widget-title">Số dư của An: hai phiên bản nằm cạnh nhau trong page</span></div>
+  <p class="widget-hint">T1 chỉ đọc, T2 (xid 205) sửa. Bấm từng bước, đổi isolation level và so sánh bước 5.</p>
+</div>
+<p>Tuple cũ sau khi không ai còn cần gọi là <b>dead tuple</b>. Nó vẫn chiếm chỗ cho tới khi được dọn. Nếu cột bị sửa <b>không có index</b> và page còn chỗ, Postgres làm <b>HOT update</b> (heap-only tuple): tuple mới ở cùng page, index giữ nguyên, rẻ hơn nhiều. Để chừa chỗ cho HOT, bảng hay UPDATE có thể đặt <code>fillfactor = 90</code>.</p>
+<div class="callout warn"><div class="icon">⚠️</div><div>
+Mặc định là <b>READ COMMITTED</b>. Ở <b>REPEATABLE READ</b>, nếu T1 cố UPDATE dòng mà T2 đã sửa và commit, Postgres không chờ rồi ghi đè mà báo lỗi <code>could not serialize access</code>: ứng dụng phải <b>retry</b>. <code>SERIALIZABLE</code> cũng vậy (dùng SSI, không khóa đọc).
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. VACUUM & autovacuum"><span class="num">5</span>VACUUM và autovacuum: dọn dead tuple</h2>
+<p>Dead tuple không tự biến mất. <b>VACUUM</b> quét bảng, đánh dấu chỗ của dead tuple là <b>tái sử dụng được</b>, cập nhật <b>visibility map</b> (page nào toàn dòng sống) và "đóng băng" (freeze) các dòng cũ. VACUUM thường <b>không trả dung lượng</b> về hệ điều hành; chỗ trống được dòng mới dùng lại. Bảng to ra vì rác gọi là <b>bloat</b>.</p>
+<div class="widget" id="w_vacuum">
+  <div class="widget-head"><span class="widget-title">Bảng bị UPDATE liên tục: dead tuple, autovacuum và bloat</span></div>
+  <p class="widget-hint">Mỗi ô là một tuple. Tắt autovacuum, hoặc bật <b>transaction mở lâu</b>, và nhìn bảng phình ra.</p>
+</div>
+<pre class="code"><span class="c">-- bảng nào nhiều rác, autovacuum chạy lần cuối khi nào?</span>
+<span class="k">SELECT</span> relname, n_live_tup, n_dead_tup, last_autovacuum
+<span class="k">FROM</span> pg_stat_user_tables <span class="k">ORDER BY</span> n_dead_tup <span class="k">DESC LIMIT</span> 5;
+
+<span class="k">VACUUM</span> (<span class="k">VERBOSE</span>, <span class="k">ANALYZE</span>) accounts;   <span class="c">-- không khóa đọc/ghi</span>
+<span class="c">-- VACUUM FULL accounts;  viết lại cả bảng, trả dung lượng, nhưng KHÓA bảng suốt lúc chạy</span>
+
+<span class="c">-- bảng nóng: cho autovacuum chạy sớm hơn (mặc định 20% số dòng)</span>
+<span class="k">ALTER TABLE</span> accounts <span class="k">SET</span> (autovacuum_vacuum_scale_factor = 0.02);</pre>
+<div class="callout warn"><div class="icon">⚠️</div><div>
+<b>Transaction ID wraparound:</b> xid là số 32 bit, so sánh theo vòng tròn: dòng cũ hơn khoảng <b>2 tỷ transaction</b> sẽ bỗng bị coi là "ở tương lai" và biến mất. VACUUM phải <b>freeze</b> dòng cũ trước khi tới mốc đó; nếu không, Postgres sẽ <b>từ chối mọi transaction mới</b> để bảo vệ dữ liệu. Đừng tắt autovacuum, và canh các transaction mở hàng giờ (<code>idle in transaction</code>).
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Các loại index"><span class="num">6</span>Index: không chỉ có B-tree</h2>
+<p>B-tree là mặc định và dùng cho phần lớn trường hợp (bằng, khoảng, ORDER BY; nhiều cột thì vẫn theo leftmost prefix). Điểm mạnh của Postgres là có thêm nhiều <b>loại index</b> cho từng kiểu dữ liệu, cộng với hai mẹo rất hay dùng:</p>
+<ul>
+  <li><b>Partial index</b>: chỉ index các dòng thỏa điều kiện, nhỏ và nhanh.</li>
+  <li><b>Expression index</b>: index trên biểu thức, ví dụ <code>lower(email)</code>.</li>
+</ul>
+<div class="widget" id="w_index">
+  <div class="widget-head"><span class="widget-title">Câu query này hợp với loại index nào?</span></div>
+  <p class="widget-hint">Bấm vào từng câu query bên trái.</p>
+</div>
+<pre class="code"><span class="k">CREATE TABLE</span> products (
+  <span class="n">id</span>    <span class="k">BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY</span>,
+  <span class="n">name</span>  <span class="k">TEXT NOT NULL</span>,
+  <span class="n">tags</span>  <span class="k">TEXT</span>[] <span class="k">NOT NULL DEFAULT</span> <span class="s">'{}'</span>,
+  <span class="n">attrs</span> <span class="k">JSONB NOT NULL DEFAULT</span> <span class="s">'{}'</span>
+);
+<span class="k">CREATE INDEX</span> idx_products_attrs <span class="k">ON</span> products <span class="k">USING</span> gin (<span class="n">attrs</span> jsonb_path_ops);
+<span class="k">CREATE INDEX</span> idx_orders_pending <span class="k">ON</span> orders (<span class="n">created_at</span>) <span class="k">WHERE</span> <span class="n">status</span> = <span class="s">'pending'</span>;
+<span class="k">CREATE INDEX CONCURRENTLY</span> idx_users_email_lower <span class="k">ON</span> users (lower(<span class="n">email</span>));  <span class="c">-- không khóa ghi</span></pre>
+<div class="callout ok"><div class="icon">✅</div><div>
+Thêm index trên bảng đang chạy thì dùng <code>CREATE INDEX CONCURRENTLY</code>: chậm hơn nhưng không chặn INSERT/UPDATE. Index nào <code>pg_stat_user_indexes.idx_scan = 0</code> lâu ngày thì cân nhắc xóa: mỗi index làm ghi chậm hơn.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Planner & EXPLAIN"><span class="num">7</span>Planner, thống kê và EXPLAIN ANALYZE</h2>
+<p>Planner của Postgres chọn kế hoạch theo <b>chi phí ước lượng</b>, dựa vào thống kê trong <code>pg_stats</code> (giá trị phổ biến, histogram) do <b>ANALYZE</b> thu thập. Bốn cách đọc bảng hay gặp:</p>
+<div class="scroll"><table class="t">
+<tr><th>Node</th><th>Làm gì</th><th>Hợp khi</th></tr>
+<tr><td><code>Seq Scan</code></td><td>Đọc tuần tự mọi page của heap</td><td>Lấy phần lớn bảng, bảng nhỏ</td></tr>
+<tr><td><code>Index Scan</code></td><td>Đi index, nhảy vào heap theo từng ctid</td><td>Rất ít dòng</td></tr>
+<tr><td><code>Bitmap Heap Scan</code></td><td>Gom mọi ctid từ index thành bitmap, đọc heap theo thứ tự page</td><td>Vài trăm tới vài chục nghìn dòng</td></tr>
+<tr><td><code>Index Only Scan</code></td><td>Lấy luôn từ index, bỏ qua heap nếu page "all-visible"</td><td>Index chứa đủ cột, VACUUM chạy đều</td></tr>
+</table></div>
+<div class="widget" id="w_plan">
+  <div class="widget-head"><span class="widget-title">Bảng <code>orders</code> 1 triệu dòng: tỉ lệ dòng khớp đổi, plan đổi</span></div>
+  <p class="widget-hint">Kéo tỉ lệ dòng khớp điều kiện <code>status = ?</code>. Bật <b>thống kê cũ</b> để xem planner chọn sai.</p>
+</div>
+<pre class="code"><span class="k">EXPLAIN</span> (<span class="k">ANALYZE</span>, <span class="k">BUFFERS</span>)
+<span class="k">SELECT</span> * <span class="k">FROM</span> orders <span class="k">WHERE</span> <span class="n">status</span> = <span class="s">'pending'</span> <span class="k">AND</span> <span class="n">created_at</span> &gt;= now() - interval <span class="s">'1 day'</span>;
+<span class="c">-- Index Scan using idx_orders_pending on orders  (cost=0.29..8.31 rows=1 width=64)</span>
+<span class="c">--                                (actual time=0.02..0.31 rows=212 loops=1)</span>
+<span class="c">--   Buffers: shared hit=215</span>
+<span class="c">-- rows=1 ước lượng, 212 thực tế: thống kê lệch → chạy ANALYZE orders;</span></pre>
+<div class="callout key"><div class="icon">🔑</div><div>
+Đọc EXPLAIN ANALYZE: so <b>rows ước lượng</b> với <b>actual rows</b>. Lệch hàng chục lần là gốc của hầu hết plan tệ. <code>Buffers: shared hit</code> là page có sẵn trong RAM, <code>read</code> là phải đọc disk.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. JSONB & extension"><span class="num">8</span>JSONB, mảng, range và extension</h2>
+<p>Postgres có hai kiểu JSON. <code>json</code> lưu nguyên văn chuỗi; <code>jsonb</code> lưu dạng <b>nhị phân đã phân tích</b>: ghi chậm hơn chút, đọc nhanh hơn và <b>index được</b> bằng GIN. Gần như luôn chọn <code>jsonb</code>.</p>
+<pre class="code"><span class="k">SELECT</span> id, name <span class="k">FROM</span> products
+<span class="k">WHERE</span> <span class="n">attrs</span> @&gt; <span class="s">'{"color": "red"}'</span>        <span class="c">-- "chứa": dùng được index GIN</span>
+  <span class="k">AND</span> <span class="n">tags</span> &amp;&amp; <span class="k">ARRAY</span>[<span class="s">'sale'</span>]              <span class="c">-- mảng giao nhau</span>
+  <span class="k">AND</span> (<span class="n">attrs</span>-&gt;&gt;<span class="s">'price'</span>)::<span class="k">numeric</span> &lt; 500000;  <span class="c">-- -&gt;&gt; lấy ra dạng text</span></pre>
+<div class="cards">
+  <div class="card"><div class="ic">📅</div><b>Range type</b><span class="muted"><code>tstzrange</code> cho lịch đặt phòng; ràng buộc <code>EXCLUDE</code> chặn hai khoảng thời gian chồng nhau ngay trong database.</span></div>
+  <div class="card"><div class="ic">🗺️</div><b>PostGIS</b><span class="muted">Kiểu <code>geometry</code>, tìm "cửa hàng trong bán kính 2 km" với index GiST.</span></div>
+  <div class="card"><div class="ic">🧭</div><b>pgvector</b><span class="muted">Lưu embedding, tìm láng giềng gần nhất (HNSW). Đủ dùng cho RAG cỡ vừa mà không cần thêm hệ thống.</span></div>
+  <div class="card"><div class="ic">🔎</div><b>pg_trgm, full-text</b><span class="muted"><code>ILIKE '%phone%'</code> có index, hoặc <code>tsvector</code> để tìm kiếm theo từ.</span></div>
+</div>
+<div class="callout warn"><div class="icon">⚠️</div><div>
+<code>jsonb</code> tiện nhưng đừng nhét mọi thứ vào đó. Trường nào lọc, JOIN, ràng buộc thường xuyên thì nên là <b>cột thật</b>: planner có thống kê chính xác cho cột, còn với biểu thức trong JSON thì phần lớn phải đoán.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. WAL & PITR"><span class="num">9</span>WAL, checkpoint và khôi phục tới một thời điểm</h2>
+<p><b>WAL</b> (write-ahead log) là nhật ký mọi thay đổi, ghi <b>trước</b> khi page dữ liệu được ghi. COMMIT chỉ cần WAL đã xuống disk; page ghi sau ở <b>checkpoint</b>. Ý tưởng giống redo log của InnoDB, khác ở chỗ Postgres chỉ có <b>một</b> loại log: WAL vừa để tự phục hồi, vừa để <b>replication</b> và <b>backup</b> (MySQL tách redo log và binlog).</p>
+<div class="widget" id="w_wal">
+  <div class="widget-head"><span class="widget-title">Từ COMMIT tới PITR: cứu bảng bị DROP nhầm</span></div>
+  <p class="widget-hint">Bấm từng bước. Trục ngang là thời gian trong ngày.</p>
+</div>
+<pre class="code"><span class="c"># postgresql.conf: lưu trữ WAL liên tục</span>
+wal_level = replica
+archive_mode = on
+archive_command = <span class="s">'cp %p /archive/%f'</span>      <span class="c"># thực tế: pgBackRest, WAL-G đẩy lên S3</span>
+
+<span class="c"># khi khôi phục: base backup + phát lại WAL tới ngay trước sự cố</span>
+restore_command = <span class="s">'cp /archive/%f %p'</span>
+recovery_target_time = <span class="s">'2026-12-21 10:04:59+07'</span></pre>
+<div class="callout info"><div class="icon">💡</div><div>
+Sau mỗi checkpoint, lần sửa đầu tiên của một page ghi <b>nguyên page</b> vào WAL (<code>full_page_writes</code>), để page ghi dở khi mất điện vẫn sửa được (vai trò giống doublewrite buffer của InnoDB). Checkpoint quá dày thì WAL phình vì nhiều full page; chỉnh <code>max_wal_size</code>, <code>checkpoint_timeout</code>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s10" data-toc="10. Replication"><span class="num">10</span>Replication: streaming và logical</h2>
+<p><b>Streaming replication</b> (vật lý): standby nhận WAL từ primary và phát lại, thành bản sao <b>giống từng byte</b> của cả cluster. Bật <code>hot_standby</code> thì standby phục vụ được truy vấn đọc (read replica). Primary chờ standby tới đâu thì do <code>synchronous_commit</code> quyết định:</p>
+<div class="scroll"><table class="t">
+<tr><th><code>synchronous_commit</code></th><th>COMMIT chờ tới khi</th><th>Đổi lại</th></tr>
+<tr><td><code>off</code></td><td>Không chờ cả disk local</td><td>Nhanh nhất; sập có thể mất ~0,6 s giao dịch cuối (không hỏng dữ liệu)</td></tr>
+<tr><td><code>on</code> (mặc định), standby async</td><td>WAL xuống disk của primary</td><td>Standby nhận sau; failover có thể mất phần chưa gửi</td></tr>
+<tr><td><code>on</code> + <code>synchronous_standby_names</code></td><td>Standby đã ghi WAL xuống disk</td><td>Không mất khi failover; thêm một vòng mạng</td></tr>
+<tr><td><code>remote_apply</code></td><td>Standby đã <b>phát lại</b> xong</td><td>Đọc ở standby thấy ngay; chậm nhất</td></tr>
+</table></div>
+<div class="widget" id="w_repl">
+  <div class="widget-head"><span class="widget-title">Primary → standby: độ trễ COMMIT và dữ liệu có thể mất</span></div>
+  <p class="widget-hint">Đổi chế độ, kéo độ trễ mạng, rồi bấm <b>💥 Primary sập</b> để đếm giao dịch đã báo OK nhưng standby chưa có.</p>
+</div>
+<p><b>Logical replication</b> gửi thay đổi ở mức <b>dòng</b> (INSERT/UPDATE/DELETE của từng bảng), nên chọn được bảng, nhắm tới phiên bản Postgres khác, dùng để nâng cấp ít downtime, hoặc làm <b>CDC</b> (Debezium đọc thay đổi đẩy vào Kafka).</p>
+<pre class="code"><span class="c">-- trên nguồn (wal_level = logical)</span>
+<span class="k">CREATE PUBLICATION</span> shop_pub <span class="k">FOR TABLE</span> orders, users;
+<span class="c">-- trên đích</span>
+<span class="k">CREATE SUBSCRIPTION</span> shop_sub
+  <span class="k">CONNECTION</span> <span class="s">'host=primary dbname=shop user=repl'</span>
+  <span class="k">PUBLICATION</span> shop_pub;
+<span class="c">-- theo dõi độ trễ trên primary</span>
+<span class="k">SELECT</span> application_name, write_lag, flush_lag, replay_lag <span class="k">FROM</span> pg_stat_replication;</pre>
+<div class="callout warn"><div class="icon">⚠️</div><div>
+<b>Replication slot</b> giữ WAL cho tới khi bên nhận đọc xong. Subscriber hoặc connector CDC chết mà slot vẫn còn thì WAL tích lại <b>tới khi đầy disk</b> primary. Theo dõi <code>pg_replication_slots</code>, đặt <code>max_slot_wal_keep_size</code>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s11" data-toc="11. Partitioning"><span class="num">11</span>Partitioning: chia bảng lớn theo khóa</h2>
+<p>Bảng hàng trăm triệu dòng có thể chia thành nhiều bảng con (<b>partition</b>) mà app vẫn thấy một bảng. Ba kiểu: <b>range</b> (theo khoảng, hay dùng cho thời gian), <b>list</b> (theo danh sách giá trị, ví dụ vùng), <b>hash</b> (rải đều). Query có điều kiện trên khóa partition thì planner <b>bỏ qua</b> các partition không liên quan: <b>partition pruning</b>.</p>
+<pre class="code"><span class="k">CREATE TABLE</span> orders (
+  <span class="n">id</span>         <span class="k">BIGINT GENERATED ALWAYS AS IDENTITY</span>,
+  <span class="n">user_id</span>    <span class="k">BIGINT NOT NULL</span>,
+  <span class="n">status</span>     <span class="k">TEXT NOT NULL</span>,
+  <span class="n">created_at</span> <span class="k">TIMESTAMPTZ NOT NULL</span>,
+  <span class="k">PRIMARY KEY</span> (<span class="n">id</span>, <span class="n">created_at</span>)           <span class="c">-- PK phải chứa khóa partition</span>
+) <span class="k">PARTITION BY RANGE</span> (<span class="n">created_at</span>);
+
+<span class="k">CREATE TABLE</span> orders_2026_12 <span class="k">PARTITION OF</span> orders
+  <span class="k">FOR VALUES FROM</span> (<span class="s">'2026-12-01'</span>) <span class="k">TO</span> (<span class="s">'2027-01-01'</span>);</pre>
+<div class="widget" id="w_part">
+  <div class="widget-head"><span class="widget-title">Bảng <code>orders</code> chia theo tháng</span></div>
+  <p class="widget-hint">Chọn câu lệnh, xem partition nào bị đụng tới.</p>
+</div>
+<div class="callout key"><div class="icon">🔑</div><div>
+Partition không làm mọi thứ nhanh lên: nó giúp khi query <b>có lọc theo khóa partition</b> và khi cần <b>xóa dữ liệu cũ</b> (DROP một partition thay vì DELETE hàng triệu dòng sinh dead tuple). Query không lọc theo khóa phải đi qua mọi partition. Partition mới nên được tạo trước (cron hoặc extension <code>pg_partman</code>).
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s12" data-toc="12. So sánh nhanh"><span class="num">12</span>So sánh nhanh: PostgreSQL, MySQL, SQL Server</h2>
+<div class="scroll"><table class="t">
+<tr><th></th><th>PostgreSQL</th><th>MySQL (InnoDB)</th><th>SQL Server</th></tr>
+<tr><td>Kết nối</td><td><b>1 process</b> / kết nối, cần PgBouncer</td><td>1 thread / kết nối</td><td>Thread (worker) do SQLOS quản lý</td></tr>
+<tr><td>Cách lưu bảng</td><td><b>Heap</b>; mọi index trỏ tới ctid</td><td>Luôn clustered theo PK; index phụ trỏ về PK</td><td>Clustered index hoặc heap, tùy chọn</td></tr>
+<tr><td>MVCC</td><td>UPDATE = <b>tuple mới</b> trong heap; <b>VACUUM</b> dọn</td><td>Sửa tại chỗ, bản cũ ở undo log, purge dọn</td><td>Mặc định dùng lock; bật snapshot thì bản cũ ở tempdb</td></tr>
+<tr><td>Isolation mặc định</td><td>READ COMMITTED</td><td>REPEATABLE READ</td><td>READ COMMITTED (có lock đọc)</td></tr>
+<tr><td>Log</td><td>Một WAL cho recovery + replication + PITR</td><td>Redo log + binlog riêng</td><td>Transaction log</td></tr>
+<tr><td>Replication</td><td>Streaming (vật lý), logical</td><td>Binlog async/semi-sync, Group Replication</td><td>Always On Availability Groups</td></tr>
+<tr><td>Mạnh ở</td><td>Kiểu dữ liệu, extension, SQL chuẩn</td><td>OLTP web đơn giản, đọc nhiều</td><td>Hệ sinh thái Microsoft, BI</td></tr>
+</table></div>
+<p>Ba hệ đều đủ sức cho ứng dụng web thông thường. Chọn Postgres khi cần <b>kiểu dữ liệu và extension</b>; nhớ cái giá phải trả là <b>pooler</b> và <b>canh VACUUM</b>.</p>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="13. Tự kiểm tra"><span class="num">13</span>Tự kiểm tra</h2>
+<details><summary>App có 30 pod, mỗi pod <code>MaxConns = 20</code>, Postgres để <code>max_connections = 100</code>. Chuyện gì xảy ra khi tải tăng?</summary><p>Tổng có thể lên <b>600</b> kết nối, vượt 100: kết nối mới bị từ chối (<code>too many clients already</code>). Tăng <code>max_connections</code> lên 600 cũng không ổn vì mỗi kết nối là một process tốn RAM. Cách đúng: đặt <b>PgBouncer</b> phía trước, hoặc giảm pool mỗi pod.</p></details>
+<details><summary>Tra <code>WHERE email = ?</code> trên Postgres và trên InnoDB khác nhau ở đâu?</summary><p>Postgres: index email cho ra <b>ctid</b>, nhảy thẳng vào page heap (một cây). InnoDB: index email cho ra <b>PK</b>, phải tra tiếp clustered index (hai cây).</p></details>
+<details><summary>UPDATE một dòng 1 triệu lần. Bảng có 1 dòng nhưng file 50 MB. Vì sao?</summary><p>Mỗi UPDATE tạo một <b>tuple mới</b>, bản cũ thành <b>dead tuple</b>. Nếu VACUUM không theo kịp (hoặc bị một transaction mở lâu chặn), rác tích lại: <b>bloat</b>. VACUUM thường giúp dùng lại chỗ; muốn trả dung lượng thì <code>VACUUM FULL</code> (khóa bảng) hoặc <code>pg_repack</code>.</p></details>
+<details><summary>Cột <code>attrs jsonb</code>, query <code>WHERE attrs @&gt; '{"color":"red"}'</code>. Dùng index gì?</summary><p><b>GIN</b>: <code>CREATE INDEX ... USING gin (attrs jsonb_path_ops)</code>. B-tree không giúp được toán tử "chứa".</p></details>
+<details><summary>EXPLAIN ANALYZE ghi <code>rows=1</code> nhưng <code>actual rows=200000</code>, plan là Index Scan rất chậm. Làm gì trước?</summary><p>Thống kê lệch: chạy <code>ANALYZE orders;</code> (hoặc tăng <code>default_statistics_target</code> cho cột đó). Có thống kê đúng, planner sẽ chọn Bitmap Heap Scan hoặc Seq Scan.</p></details>
+<details><summary>Ai đó <code>DROP TABLE orders</code> lúc 10:05. Standby có cứu được không?</summary><p><b>Không</b>: standby phát lại WAL nên cũng DROP theo trong tích tắc. Replication không phải backup. Cần <b>base backup + WAL archive</b> rồi PITR tới <code>10:04:59</code>.</p></details>
+<details><summary>Dùng async replication, primary sập. Giao dịch đã báo COMMIT OK cho client có thể mất không?</summary><p><b>Có thể</b>: các giao dịch đã commit ở primary nhưng WAL chưa kịp tới standby sẽ mất khi failover. Muốn không mất thì dùng standby <b>đồng bộ</b> (<code>synchronous_commit = on</code>), chấp nhận COMMIT chậm thêm một vòng mạng.</p></details>
+
+<div class="summary">
+<h3>7 điều cần nhớ</h3>
+<ol style="margin:0;padding-left:20px">
+<li>Mỗi kết nối là <b>một process</b>: luôn có pool trong app và thường thêm <b>PgBouncer</b>.</li>
+<li>Bảng là <b>heap</b> page 8 KB; mọi index trỏ tới <b>ctid</b>, không có clustered index như InnoDB.</li>
+<li><b>UPDATE = tuple mới</b> (xmin/xmax); bản cũ thành dead tuple. HOT update rẻ khi cột sửa không có index.</li>
+<li><b>VACUUM/autovacuum</b> dọn dead tuple, chống bloat và xid wraparound. Đừng tắt, đừng để transaction mở lâu.</li>
+<li>Chọn đúng loại index: <b>B-tree</b>, <b>GIN</b> (jsonb, mảng, text), <b>GiST</b>, <b>BRIN</b>, cộng partial và expression index.</li>
+<li>Đọc <b>EXPLAIN (ANALYZE, BUFFERS)</b>: rows ước lượng lệch thực tế thì <b>ANALYZE</b>.</li>
+<li>Một <b>WAL</b> cho cả recovery, PITR và replication; replication không thay được backup.</li>
+</ol>
+</div>
+
+<footer class="page">
+Nguồn: tài liệu PostgreSQL ·
+<a href="https://www.postgresql.org/docs/current/connect-estab.html">How Connections Are Established</a> ·
+<a href="https://www.postgresql.org/docs/current/storage-page-layout.html">Database Page Layout</a> ·
+<a href="https://www.postgresql.org/docs/current/mvcc-intro.html">Concurrency Control (MVCC)</a> ·
+<a href="https://www.postgresql.org/docs/current/routine-vacuuming.html">Routine Vacuuming</a> ·
+<a href="https://www.postgresql.org/docs/current/indexes-types.html">Index Types</a> ·
+<a href="https://www.postgresql.org/docs/current/using-explain.html">Using EXPLAIN</a> ·
+<a href="https://www.postgresql.org/docs/current/datatype-json.html">JSON Types</a> ·
+<a href="https://www.postgresql.org/docs/current/wal-intro.html">Write-Ahead Logging</a> ·
+<a href="https://www.postgresql.org/docs/current/continuous-archiving.html">Continuous Archiving and PITR</a> ·
+<a href="https://www.postgresql.org/docs/current/warm-standby.html">Streaming Replication</a> ·
+<a href="https://www.postgresql.org/docs/current/logical-replication.html">Logical Replication</a> ·
+<a href="https://www.postgresql.org/docs/current/ddl-partitioning.html">Table Partitioning</a> ·
+<a href="https://github.com/jackc/pgx">jackc/pgx</a>.
+Hình và widget được vẽ bằng code; số liệu trong mô phỏng là minh họa.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>
