@@ -37,19 +37,21 @@
 .group[hidden] { display: none; }
 
 /* thẻ bài */
-.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.card { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 16px; padding: 16px; border-radius: 14px;
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.card { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 14px;
   background: var(--paper); border: 1px solid var(--faint); box-shadow: var(--shadow); color: inherit; text-decoration: none;
   transition: transform .15s, box-shadow .15s, border-color .15s; border-top: 3px solid var(--k); }
 .card:hover { transform: translateY(-2px); border-color: var(--line); border-top-color: var(--k); box-shadow: var(--shadow), 0 10px 28px rgba(0,0,0,.08); }
 .card:focus-visible { outline: 2px solid var(--k); outline-offset: 2px; }
 .card[hidden] { display: none; }
-.card .thumb { width: 132px; height: 100px; border-radius: 10px; background: color-mix(in srgb, var(--k) 8%, var(--paper));
+.card .thumb { width: 100%; height: 96px; border-radius: 10px; background: color-mix(in srgb, var(--k) 8%, var(--paper));
   border: 1px solid color-mix(in srgb, var(--k) 22%, transparent); overflow: hidden; }
 .card .thumb svg { display: block; width: 100%; height: 100%; }
 .card .name { display: block; font-size: 12.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--k); }
-.card h3 { margin: 2px 0 6px; font-size: 19px; line-height: 1.3; }
-.card p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.55; color: var(--muted); }
+.card h3 { margin: 2px 0 6px; font-size: 18px; line-height: 1.3; }
+.card > div:last-child { display: flex; flex-direction: column; flex: 1; }
+.card .meta { margin-top: auto; }
+.card p { margin: 0 0 10px; font-size: 14px; line-height: 1.55; color: var(--muted); }
 .card .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; color: var(--muted); }
 .card .meta .tag { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--faint) 70%, transparent); }
 .card .meta .n { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -63,19 +65,18 @@
 [data-theme="dark"] .card { background: var(--paper); border-color: var(--faint); }
 [data-theme="dark"] .card:hover { box-shadow: var(--shadow), 0 0 0 1px var(--k); }
 
-@media (max-width: 860px) {
+@media (max-width: 1180px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
   .cards { grid-template-columns: 1fr; }
   .home-hero h1 { font-size: 34px; }
 }
 @media (max-width: 480px) {
   .home { padding: 0 14px 40px; }
-  .card { grid-template-columns: 1fr; }
-  .card .thumb { width: 100%; height: 110px; }
 }
 
 /* cây "Các bài viết" bên trái (giống trang Applied Math); màn hình hẹp thì thành ngăn kéo, dùng lại .toc của mml.css */
-.home-layout { max-width: 1440px; }
-.home-layout .home { max-width: 1120px; width: 100%; margin: 0 auto; padding: 0 32px 60px; min-width: 0; }
+.home-layout { max-width: 1560px; }
+.home-layout .home { max-width: 1240px; width: 100%; margin: 0 auto; padding: 0 32px 60px; min-width: 0; }
 .sitetree .tree { list-style: none; margin: 0; padding: 0; }
 .sitetree .gh { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border-radius: 8px; color: var(--ink); font-weight: 600;
   text-decoration: none; line-height: 1.3; border-left: 0; }

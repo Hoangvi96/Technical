@@ -43,6 +43,7 @@ assets/
         catalog.js             danh sách bài: nguồn dữ liệu duy nhất cho trang mục lục
         notes.js               tiện ích canvas + dòng thời gian cho bài kiểu ghi chú (các bài trong Database)
         home.js                dựng trang mục lục, tìm kiếm, lọc tag
+        sitenav.js             cây "Các bài viết" trong từng bài (cột phải, hoặc cuối mục lục trên màn hình hẹp)
         mml.js                 mục lục tự động, KaTeX, thanh tiến độ
         kit.js                 tiện ích SVG dùng chung (E, A, Pool, loop, Flyers, ctl, …) → window.Kit
   vendor/katex/                KaTeX (MIT)
@@ -66,7 +67,7 @@ GenAI/<Tên>/                  các bài về AI tạo sinh, cùng cấu trúc
    })();
    ```
    Chọn SVG bằng `svg.kf`, không dùng `querySelector("svg")` vì KaTeX cũng sinh SVG trong công thức.
-4. Thêm bài vào `assets/js/catalog.js` (đúng nhóm) để nó hiện trên trang mục lục.
+4. Thêm bài vào `assets/js/catalog.js` (đúng nhóm) để nó hiện trên trang mục lục, và cuối `<head>` của bài nạp `assets/js/catalog.js` rồi `assets/js/sitenav.js` để có cây "Các bài viết".
 5. Màu chỉ dùng biến CSS (`--c1..--c5`, `--red`, `--gold`, `--muted`, `--on-fill`) để tự đổi theo giao diện.
 
 Tác giả: hoangvifx
