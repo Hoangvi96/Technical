@@ -1,6 +1,6 @@
 /* ==========================================================
    Apache Kafka — các mô phỏng của bài
-   Phần 1: hình cover và dòng thời gian (SVG, dùng Kit).
+   Phần 1: dòng thời gian ở mục Lịch sử (SVG, dùng Kit).
    Phần 2: 15 widget canvas. Màu nền sáng viết cứng được đi qua TC()
    để đổi sang bảng màu tối khi bật giao diện Tối.
    Hoạt hình chỉ chạy khi khung đang hiện trên màn hình.
@@ -8,79 +8,6 @@
 (() => {
   "use strict";
   const { NS, REDUCE, E, A, Pool, loop, approach, ease, cubD, cubP, fmt, rnd, pick, PAL, Flyers, ctl, evlog } = Kit;
-
-  function cover() {
-    const svg = document.getElementById("cover"); if (!svg) return;
-    const ROWS = [62, 115, 168], X0 = 196, XE = 556, CW = 22, MAXC = 16;
-    const PROD = [[46, 52], [46, 115], [46, 178]], PCOL = ["var(--c1)", "var(--c5)", "var(--gold)"];
-    E("rect", { x: 150, y: 24, width: 424, height: 182, rx: 12, class: "box2" }, svg);
-    E("text", { x: 164, y: 42, class: "mut", text: "topic: orders" }, svg);
-    ROWS.forEach((y, i) => E("text", { x: 170, y, class: "mut mid", text: "P" + i }, svg));
-    const CONS = [{ x: 662, y: 72, cls: "f3", name: "C1", grp: 0 }, { x: 662, y: 168, cls: "f3", name: "C2", grp: 0 }, { x: 742, y: 120, cls: "f4", name: "C3", grp: 1 }];
-    const OWN = [[0, 0, 1], [2, 2, 2]]; // OWN[g][p] = index trong CONS (nhóm g)
-    const OWNIDX = [[0, 0, 1].map(i => i), [2, 2, 2]];
-    const wires = E("g", {}, svg);
-    for (let p = 0; p < 3; p++) {
-      E("path", { d: cubD([XE + 4, ROWS[p], CONS[OWNIDX[0][p]].x - 18, CONS[OWNIDX[0][p]].y]), class: "wire" }, wires);
-      E("path", { d: cubD([XE + 4, ROWS[p], CONS[2].x - 18, CONS[2].y]), class: "wire dim" }, wires);
-    }
-    PROD.forEach(([x, y], i) => {
-      E("path", { d: cubD([x + 16, y, X0 - 6, ROWS[i]]), class: "wire" }, wires);
-      E("circle", { cx: x, cy: y, r: 17, style: `fill:${PCOL[i]}` }, svg);
-      E("text", { x, y, class: "inv mid b sm", text: "P" + (i + 1) }, svg);
-    });
-    E("text", { x: 46, y: 18, class: "mut mid", text: "producer" }, svg);
-    CONS.forEach(c => { E("circle", { cx: c.x, cy: c.y, r: 17, class: c.cls }, svg); E("text", { x: c.x, y: c.y, class: "inv mid b sm", text: c.name }, svg); });
-    E("text", { x: 662, y: 210, class: "mut mid", text: "nhóm A" }, svg);
-    E("text", { x: 742, y: 160, class: "mut mid", text: "nhóm B" }, svg);
-    const cellsG = E("g", {}, svg), markG = E("g", {}, svg), flyG = E("g", {}, svg);
-    const cells = new Pool(cellsG), marks = new Pool(markG), fly = new Flyers(flyG);
-    const parts = [0, 1, 2].map(() => ({ recs: [], leo: 0 }));
-    const pos = [[0, 0, 0], [0, 0, 0]];
-    let tp = 0, tr = [0, 0];
-    // khởi tạo vài bản ghi
-    for (let k = 0; k < 30; k++) { const p = k % 3; parts[p].recs.push({ off: parts[p].leo++, col: PCOL[k % 3], x: null, a: 1 }); }
-    parts.forEach((pt, p) => { pos[0][p] = pt.leo - 2; pos[1][p] = pt.leo - 5; });
-    const tx = (pt, off) => XE - (pt.leo - off) * CW;
-    function frame(dt) {
-      tp -= dt;
-      if (tp <= 0) {
-        tp = rnd(0.25, 0.6);
-        const i = Math.floor(Math.random() * 3), p = Math.floor(Math.random() * 3);
-        fly.add([PROD[i][0] + 16, PROD[i][1], XE - 10, ROWS[p]], 0.75, PCOL[i], () => {
-          const pt = parts[p]; pt.recs.push({ off: pt.leo++, col: PCOL[i], x: XE - CW + 6, a: 0 });
-        });
-      }
-      for (let g = 0; g < 2; g++) {
-        tr[g] -= dt;
-        if (tr[g] <= 0) {
-          tr[g] = g ? 0.42 : 0.3;
-          const cand = [0, 1, 2].filter(p => pos[g][p] < parts[p].leo).sort(() => Math.random() - .5);
-          if (cand.length) {
-            const p = cand[0], pt = parts[p], off = pos[g][p]++, c = CONS[OWNIDX[g][p]];
-            fly.add([tx(pt, off) + CW / 2, ROWS[p], c.x - 16, c.y], 0.7, "var(--c2)", null, 4);
-          }
-        }
-      }
-      parts.forEach((pt, p) => {
-        while (pt.recs.length && pt.recs[0].off < pt.leo - MAXC) pt.recs.shift();
-        for (const r of pt.recs) {
-          const t = tx(pt, r.off); r.x = r.x == null ? t : approach(r.x, t, dt, 8); r.a = Math.min(1, r.a + dt * 3);
-          const fade = Math.min(1, (r.x - X0 + 4) / 30);
-          const e = cells.get(`${p}-${r.off}`, "rect", { y: ROWS[p] - 14, width: CW - 3, height: 28, rx: 4, class: "cell" });
-          A(e, { x: r.x.toFixed(1), style: `fill:${r.col};opacity:${Math.max(0, Math.min(r.a, fade)).toFixed(2)}` });
-        }
-        for (let g = 0; g < 2; g++) {
-          const x = tx(pt, pos[g][p]) + CW / 2 - 1.5;
-          A(marks.get(`${g}-${p}`, "path", { class: g ? "f4" : "f3" }), {
-            d: g ? `M${x - 5},${ROWS[p] - 22} h10 l-5,6z` : `M${x - 5},${ROWS[p] + 22} h10 l-5,-6z`,
-          });
-        }
-      });
-      cells.sweep(); marks.sweep(); fly.step(dt);
-    }
-    loop(svg, frame);
-  }
 
   function history() {
     const root = document.getElementById("w-history"); if (!root) return;
@@ -149,7 +76,7 @@
 
   function init() {
     if (typeof MML !== "undefined") MML.init();
-    [cover, history].forEach(f => { try { f(); } catch (e) { console.error(f.name, e); } });
+    [history].forEach(f => { try { f(); } catch (e) { console.error(f.name, e); } });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();

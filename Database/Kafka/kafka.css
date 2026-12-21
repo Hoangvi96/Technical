@@ -43,7 +43,7 @@
   font-size: 15px; line-height: 1.55; transition: transform .15s, box-shadow .15s; }
 .card:hover { transform: translateY(-2px); box-shadow: var(--shadow), 0 10px 24px rgba(0,0,0,.08); }
 .card .ic { font-size: 26px; line-height: 1; margin-bottom: 6px; }
-.card b { display: block; margin-bottom: 4px; font-size: 16px; }
+.card > b { display: block; margin-bottom: 4px; font-size: 16px; }
 .card .muted { font-size: 14px; }
 .uc { background: var(--paper); border: 1px solid var(--faint); border-radius: var(--radius); padding: 14px 18px; margin: 14px 0; box-shadow: var(--shadow); }
 .uc h4 { margin: 0 0 4px; font-size: 16px; }

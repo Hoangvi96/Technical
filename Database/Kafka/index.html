@@ -4,20 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="author" content="hoangvifx">
-<title>Apache Kafka: cuốn sổ ghi chép khổng lồ cho sự kiện</title>
-<meta name="description" content="Kafka hoạt động thế nào: lịch sử ra đời, topic, partition và offset, replication với leader và ISR, thứ tự theo key, consumer group, lag, rebalance, earliest/latest, commit offset, các config quan trọng, use case, so sánh với RabbitMQ, CLI và code Go. Có mô phỏng tương tác.">
+<title>Kafka · Nền tảng event streaming</title>
+<meta name="description" content="Apache Kafka: khái niệm, components, nguyên lý hoạt động, thứ tự, consumer group, lag, rebalance, offset, commit, các config quan trọng, use case, ưu nhược điểm, thực hành CLI và Go. Có mô phỏng tương tác.">
 <link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
 <link rel="stylesheet" href="../../assets/css/mml.css">
 <link rel="stylesheet" href="../../assets/css/fourier.css">
 <link rel="stylesheet" href="../../assets/css/kit.css">
-<link rel="stylesheet" href="kafka.css?v=22">
+<link rel="stylesheet" href="kafka.css?v=30">
 <link rel="stylesheet" href="../../assets/css/themes.css">
 <script src="../../assets/js/theme.js"></script>
 <script defer src="../../assets/vendor/katex/katex.min.js"></script>
 <script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
 <script defer src="../../assets/js/mml.js"></script>
 <script defer src="../../assets/js/kit.js"></script>
-<script defer src="kafka.js?v=22"></script>
+<script defer src="kafka.js?v=30"></script>
 </head>
 <body>
 <div class="progress"></div>
@@ -31,14 +31,10 @@
 <main><div class="content">
 
 <header class="hero">
-  <p class="eyebrow">Kỹ thuật · Hệ phân tán · Cơ sở dữ liệu</p>
+  <p class="eyebrow">Technical · Database · Message & Streaming</p>
   <h1>Apache Kafka: cuốn sổ ghi chép khổng lồ cho sự kiện</h1>
   <p class="lead">Nền tảng <b>distributed event streaming</b> mã nguồn mở: nhận hàng triệu event mỗi giây, lưu bền vững, cho nhiều bên đọc lại bao nhiêu lần tùy ý. Được dùng ở Netflix, LinkedIn, Uber, Spotify…</p>
-  <p class="byline">Tác giả: <span class="author">hoangvifx</span></p>
 </header>
-
-<figure class="cover kcover" aria-hidden="true"><svg class="kf" id="cover" viewBox="0 0 780 230" preserveAspectRatio="xMidYMid meet"></svg></figure>
-<p class="cover-cap">Ba producer ghi vào ba partition của một topic. Mỗi partition là một dãy ô chỉ dài thêm về bên phải. Hai consumer group đọc cùng dữ liệu đó một cách độc lập: nhóm xanh lá chia partition cho hai consumer, nhóm tím có một consumer đọc cả ba.</p>
 
 <div class="summary">
   <h3>Kafka trong một dòng</h3>
@@ -53,11 +49,12 @@
 </div>
 
 <div class="callout tip"><div class="icon">🕹️</div><div>
-<b>Cách học:</b> bài có nhiều widget. Widget động thì cứ để chạy và đổi tham số; widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì nên bấm từng bước và đọc dòng giải thích ngay bên dưới hình.
+<b>Cách học:</b> bài có nhiều widget. Widget động thì cứ để chạy và đổi tham số; widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì nên bấm từng bước và đọc dòng giải thích ngay bên dưới hình. Phần có nhãn <span class="extra-badge" style="margin:0">Bổ sung</span> là kiến thức thêm ngoài ghi chú Notion gốc.
 </div></div>
 
+
 <!-- ======================================================= -->
-<h2 id="history" data-toc="1. Lịch sử"><span class="num">1</span>Lịch sử: vì sao Kafka ra đời</h2>
+<h2 id="history" data-toc="0. Lịch sử"><span class="num">0</span>Lịch sử: vì sao Kafka ra đời</h2>
 <p>Trước Kafka đã có ba dòng công nghệ chạy song song: <b>log ghi trước</b> (write-ahead log) bên trong database, <b>hàng đợi tin nhắn</b> như ActiveMQ và RabbitMQ, và <b>xử lý dữ liệu lớn theo lô</b> với Hadoop. Mỗi dòng giải được một phần bài toán, nhưng không dòng nào giải được hết.</p>
 <p>Khoảng 2008–2010, LinkedIn có lượng dữ liệu hành vi (ai xem hồ sơ nào, tìm gì, bấm gì) và số liệu vận hành lớn hơn dữ liệu nghiệp vụ nhiều lần. Hệ thống gợi ý cần dữ liệu đó trong vài giây, Hadoop cần toàn bộ theo lô, hệ thống giám sát cần theo thời gian thực. Mỗi cặp nguồn và đích có một đường ống tự viết riêng. Dùng ActiveMQ làm trục chung thì không theo kịp, còn Scribe hay Flume chỉ đổ dữ liệu về Hadoop.</p>
 <p>Năm 2010, <b>Jay Kreps, Neha Narkhede và Jun Rao</b> viết Kafka với vài quyết định ngược số đông lúc đó: coi dữ liệu là một <b>log chỉ ghi thêm</b> trên đĩa, broker <b>không theo dõi ai đã đọc gì</b> (mỗi consumer tự nhớ offset), consumer <b>tự kéo</b> dữ liệu theo tốc độ riêng, và mọi thứ chia <b>partition</b> để mở rộng ngang. Cái tên lấy từ nhà văn Franz Kafka, vì đây là hệ thống tối ưu cho việc <i>viết</i>.</p>
@@ -74,7 +71,7 @@
 </div>
 
 <!-- ======================================================= -->
-<h2 id="s1" data-toc="2. Giới thiệu"><span class="num">2</span>Giới thiệu: Kafka giải quyết chuyện gì?</h2>
+<h2 id="s1" data-toc="1. Giới thiệu"><span class="num">1</span>Giới thiệu: Kafka giải quyết chuyện gì?</h2>
 <p>Hình dung một hệ thống thương mại điện tử: khi khách đặt hàng, service <i>Order</i> phải báo cho <i>Payment</i>, <i>Inventory</i>, <i>Email</i>, <i>Analytics</i>… Gọi API trực tiếp thì mỗi service mới lại thêm một đường dây, một service chết là cả chuỗi kẹt.</p>
 <p>Kafka đứng ở giữa như một <b>cuốn sổ ghi chép chung</b>: ai có chuyện xảy ra thì <b>ghi thêm</b> một dòng vào sổ (event), ai quan tâm thì tự <b>đọc</b> theo tốc độ của mình. Dòng đã ghi không bị xóa ngay khi có người đọc, nên 10 bên đọc cùng lúc hay đọc lại hôm qua đều được.</p>
 <div class="widget">
@@ -90,7 +87,7 @@
 </div>
 
 <!-- ======================================================= -->
-<h2 id="s2" data-toc="3. Khái niệm cơ bản"><span class="num">3</span>Khái niệm cơ bản</h2>
+<h2 id="s2" data-toc="2. Khái niệm cơ bản"><span class="num">2</span>Khái niệm cơ bản</h2>
 <div class="widget">
   <div class="widget-head"><span class="widget-title">Bản đồ một Kafka cluster</span></div>
   <p class="widget-hint"><b>Rê chuột hoặc bấm vào từng khái niệm</b> bên dưới để thấy nó nằm ở đâu trong hình.</p>
@@ -115,7 +112,7 @@ Offset chỉ có nghĩa <b>bên trong một partition</b>. "Offset 5" của P0 v
 </div></div>
 
 <!-- ======================================================= -->
-<h2 id="s3" data-toc="4. Các components chính"><span class="num">4</span>Các components chính</h2>
+<h2 id="s3" data-toc="3. Các components chính"><span class="num">3</span>Các components chính</h2>
 <div class="cards">
   <div class="card"><div class="ic">🏭</div><b>Producer</b><span class="muted">Gửi dữ liệu tới topic, chọn partition theo key, gom batch, nén, retry.</span></div>
   <div class="card"><div class="ic">🖥️</div><b>Broker</b><span class="muted">Lưu trữ partition xuống đĩa, phục vụ đọc/ghi, sao chép (replication).</span></div>
@@ -125,7 +122,7 @@ Offset chỉ có nghĩa <b>bên trong một partition</b>. "Offset 5" của P0 v
   <div class="card"><div class="ic">🔌</div><b>Kafka Connect</b><span class="muted">Nối Kafka với DB, S3, Elasticsearch… bằng cấu hình, không cần code.</span></div>
   <div class="card"><div class="ic">🌊</div><b>Kafka Streams</b><span class="muted">Thư viện xử lý stream (lọc, join, đếm theo cửa sổ thời gian) trực tiếp trên Kafka.</span></div>
 </div>
-<h3 id="kraft" data-toc="ZooKeeper → KRaft">ZooKeeper → KRaft</h3>
+<h3 id="kraft" data-toc="ZooKeeper → KRaft">ZooKeeper → KRaft <span class="extra-badge">Bổ sung</span></h3>
 <table class="t">
 <tr><th></th><th>ZooKeeper mode (cũ)</th><th>KRaft mode (mới)</th></tr>
 <tr><td>Metadata nằm ở</td><td>Một cụm ZooKeeper riêng</td><td>Chính trong Kafka (topic nội bộ <code>__cluster_metadata</code>, đồng thuận Raft)</td></tr>
@@ -135,7 +132,7 @@ Offset chỉ có nghĩa <b>bên trong một partition</b>. "Offset 5" của P0 v
 </table>
 
 <!-- ======================================================= -->
-<h2 id="s4" data-toc="5. Nguyên lý hoạt động"><span class="num">5</span>Nguyên lý hoạt động</h2>
+<h2 id="s4" data-toc="4. Nguyên lý hoạt động"><span class="num">4</span>Nguyên lý hoạt động</h2>
 <ol class="steps">
 <li>🏭 Producer gửi message vào 🗂️ topic. Partition được chọn theo <code>hash(key) % số partition</code> (không có key thì rải đều).</li>
 <li>🔀 Topic chia thành nhiều partition, mỗi partition có <b>1 leader + các replica</b> nằm trên các broker khác nhau.</li>
@@ -150,11 +147,11 @@ Offset chỉ có nghĩa <b>bên trong một partition</b>. "Offset 5" của P0 v
   <div id="a_flow"></div>
 </div>
 <div class="callout key"><div class="icon">✍️</div><div>
-<b>Vì sao Kafka nhanh?</b> Partition là một file log chỉ <b>ghi thêm vào cuối</b> (append-only). Ghi tuần tự nhanh hơn ghi ngẫu nhiên rất nhiều. Thực ra Kafka ghi vào <b>page cache</b> của hệ điều hành trước, để OS đẩy xuống đĩa sau, và dùng <i>zero-copy</i> để gửi thẳng từ page cache ra mạng cho consumer. Kafka không phải tìm chỗ trống, không cập nhật tại chỗ, không xóa từng message khi đọc xong.
+<b>Vì sao Kafka nhanh?</b> Partition là một file log chỉ <b>ghi thêm vào cuối</b> (append-only). Ghi tuần tự lên đĩa nhanh gần bằng ghi RAM, lại tận dụng page cache của OS và <i>zero-copy</i> khi gửi cho consumer. Kafka không phải tìm chỗ trống, không cập nhật tại chỗ, không xóa từng message khi đọc xong.
 </div></div>
 
 <h3 id="repl" data-toc="Replication: leader & follower">Replication: leader, follower và ISR</h3>
-<p>Mỗi partition có <code>replication.factor</code> bản sao. Một bản là <b>leader</b> (nhận mọi lượt ghi, và mặc định consumer cũng đọc từ leader; từ Kafka 2.4 có thể cho consumer đọc từ follower cùng rack/zone để đỡ phí mạng), các bản còn lại là <b>follower</b> liên tục kéo dữ liệu từ leader. Tập replica đang theo kịp leader gọi là <b>ISR</b> (In-Sync Replicas). Leader chết thì controller bầu một follower trong ISR lên thay.</p>
+<p>Mỗi partition có <code>replication.factor</code> bản sao. Một bản là <b>leader</b> (nhận mọi lượt ghi và đọc), các bản còn lại là <b>follower</b> liên tục kéo dữ liệu từ leader. Tập replica đang theo kịp leader gọi là <b>ISR</b> (In-Sync Replicas). Leader chết thì controller bầu một follower trong ISR lên thay.</p>
 <div class="widget">
   <div class="widget-head"><span class="widget-title">Tắt broker và xem leader election</span></div>
   <p class="widget-hint"><b>Bấm vào một broker</b> để tắt/bật nó. Topic có 3 partition, RF = 3, <code>min.insync.replicas = 2</code>. ★ = leader.</p>
@@ -162,7 +159,7 @@ Offset chỉ có nghĩa <b>bên trong một partition</b>. "Offset 5" của P0 v
 </div>
 
 <!-- ======================================================= -->
-<h2 id="s5" data-toc="6. Thứ tự & partition key"><span class="num">6</span>Kafka có đảm bảo thứ tự không?</h2>
+<h2 id="s5" data-toc="5. Thứ tự & partition key"><span class="num">5</span>Kafka có đảm bảo thứ tự không?</h2>
 <div class="callout ok"><div class="icon">✅</div><div>
 <b>Có, nhưng chỉ trong 1 partition.</b> Giữa các partition khác nhau thì không có thứ tự nào cả.
 </div></div>
@@ -173,11 +170,11 @@ Offset chỉ có nghĩa <b>bên trong một partition</b>. "Offset 5" của P0 v
   <div id="a_order"></div>
 </div>
 <div class="callout warn"><div class="icon">⚠️</div><div>
-<b>Bẫy khi tăng số partition:</b> công thức là <code>hash(key) % N</code>. Đổi N từ 3 lên 4 thì nhiều key nhảy sang partition khác, các event mới của một key có thể vượt mặt event cũ còn nằm ở partition cũ. Vì vậy nên chọn đủ partition ngay từ đầu.
+<b>Bẫy khi tăng số partition:</b> công thức là <code>hash(key) % N</code>. Đổi N từ 3 lên 4 thì nhiều key nhảy sang partition khác, các event mới của một key có thể vượt mặt event cũ còn nằm ở partition cũ. Vì vậy nên chọn đủ partition ngay từ đầu. <span class="extra-badge">Bổ sung</span>
 </div></div>
 
 <!-- ======================================================= -->
-<h2 id="s6" data-toc="7. Consumer Group"><span class="num">7</span>Consumer Group hoạt động thế nào?</h2>
+<h2 id="s6" data-toc="6. Consumer Group"><span class="num">6</span>Consumer Group hoạt động thế nào?</h2>
 <p>Ba nguyên tắc vàng:</p>
 <ul>
 <li>1 partition chỉ được assign cho <b>1 consumer</b> trong cùng group.</li>
@@ -202,10 +199,9 @@ Offset chỉ có nghĩa <b>bên trong một partition</b>. "Offset 5" của P0 v
 </div>
 
 <!-- ======================================================= -->
-<h2 id="s7" data-toc="8. Consumer Lag"><span class="num">8</span>Consumer Lag</h2>
-<div class="formula">Consumer Lag = <span class="a">Log-end offset</span> − <span class="b">Committed Offset</span></div>
+<h2 id="s7" data-toc="7. Consumer Lag"><span class="num">7</span>Consumer Lag</h2>
+<div class="formula">Consumer Lag = <span class="a">Latest Offset (LEO)</span> − <span class="b">Committed Offset</span></div>
 <p>Lag là số message đã vào Kafka mà group chưa xử lý xong. Lag tăng đều nghĩa là consumer không theo kịp producer.</p>
-<p class="muted small">Chi tiết nhỏ: "log-end offset" mà consumer và lệnh <code>kafka-consumer-groups.sh</code> nhìn thấy thực ra là <b>high watermark</b>, tức offset cuối cùng đã được đủ ISR chép. Consumer chỉ đọc được tới đó, nên lag được tính tới đó chứ không tới LEO của riêng leader.</p>
 <div class="widget">
   <div class="widget-head"><span class="widget-title">Mô phỏng lag theo thời gian</span></div>
   <p class="widget-hint">Topic có <b>6 partition</b>. Kéo tốc độ producer, số consumer và tốc độ mỗi consumer. Bấm <b>Spike</b> để giả lập giờ cao điểm (producer ×3 trong 10 giây).</p>
@@ -222,7 +218,7 @@ Offset chỉ có nghĩa <b>bên trong một partition</b>. "Offset 5" của P0 v
 </div>
 
 <!-- ======================================================= -->
-<h2 id="s8" data-toc="9. Rebalance"><span class="num">9</span>Khi nào xảy ra Rebalance?</h2>
+<h2 id="s8" data-toc="8. Rebalance"><span class="num">8</span>Khi nào xảy ra Rebalance?</h2>
 <div class="two">
   <div class="pc cause"><b>Nguyên nhân</b><ul>
     <li>Consumer crash / restart</li><li>Scale up / scale down</li><li>Tăng số partition</li>
@@ -235,11 +231,11 @@ Offset chỉ có nghĩa <b>bên trong một partition</b>. "Offset 5" của P0 v
   <div id="a_poll"></div>
 </div>
 <div class="callout tip"><div class="icon">💡</div><div>
-<b>Giảm rebalance không cần thiết</b>: dùng <code>partition.assignment.strategy=cooperative-sticky</code> (chỉ di chuyển partition cần di chuyển, không dừng cả group); đặt <code>group.instance.id</code> cố định (static membership) để consumer restart nhanh không bị coi là rời group.
+<b>Giảm rebalance không cần thiết</b> <span class="extra-badge">Bổ sung</span>: dùng <code>partition.assignment.strategy=cooperative-sticky</code> (chỉ di chuyển partition cần di chuyển, không dừng cả group); đặt <code>group.instance.id</code> cố định (static membership) để consumer restart nhanh không bị coi là rời group.
 </div></div>
 
 <!-- ======================================================= -->
-<h2 id="s9" data-toc="10. Offset: earliest / latest"><span class="num">10</span>Offset: <code>earliest</code>, <code>latest</code> và committed offset</h2>
+<h2 id="s9" data-toc="9. Offset: earliest / latest"><span class="num">9</span>Offset: <code>earliest</code>, <code>latest</code> và committed offset</h2>
 <p>Hình dung: <b>topic</b> là cuốn sách, <b>message</b> là các trang, <b>offset</b> là số trang, <b>committed offset</b> là chiếc <b>bookmark</b> 🔖 của mỗi consumer group.</p>
 <p><code>auto.offset.reset</code> quyết định consumer bắt đầu đọc từ đâu <b>khi Kafka không tìm thấy committed offset hợp lệ</b> của group:</p>
 <table class="t">
@@ -272,7 +268,7 @@ Offset chỉ có nghĩa <b>bên trong một partition</b>. "Offset 5" của P0 v
 </details>
 
 <!-- ======================================================= -->
-<h2 id="s10" data-toc="11. Auto commit & delivery"><span class="num">11</span>Commit offset: auto hay manual?</h2>
+<h2 id="s10" data-toc="10. Auto commit & delivery"><span class="num">10</span>Commit offset: auto hay manual?</h2>
 <p>Committed offset nghĩa là: <i>"lần sau hãy bắt đầu đọc từ offset này"</i>. Đã xử lý A, B, C (offset 0, 1, 2) thì commit <b>3</b>. Câu hỏi quan trọng: <b>commit lúc nào so với lúc xử lý?</b> Câu trả lời quyết định khi consumer crash thì <b>mất</b> hay <b>trùng</b> message.</p>
 <div class="widget">
   <div class="widget-head"><span class="widget-title">Crash giữa chừng thì sao?</span></div>
@@ -287,11 +283,11 @@ Offset chỉ có nghĩa <b>bên trong một partition</b>. "Offset 5" của P0 v
 <tr><td>Transactions + idempotent producer</td><td>Không mất, không trùng (trong phạm vi Kafka → Kafka)</td><td><b>Exactly-once</b></td></tr>
 </table>
 <div class="callout key"><div class="icon">🧠</div><div>
-Thực tế hay dùng: <b>at-least-once + xử lý idempotent</b>. Ví dụ <code>INSERT … ON CONFLICT (event_id) DO NOTHING</code>, hoặc lưu <code>event_id</code> đã xử lý vào Redis. Message có trùng cũng không sao.
+Thực tế hay dùng: <b>at-least-once + xử lý idempotent</b>. Ví dụ <code>INSERT … ON CONFLICT (event_id) DO NOTHING</code>, hoặc lưu <code>event_id</code> đã xử lý vào Redis. Message có trùng cũng không sao. <span class="extra-badge">Bổ sung</span>
 </div></div>
 
 <!-- ======================================================= -->
-<h2 id="s11" data-toc="12. Các config quan trọng"><span class="num">12</span>Các config quan trọng</h2>
+<h2 id="s11" data-toc="11. Các config quan trọng"><span class="num">11</span>Các config quan trọng</h2>
 <p class="muted small">Tên config có thể hơi khác giữa Java client, Sarama và <code>confluent-kafka-go</code>/librdkafka, nhưng ý nghĩa nhìn chung tương đương.</p>
 
 <h3 id="cfg-producer" data-toc="Producer">🏭 Producer</h3>
@@ -360,7 +356,7 @@ heartbeat.interval.ms=3000</pre>
 <tr><td><code>heartbeat.interval.ms</code></td><td>Chu kỳ gửi heartbeat về broker (thường ≤ 1/3 session timeout)</td></tr>
 </table></div>
 <div class="callout warn"><div class="icon">⏱️</div><div>
-<b>Consumer xử lý batch chậm:</b> dùng <code>enable.auto.commit=false</code>, <code>max.poll.records=500</code>, <code>max.poll.interval.ms=600000</code>. Nếu xử lý một batch mất nhiều thời gian, cần <b>tăng</b> <code>max.poll.interval.ms</code> hoặc <b>giảm</b> <code>max.poll.records</code>. Nếu không, consumer bị kick khỏi group và gây rebalance (xem widget ở mục 9).
+<b>Consumer xử lý batch chậm:</b> dùng <code>enable.auto.commit=false</code>, <code>max.poll.records=500</code>, <code>max.poll.interval.ms=600000</code>. Nếu xử lý một batch mất nhiều thời gian, cần <b>tăng</b> <code>max.poll.interval.ms</code> hoặc <b>giảm</b> <code>max.poll.records</code>. Nếu không, consumer bị kick khỏi group và gây rebalance (xem widget ở mục 8).
 </div></div>
 
 <h3 id="cfg-topic" data-toc="Topic">🗂️ Topic</h3>
@@ -387,7 +383,7 @@ retention.ms=604800000      <span class="c"># 7 ngày</span></pre>
   <div id="a_compact"></div>
 </div>
 <div class="callout ok"><div class="icon">🛡️</div><div>
-<b>Bộ ba an toàn:</b> <code>replication.factor=3</code> + <code>min.insync.replicas=2</code> + producer <code>acks=all</code> → cluster có thể <b>mất một broker</b> mà vẫn tiếp tục ghi an toàn. Mất hai broker thì Kafka <b>từ chối ghi</b> (<code>NotEnoughReplicas</code>) thay vì ghi liều. Thử lại ở widget replication mục 5.
+<b>Bộ ba an toàn:</b> <code>replication.factor=3</code> + <code>min.insync.replicas=2</code> + producer <code>acks=all</code> → cluster có thể <b>mất một broker</b> mà vẫn tiếp tục ghi an toàn. Mất hai broker thì Kafka <b>từ chối ghi</b> (<code>NotEnoughReplicas</code>) thay vì ghi liều. Thử lại ở widget replication mục 4.
 </div></div>
 
 <h3 id="cfg-broker" data-toc="Broker">🖥️ Broker</h3>
@@ -432,7 +428,7 @@ auto.create.topics.enable=false</pre>
 </div>
 
 <!-- ======================================================= -->
-<h2 id="s12" data-toc="13. Use cases"><span class="num">13</span>Use cases phổ biến</h2>
+<h2 id="s12" data-toc="12. Use cases"><span class="num">12</span>Use cases phổ biến</h2>
 <div class="uc"><h4>📑 Log aggregation</h4><p>Gom log từ hàng trăm service về một chỗ.</p>
 <div class="flow"><span class="box">Service A, B, C…</span><span class="arr anim">→</span><span class="box k">topic: app-logs</span><span class="arr anim">→</span><span class="box">Logstash / Vector</span><span class="arr anim">→</span><span class="box">Elasticsearch</span></div></div>
 <div class="uc"><h4>📊 Real-time analytics</h4><p>Phân tích clickstream, IoT sensor ngay khi dữ liệu tới.</p>
@@ -445,7 +441,7 @@ auto.create.topics.enable=false</pre>
 <div class="flow"><span class="box">MySQL / Postgres</span><span class="arr anim">→</span><span class="box">Debezium (Source Connector)</span><span class="arr anim">→</span><span class="box k">Kafka</span><span class="arr anim">→</span><span class="box">Sink Connector</span><span class="arr anim">→</span><span class="box">BigQuery / S3</span></div></div>
 
 <!-- ======================================================= -->
-<h2 id="s13" data-toc="14. Ưu & nhược điểm"><span class="num">14</span>Ưu &amp; nhược điểm</h2>
+<h2 id="s13" data-toc="13. Ưu & nhược điểm"><span class="num">13</span>Ưu &amp; nhược điểm</h2>
 <div class="two">
   <div class="pc pro"><b>✅ Ưu điểm</b><ul>
     <li>⚡ Throughput cao, latency thấp</li><li>📈 Dễ scale out (thêm partition, thêm broker)</li>
@@ -454,12 +450,12 @@ auto.create.topics.enable=false</pre>
     <li>🔧 Vận hành phức tạp</li><li>🖥️ Tốn tài nguyên</li>
     <li>⏳ Không hỗ trợ delay/priority message</li><li>🐘 Overkill cho use case nhỏ</li></ul></div>
 </div>
-<h3 id="vs-rabbit" data-toc="Kafka vs RabbitMQ">Kafka vs RabbitMQ</h3>
+<h3 id="vs-rabbit" data-toc="Kafka vs RabbitMQ">Kafka vs RabbitMQ <span class="extra-badge">Bổ sung</span></h3>
 <div class="scroll"><table class="t">
 <tr><th>Khía cạnh</th><th>Kafka</th><th>RabbitMQ</th></tr>
 <tr><td>Mô hình</td><td>Log phân tán, consumer <b>pull</b></td><td>Message broker, đẩy (<b>push</b>) tới consumer</td></tr>
 <tr><td>Sau khi đọc</td><td>Message <b>vẫn còn</b> tới hết retention</td><td>Ack xong là <b>xóa</b> khỏi queue</td></tr>
-<tr><td>Đọc lại (replay)</td><td>Dễ: reset offset</td><td>Queue thường: không (ack xong là xoá). Từ 3.9 có <b>RabbitMQ Streams</b> lưu dạng log, đọc lại được</td></tr>
+<tr><td>Đọc lại (replay)</td><td>Dễ: reset offset</td><td>Gần như không</td></tr>
 <tr><td>Thứ tự</td><td>Theo partition</td><td>Theo queue (một consumer)</td></tr>
 <tr><td>Routing</td><td>Đơn giản (topic + key)</td><td>Rất linh hoạt (exchange: direct, topic, fanout, headers)</td></tr>
 <tr><td>Delay / priority</td><td>Không có sẵn</td><td>Có (priority queue, delayed plugin, TTL + DLX)</td></tr>
@@ -471,7 +467,7 @@ auto.create.topics.enable=false</pre>
 </div></div>
 
 <!-- ======================================================= -->
-<h2 id="s14" data-toc="15. Thực hành"><span class="num">15</span>Thực hành: CLI và code Go</h2>
+<h2 id="s14" data-toc="14. Thực hành"><span class="num">14</span>Thực hành: CLI và code Go <span class="extra-badge">Bổ sung</span></h2>
 <h3 id="cli" data-toc="Lệnh CLI hay dùng">Lệnh CLI hay dùng</h3>
 <pre class="code"><span class="c"># Tạo topic</span>
 kafka-topics.sh --bootstrap-server kafka-1:9092 --create --topic user-events \
@@ -542,19 +538,19 @@ Commit từng message thì an toàn nhưng tốn round-trip. Khi throughput cao,
 </div></div>
 
 <!-- ======================================================= -->
-<h2 id="s15" data-toc="16. Lưu ý production"><span class="num">16</span>Lưu ý quan trọng trong production</h2>
+<h2 id="s15" data-toc="15. Lưu ý production"><span class="num">15</span>Lưu ý quan trọng trong production</h2>
 <ul>
 <li><b>Số partition quyết định khả năng scale</b>: tính trước theo throughput mục tiêu chia cho throughput một consumer.</li>
 <li><b>Tránh rebalance liên tục</b>: xử lý nhanh, đặt timeout hợp lý, dùng cooperative-sticky.</li>
-<li><b>Monitor:</b> consumer lag · processing time · CPU usage · rebalance frequency · under-replicated partitions</li>
+<li><b>Monitor:</b> consumer lag · processing time · CPU usage · rebalance frequency · under-replicated partitions <span class="extra-badge">Bổ sung</span></li>
 <li>Tắt <code>auto.create.topics.enable</code>, tạo topic có chủ đích với RF = 3.</li>
 <li>Message hỏng (poison pill) → đẩy sang <b>dead letter topic</b>, đừng retry vô hạn.</li>
 </ul>
 
 <!-- ======================================================= -->
-<h2 id="quiz" data-toc="17. Tự kiểm tra"><span class="num">17</span>Tự kiểm tra</h2>
+<h2 id="quiz" data-toc="16. Tự kiểm tra"><span class="num">16</span>Tự kiểm tra</h2>
 <details><summary>Topic có 4 partition, group có 6 consumer. Bao nhiêu consumer làm việc?</summary><p>min(6, 4) = <b>4</b>. Hai consumer còn lại idle.</p></details>
-<details><summary>Log-end offset của partition là 1 200, committed offset là 950. Lag bao nhiêu?</summary><p>1 200 − 950 = <b>250</b> message.</p></details>
+<details><summary>LEO của partition là 1 200, committed offset là 950. Lag bao nhiêu?</summary><p>1 200 − 950 = <b>250</b> message.</p></details>
 <details><summary>Cần event của mỗi user được xử lý đúng thứ tự. Làm gì?</summary><p>Dùng <code>userId</code> làm <b>key</b>. Cùng key → cùng partition → đúng thứ tự trong partition đó.</p></details>
 <details><summary>Group <code>my-service</code> đã có committed offset hợp lệ, cấu hình <code>latest</code>. Restart xong có bỏ qua message tồn đọng không?</summary><p><b>Không.</b> Committed offset luôn được ưu tiên; <code>latest</code> chỉ dùng khi không có offset hợp lệ.</p></details>
 <details><summary>Đổi <code>group.id</code> thành <code>my-service-v2</code> với <code>latest</code>. Chuyện gì xảy ra?</summary><p>Group mới chưa có bookmark → nhảy xuống cuối topic, <b>bỏ qua toàn bộ</b> message hiện có, chỉ đọc message mới.</p></details>
@@ -569,25 +565,17 @@ Commit từng message thì an toàn nhưng tốn round-trip. Khi throughput cao,
 <li><b>Partition</b> là đơn vị song song và đơn vị thứ tự.</li>
 <li>Cùng <b>key</b> → cùng partition → đúng thứ tự.</li>
 <li>Trong một group: 1 partition ↔ 1 consumer. Parallelism = min(consumer, partition).</li>
-<li><b>Lag</b> = log-end offset − committed. Scale consumer theo lag.</li>
+<li><b>Lag</b> = LEO − committed. Scale consumer theo lag.</li>
 <li><b>Committed offset</b> luôn thắng; <code>earliest</code>/<code>latest</code> chỉ là dự phòng.</li>
 <li>An toàn: <b>RF=3 + min.insync=2 + acks=all + idempotence</b>, xử lý xong mới commit.</li>
 </ol>
 </div>
 
-<!-- ======================================================= -->
-<h2 id="references">Tài liệu tham khảo</h2>
-<ol class="refs">
-<li>J. Kreps, N. Narkhede, J. Rao, “Kafka: a Distributed Messaging System for Log Processing”, <em>NetDB Workshop</em>, 2011. (Mục 1.)</li>
-<li>J. Kreps, “The Log: What every software engineer should know about real-time data's unifying abstraction”, LinkedIn Engineering, 2013. (Mục 1.)</li>
-<li><a href="https://kafka.apache.org/documentation/">Apache Kafka Documentation</a>, phần <em>Design</em>, <em>Configuration</em> và <em>Operations</em>. (Mục 3–16.)</li>
-<li>KIP-392 (Allow consumers to fetch from closest replica), KIP-429 (Incremental Cooperative Rebalancing), KIP-500 (Replace ZooKeeper with a Self-Managed Metadata Quorum). (Mục 4, 5, 9.)</li>
-<li><a href="https://github.com/confluentinc/confluent-kafka-go">confluent-kafka-go</a>. (Mục 15.)</li>
-<li><a href="https://www.rabbitmq.com/docs/streams">RabbitMQ Streams</a>. (Mục 14.)</li>
-</ol>
-
 <footer class="page">
-Hình và widget được vẽ bằng code; số liệu trong mô phỏng là minh họa, thời gian được thu nhỏ, không phải số đo hiệu năng.
+Nguồn: ghi chú Notion <i>Technical / Database / Kafka</i> (Kafka, Consumer &amp; Partition – Summary, Một số config kafka, Cơ chế setup auto commit) ·
+<a href="https://kafka.apache.org/documentation/">Apache Kafka Documentation</a> ·
+<a href="https://github.com/confluentinc/confluent-kafka-go">confluent-kafka-go</a>.
+Hình và widget được vẽ bằng code; số liệu trong mô phỏng là minh họa.
 </footer>
 
 </div></main>
