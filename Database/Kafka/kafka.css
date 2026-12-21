@@ -18,7 +18,15 @@
 @media (prefers-reduced-motion: reduce) { .cover.kcover svg * { transition: none !important; } }
 
 /* canvas trong widget: trong suốt, nằm trên nền của khung */
-[data-theme] .content .widget canvas { display: block; width: 100%; height: auto; background: transparent; border: 0; border-radius: 0; touch-action: none; }
+[data-theme] .content .widget canvas { display: block; width: 100%; height: auto; background: transparent; border: 0; border-radius: 0; touch-action: manipulation; }
+/* màn hẹp: giữ canvas đủ rộng để chữ đọc được, cho vuốt ngang */
+.cvwrap { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.cvhint { display: none; font-size: 12px; color: var(--muted); text-align: center; margin-top: 4px; transition: opacity .4s; }
+.cvhint.seen { opacity: 0; }
+@media (max-width: 760px) {
+  [data-theme] .content .widget .cvwrap canvas { min-width: 680px; }
+  .cvhint { display: block; }
+}
 .widget .controls input[type=range] { width: 130px; }
 .widget .controls output { font-family: var(--mono); font-size: 13px; min-width: 34px; display: inline-block; }
 .btn.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, var(--line)); }

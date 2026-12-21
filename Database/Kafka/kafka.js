@@ -186,7 +186,10 @@ const lerp=(a,b,t)=>a+(b-a)*t, ease=t=>t<.5?2*t*t:1-(-2*t+2)**2/2, lerpP=(a,b,t)
 function rgba(hex,a){const n=parseInt(hex.replace('#',''),16);return `rgba(${n>>16},${n>>8&255},${n&255},${a})`;}
 function makeCanvas(box,W,H){
   const cv=document.createElement('canvas'), dpr=Math.max(1,window.devicePixelRatio||1);
-  cv.width=W*dpr; cv.height=H*dpr; cv.style.aspectRatio=W+'/'+H; box.appendChild(cv);
+  cv.width=W*dpr; cv.height=H*dpr; cv.style.aspectRatio=W+'/'+H;
+  const wrap=document.createElement('div'); wrap.className='cvwrap'; wrap.appendChild(cv); box.appendChild(wrap);
+  const hint=document.createElement('div'); hint.className='cvhint'; hint.textContent='← vuốt ngang để xem hết hình →'; box.appendChild(hint);
+  wrap.addEventListener('scroll',()=>hint.classList.add('seen'),{once:true,passive:true});
   const g=cv.getContext('2d'); g.scale(dpr,dpr);
   g.clear=()=>{g.clearRect(0,0,W,H)};
   cv.pos=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height];};
