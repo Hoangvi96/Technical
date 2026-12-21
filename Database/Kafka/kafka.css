@@ -1,41 +1,68 @@
 /* ==========================================================
    Apache Kafka — style riêng của bài
-   Quy ước màu:  producer --c1 xanh dương · bản ghi/partition --c2 cam
-                 consumer --c3 xanh lá · broker/leader --c4 tím · lỗi --red
+   Bảng màu --k0..--k7 dùng cho key/partition trong các widget canvas.
    ========================================================== */
-:root { --c5: #0f9d8f; --on-fill: #fff; }
+:root {
+  --c5: #0f9d8f; --on-fill: #fff;
+  --green: #2fa36b; --orange: #e0782b; --purple: #8b5cf6; --noise: #9aa1a9;
+  --k0: #2a78d6; --k1: #e0782b; --k2: #2fa36b; --k3: #8b5cf6; --k4: #d64545; --k5: #e6b422; --k6: #0f9bb5; --k7: #c2498b;
+}
+[data-theme="dark"] {
+  --green: #5be37d; --orange: #ffa94d; --purple: #b794ff; --noise: #5d6b91;
+  --k0: #4cc9f0; --k1: #ffa94d; --k2: #5be37d; --k3: #b794ff; --k4: #ff5d8f; --k5: #ffd84d; --k6: #2ee6c5; --k7: #ff7ac8;
+}
 
-.sym-prod { color: var(--c1); } .sym-part { color: var(--c2); } .sym-cons { color: var(--c3); } .sym-brok { color: var(--c4); }
-.sym-hw { color: var(--red); }
-
-   
-   
-   
-
-    
-
-  
-
-/* giải phẫu một bản ghi */
-.record { display: grid; grid-template-columns: repeat(6, auto); gap: 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--line);
-  background: var(--paper); box-shadow: var(--shadow); font-size: 14px; margin: 18px 0; }
-.record > div { padding: 10px 12px; border-right: 1px solid var(--faint); }
-.record > div:last-child { border-right: 0; }
-.record b { display: block; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.record code { background: transparent; padding: 0; }
-.record .k { border-top: 3px solid var(--c2); } .record .v { border-top: 3px solid var(--c1); } .record .h { border-top: 3px solid var(--c4); }
-.record .t { border-top: 3px solid var(--c3); } .record .o { border-top: 3px solid var(--gold); } .record .p { border-top: 3px solid var(--c5, #0f9d8f); }
-@media (max-width: 700px) { .record { grid-template-columns: repeat(2, 1fr); } .record > div { border-bottom: 1px solid var(--faint); } }
-
- 
-
+/* hình cover */
 .cover.kcover { background: var(--paper); }
 .cover.kcover svg { width: 100%; height: 100%; }
 @media (prefers-reduced-motion: reduce) { .cover.kcover svg * { transition: none !important; } }
 
-/* thẻ lợi ích */
-.bencards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 18px 0 24px; }
-.bencards > div { background: var(--paper); border: 1px solid var(--faint); border-top: 3px solid var(--c); border-radius: 12px; padding: 12px 16px; box-shadow: var(--shadow); }
-.bencards b { display: block; margin-bottom: 4px; }
-.bencards p { margin: 0; font-size: 15px; color: var(--muted); line-height: 1.55; }
-@media (max-width: 640px) { .bencards { grid-template-columns: 1fr; } }
+/* canvas trong widget: trong suốt, nằm trên nền của khung */
+[data-theme] .content .widget canvas { display: block; width: 100%; height: auto; background: transparent; border: 0; border-radius: 0; touch-action: none; }
+.widget .controls input[type=range] { width: 130px; }
+.widget .controls output { font-family: var(--mono); font-size: 13px; min-width: 34px; display: inline-block; }
+.btn.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, var(--line)); }
+
+/* chip khái niệm (widget bản đồ cluster) */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chip { font: 600 13px var(--font); padding: 5px 11px; border-radius: 99px; background: color-mix(in srgb, var(--faint) 80%, transparent);
+  color: var(--ink); cursor: pointer; border: 1px solid transparent; user-select: none; }
+.chip:hover, .chip.on { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
+
+/* thẻ */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin: 20px 0; }
+.card { background: var(--paper); border: 1px solid var(--faint); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow);
+  font-size: 15px; line-height: 1.55; transition: transform .15s, box-shadow .15s; }
+.card:hover { transform: translateY(-2px); box-shadow: var(--shadow), 0 10px 24px rgba(0,0,0,.08); }
+.card .ic { font-size: 26px; line-height: 1; margin-bottom: 6px; }
+.card b { display: block; margin-bottom: 4px; font-size: 16px; }
+.card .muted { font-size: 14px; }
+.uc { background: var(--paper); border: 1px solid var(--faint); border-radius: var(--radius); padding: 14px 18px; margin: 14px 0; box-shadow: var(--shadow); }
+.uc h4 { margin: 0 0 4px; font-size: 16px; }
+.uc p { margin: 0 0 10px; font-size: 15px; color: var(--muted); }
+
+/* dòng chảy */
+.flow span.box.k { border-color: color-mix(in srgb, var(--orange) 55%, transparent); background: color-mix(in srgb, var(--orange) 10%, var(--paper)); font-weight: 600; }
+.flow span.arr.anim { animation: knudge 1.4s ease-in-out infinite; display: inline-block; }
+@keyframes knudge { 0%, 100% { transform: translateX(0); opacity: .55 } 50% { transform: translateX(4px); opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { .flow span.arr.anim { animation: none; } }
+
+/* công thức một dòng */
+.formula { font: 600 17px var(--mono); text-align: center; background: var(--paper); border: 1px solid var(--faint); border-radius: var(--radius);
+  padding: 14px 18px; margin: 18px 0; box-shadow: var(--shadow); }
+.formula .a { color: var(--orange); } .formula .b { color: var(--accent); } .formula .c { color: var(--green); }
+
+/* hai cột ưu / nhược, nguyên nhân / hậu quả */
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 18px 0; }
+.pc { border-radius: var(--radius); padding: 14px 18px; font-size: 15.5px; border: 1px solid; }
+.pc ul { margin: 6px 0 0; padding-left: 20px; } .pc li { margin: 3px 0; }
+.pc.pro   { background: color-mix(in srgb, var(--green) 9%, transparent);  border-color: color-mix(in srgb, var(--green) 30%, transparent); }
+.pc.con   { background: color-mix(in srgb, var(--red) 8%, transparent);    border-color: color-mix(in srgb, var(--red) 28%, transparent); }
+.pc.info  { background: color-mix(in srgb, var(--accent) 8%, transparent); border-color: color-mix(in srgb, var(--accent) 28%, transparent); }
+.pc.cause { background: color-mix(in srgb, var(--orange) 9%, transparent); border-color: color-mix(in srgb, var(--orange) 30%, transparent); }
+@media (max-width: 760px) { .two { grid-template-columns: 1fr; } .flow span.arr { display: none; } }
+
+/* tô màu code */
+pre.code .k { color: #ff7b72; } pre.code .s { color: #a5d6ff; } pre.code .n { color: #79c0ff; }
+table.t td code { white-space: nowrap; }
+.scroll { overflow-x: auto; }

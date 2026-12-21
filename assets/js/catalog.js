@@ -14,9 +14,9 @@ window.CATALOG = [
     items: [
       {
         path: "Database/Kafka/", name: "Apache Kafka", thumb: "log", color: "var(--c2)",
-        title: "Cuốn nhật ký chỉ ghi thêm của cả hệ thống",
-        desc: "Log chỉ ghi thêm, partition, replication với ISR và high watermark, producer, consumer group, offset và exactly-once, KRaft.",
-        tags: ["streaming", "log", "replication"], sections: 14, sims: 14, added: "2026-12-19",
+        title: "Cuốn sổ ghi chép khổng lồ cho sự kiện",
+        desc: "Lịch sử ra đời, partition và thứ tự theo key, replication, consumer group, lag, rebalance, commit offset, các config quan trọng, CLI và code Go.",
+        tags: ["streaming", "log", "replication"], sections: 17, sims: 15, added: "2026-12-19",
       },
       {
         path: "Database/Redis/", name: "Redis", thumb: "loop", color: "var(--red)",
