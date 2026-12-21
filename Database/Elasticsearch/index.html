@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="elastic" data-page="elastic">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Elasticsearch · Search engine phân tán</title>
+<meta name="description" content="Elasticsearch: lịch sử, pipeline full-text search, text analysis, inverted index, BM25, mapping, shard và replica, refresh và segment. Có mô phỏng tương tác.">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=40">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=40"></script>
+<script defer src="elastic.js?v=40"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>Elasticsearch</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · Database · Search engine</p>
+  <h1>Elasticsearch: tìm chữ trong hàng triệu văn bản, xếp hạng theo độ liên quan</h1>
+  <p class="lead">Search engine <b>phân tán</b> xây trên thư viện <b>Lucene</b>. Bí quyết không nằm ở máy mạnh, mà ở một pipeline: <b>chuẩn hóa text</b>, lưu vào <b>inverted index</b>, rồi <b>chấm điểm BM25</b> để cái liên quan nhất lên đầu.</p>
+</header>
+
+<div class="summary">
+  <h3>Elasticsearch trong một dòng</h3>
+  <div class="formula"><span class="a">Analyze</span> → <span class="b">Index</span> → <span class="a">Analyze Query</span> → <span class="b">Search</span> → <span class="c">Rank</span> → <span class="c">Return</span></div>
+  <div class="flow">
+    <span class="box">📄 "I love running in the park"</span><span class="arr anim">→</span>
+    <span class="box k">⚙️ [love, run, park]</span><span class="arr anim">→</span>
+    <span class="box">📚 run → [Doc1, Doc2]</span><span class="arr anim">→</span>
+    <span class="box">🔎 "running in park" → [run, park]</span><span class="arr anim">→</span>
+    <span class="box">🏆 BM25 → Doc1 đứng đầu</span>
+  </div>
+</div>
+
+<div class="callout tip"><div class="icon">🕹️</div><div>
+<b>Cách học:</b> giống các bài trước. Widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích dưới hình. Phần có nhãn <span class="extra-badge" style="margin:0">Bổ sung</span> là kiến thức thêm ngoài ghi chú Notion gốc.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="history" data-toc="0. Lịch sử"><span class="num">0</span>Lịch sử: từ app tìm công thức nấu ăn tới ELK</h2>
+<p>Nền móng là <b>Lucene</b>, thư viện Java do Doug Cutting viết năm 1999: nó dựng inverted index để tìm văn bản rất nhanh. Nhưng Lucene chỉ là thư viện chạy trong một tiến trình. Muốn tìm trên nhiều máy, chịu lỗi khi một máy chết, gọi từ ngôn ngữ khác, thì phải tự viết thêm rất nhiều.</p>
+<p>Năm 2004, Shay Banon viết <b>Compass</b>, một lớp bọc Lucene, ban đầu để làm app tìm công thức nấu ăn cho vợ. Khi viết lại lần thứ ba, ông làm nó <b>phân tán từ đầu</b> và nói chuyện bằng JSON qua HTTP: đó là <b>Elasticsearch</b>, ra mắt năm 2010 theo giấy phép Apache 2.0. Cùng Logstash và Kibana, nó thành bộ <b>ELK</b>, cách phổ biến nhất để gom và tìm log.</p>
+<p>Năm 2021 Elastic đổi giấy phép sang SSPL và Elastic License; AWS tách nhánh từ bản 7.10 thành <b>OpenSearch</b>. Năm 2024 Elastic thêm AGPL làm một lựa chọn. Hai bên vẫn chung lõi Lucene, nên các cơ chế trong bài dùng được cho cả hai.</p>
+<div class="widget" id="w-history">
+  <div class="widget-head"><span class="widget-title">Dòng thời gian của Elasticsearch</span></div>
+  <p class="widget-hint">Bấm vào từng mốc, hoặc bấm ▶ để tự chạy. Màu cho biết loại mốc: xanh dương là tiền thân, tím là sản phẩm và tính năng, cam là công ty và giấy phép.</p>
+  <svg class="kf" viewBox="0 0 760 210"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="play">▶ Tự chạy</button>
+    <button class="btn" data-a="prev">← Trước</button>
+    <button class="btn" data-a="next">Sau →</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Giới thiệu"><span class="num">1</span>Giới thiệu: vì sao không dùng LIKE cho xong?</h2>
+<p>Elasticsearch (ES) là <b>search engine phân tán</b>: dữ liệu là các <b>document JSON</b>, gửi và truy vấn qua <b>REST API</b>. Bên dưới, mỗi mảnh dữ liệu là một index của <b>Lucene</b>. Người ta dùng ES cho ô tìm kiếm sản phẩm, tìm bài viết, gợi ý khi gõ (autocomplete), và rất nhiều cho <b>log</b> (bộ ELK).</p>
+<p>Với SQL, cách "tìm chữ" quen thuộc là <code>WHERE title LIKE '%park%'</code>. Nó chạy được, nhưng:</p>
+<ul>
+<li><b>Quét hết</b> mọi dòng: <code>%</code> ở đầu làm B-tree index vô dụng. 10 triệu dòng là đọc 10 triệu dòng.</li>
+<li><b>Hiểu chữ kém</b>: tìm "running" không ra "run", tìm "Park" có thể không ra "park" (tùy collation).</li>
+<li><b>Không xếp hạng</b>: dòng nhắc "park" 5 lần và dòng nhắc lướt qua 1 lần đều là "khớp", ngang nhau.</li>
+</ul>
+
+<div class="widget" id="w_like">
+  <div class="widget-head"><span class="widget-title">LIKE quét từng dòng, inverted index tra thẳng</span></div>
+  <p class="widget-hint">Chuyển giữa hai cách tìm "park" và đếm số thứ phải đọc.</p>
+</div>
+
+<div class="callout key"><div class="icon">🔑</div><div>
+ES giải cả ba vấn đề bằng một ý: <b>làm việc nặng lúc ghi</b> (phân tích text, dựng inverted index) để <b>lúc đọc chỉ việc tra</b>. Giống cuốn sách có <b>mục lục từ khóa</b> ở cuối: muốn tìm "park" thì lật mục lục, thấy ngay trang 12, 47, 88, không cần đọc cả cuốn.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Bức tranh lớn"><span class="num">2</span>Bức tranh lớn: pipeline full-text search</h2>
+<p>Full-text search chạy theo <b>hai luồng gặp nhau ở inverted index</b>. Luồng ghi: document đi qua <b>analysis</b> rồi vào index. Luồng đọc: câu query đi qua <b>đúng analysis đó</b>, tra index, rồi <b>BM25</b> chấm điểm và trả kết quả đã sort theo <code>_score</code>.</p>
+
+<div class="widget" id="w_pipe">
+  <div class="widget-head"><span class="widget-title">Một document và một câu query đi qua pipeline</span></div>
+  <p class="widget-hint">Bấm ▶ Chạy hoặc từng bước. Ô đang sáng là bước đang xảy ra.</p>
+</div>
+
+<div class="callout ok"><div class="icon">🧠</div><div>
+<b>Mental model:</b> Text → Analyze → Tokens → Index. Query → Analyze → Tokens → Search (trong Index) → Rank BM25 → Results. Câu nhớ: <b>Analyze → Index → Analyze Query → Search → Rank → Return</b>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Text analysis"><span class="num">3</span>Text analysis: chuẩn hóa text để dễ search</h2>
+<p>Mục tiêu: biến một câu tự nhiên thành danh sách <b>token</b> (term đã chuẩn hóa). Việc này làm cả <b>lúc index</b> lẫn <b>lúc query</b>. Ba bước quen thuộc:</p>
+<ul>
+<li>🔡 <b>Lowercase</b>: RUNNING → running.</li>
+<li>✂️ <b>Bỏ stop words</b>: the, in, is… xuất hiện ở mọi nơi nên gần như không giúp phân biệt.</li>
+<li>🌱 <b>Stemming</b>: running → run, shoes → shoe. Các biến thể quy về một gốc.</li>
+</ul>
+<div class="formula"><span class="a">"I love running in the park"</span> → <span class="c">[love, run, park]</span></div>
+<p>Trong ES, một <b>analyzer</b> gồm ba khâu nối tiếp <span class="extra-badge">Bổ sung</span>: <b>character filter</b> (sửa chuỗi gốc, ví dụ bỏ thẻ HTML) → <b>tokenizer</b> (cắt thành từ) → <b>token filter</b> (lowercase, stop, stemmer, asciifolding…). Analyzer mặc định là <code>standard</code>: chỉ cắt từ + lowercase, <b>không</b> bỏ stop words, <b>không</b> stemming.</p>
+
+<div class="widget" id="w_analyze">
+  <div class="widget-head"><span class="widget-title">Gõ một câu, xem token qua từng khâu</span></div>
+  <p class="widget-hint">Bật/tắt từng filter. Danh sách stop words và luật stemming ở đây là bản rút gọn để minh họa.</p>
+</div>
+
+<pre class="code"><span class="c"># Hỏi thẳng ES: câu này được phân tích thành token gì?</span>
+<span class="k">POST</span> _analyze
+{
+  <span class="s">"tokenizer"</span>: <span class="s">"standard"</span>,
+  <span class="s">"filter"</span>: [<span class="s">"lowercase"</span>, <span class="s">"stop"</span>, <span class="s">"porter_stem"</span>],
+  <span class="s">"text"</span>: <span class="s">"I love running in the park"</span>
+}
+<span class="c"># → tokens: i, love, run, park   (bộ stop mặc định của Lucene không có "i")</span></pre>
+
+<h3 id="vi">Tiếng Việt và dấu <span class="extra-badge">Bổ sung</span></h3>
+<p>Người dùng hay gõ không dấu: "pho bo" thay vì "phở bò". Filter <code>asciifolding</code> bỏ dấu cả lúc index lẫn lúc query nên hai bên gặp nhau. Bật nó trong widget trên và gõ thử một câu tiếng Việt. Thường người ta index <b>hai bản</b>: một giữ dấu (chính xác), một bỏ dấu (dễ tìm), rồi query cả hai. Lưu ý <code>standard</code> tokenizer cắt theo âm tiết ("hà", "nội"), chưa hiểu từ ghép; muốn tách từ đúng cần plugin tiếng Việt.</p>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Inverted index"><span class="num">4</span>Inverted index: lõi của search engine</h2>
+<p>Đây là thứ làm search <b>cực nhanh</b>. Gồm hai phần:</p>
+<ul>
+<li>📖 <b>Dictionary</b>: danh sách mọi term (đã sắp xếp, tra rất nhanh).</li>
+<li>📑 <b>Posting list</b>: với mỗi term, danh sách doc ID chứa nó (kèm số lần xuất hiện, vị trí).</li>
+</ul>
+<p>"Inverted" vì nó <b>đảo chiều</b>: thay vì "doc → các từ trong doc", ta lưu "từ → các doc chứa từ đó".</p>
+<div class="formula"><span class="b">run</span> → [Doc1, Doc2] &nbsp;·&nbsp; <span class="b">park</span> → [Doc1, Doc3]</div>
+
+<div class="widget" id="w_index">
+  <div class="widget-head"><span class="widget-title">Thêm document, xem index tự cập nhật</span></div>
+  <p class="widget-hint">Bấm "＋ Thêm doc" để index thêm. Bấm một term trong dictionary để thấy doc nào chứa nó.</p>
+</div>
+
+<pre class="code"><span class="k">POST</span> articles/_doc/1
+{ <span class="s">"title"</span>: <span class="s">"I love running in the park"</span>, <span class="s">"tag"</span>: <span class="s">"sport"</span>, <span class="s">"views"</span>: <span class="n">120</span> }</pre>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Query analysis & lookup"><span class="num">5</span>Query analysis và lookup</h2>
+<p>Query được xử lý <b>giống y hệt document</b>: <code>"running in park"</code> → <code>[run, park]</code>. Nhờ vậy hai bên cùng một chuẩn và gặp nhau trong dictionary. Sau đó ES <b>tra</b> từng token và <b>gộp</b> posting list:</p>
+<div class="formula"><span class="b">run</span> → [Doc1, Doc2] &nbsp;+&nbsp; <span class="b">park</span> → [Doc1, Doc3] &nbsp;=&nbsp; <span class="c">[Doc1, Doc2, Doc3]</span></div>
+<p>Nếu query <b>không</b> qua cùng analyzer (ví dụ index đã lowercase + stemming, còn query thì không), token <code>Running</code> sẽ không bao giờ gặp term <code>run</code>, và kết quả là <b>rỗng</b> dù dữ liệu có sẵn.</p>
+
+<div class="widget" id="w_lookup">
+  <div class="widget-head"><span class="widget-title">Cùng analyzer hay lệch analyzer?</span></div>
+  <p class="widget-hint">Gõ query, đổi analyzer của query, đổi cách gộp. Index bên giữa luôn dùng analyzer đầy đủ.</p>
+</div>
+
+<div class="callout warn"><div class="icon">⚠️</div><div>
+"Có dữ liệu mà search không ra" thì nghi analyzer trước tiên: gọi <code>_analyze</code> cho cả text gốc lẫn query và so token. Mặc định <code>match</code> gộp kiểu <b>OR</b> (có ít nhất một token); đổi sang <code>"operator": "and"</code> thì doc phải có đủ mọi token <span class="extra-badge">Bổ sung</span>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Chấm điểm BM25"><span class="num">6</span>Chấm điểm BM25: khớp chưa đủ, phải xếp hạng</h2>
+<p>Tìm ra doc mới là một nửa. Nửa còn lại là <b>doc nào lên đầu</b>. ES dùng <b>Okapi BM25</b>, dựa trên ba thứ:</p>
+<ul>
+<li>🔢 <b>Term frequency (TF)</b>: term xuất hiện nhiều trong doc thì doc liên quan hơn, nhưng <b>bão hòa</b> (lần thứ 10 không đáng giá bằng lần đầu).</li>
+<li>🌍 <b>Document frequency</b> → <b>IDF</b>: term càng <b>hiếm</b> trong cả kho thì càng đáng điểm. "park" ở 5% số doc nặng ký hơn "run" ở 30%.</li>
+<li>📏 <b>Độ dài document</b>: nhắc "run" một lần trong bài 6 chữ khác hẳn một lần trong bài 400 chữ.</li>
+</ul>
+<div class="formula">score = Σ <span class="a">IDF(t)</span> × <span class="b">tf·(k1+1)</span> / (<span class="b">tf</span> + k1·(1 − b + b·<span class="c">len/avgLen</span>))</div>
+<p class="muted small"><code>k1</code> (mặc định 1.2) điều khiển độ bão hòa của TF; <code>b</code> (mặc định 0.75) điều khiển mức phạt doc dài <span class="extra-badge">Bổ sung</span>.</p>
+
+<div class="widget" id="w_bm25">
+  <div class="widget-head"><span class="widget-title">Query "run park": kéo tham số, xem thứ hạng đổi</span></div>
+  <p class="widget-hint">Kho có 100 doc, độ dài trung bình 12 term. Thanh xanh là điểm từ "run", thanh cam là điểm từ "park".</p>
+</div>
+
+<div class="callout ok"><div class="icon">🏆</div><div>
+Ví dụ trong ghi chú: <b>1. Doc1</b> khớp cả "run" lẫn "park" → <b>2. Doc2</b> chỉ "run" → <b>3. Doc3</b> chỉ "park". Kết quả trả về đã <b>sort theo <code>_score</code></b>: top result là cái liên quan nhất. Muốn xem ES tính điểm thế nào thì thêm <code>"explain": true</code> vào query <span class="extra-badge">Bổ sung</span>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Mapping: text vs keyword"><span class="num">7</span>Mapping: text vs keyword, match vs term <span class="extra-badge">Bổ sung</span></h2>
+<p><b>Mapping</b> là schema của index: mỗi field kiểu gì, dùng analyzer nào. Hai kiểu chuỗi hay nhầm nhất:</p>
+<div class="two">
+  <div class="pc info"><b>📝 text</b><ul><li>Đi qua analyzer → nhiều token</li><li>Dùng cho full-text: tiêu đề, mô tả, nội dung</li><li>Query bằng <code>match</code></li></ul></div>
+  <div class="pc neutral"><b>🏷️ keyword</b><ul><li>Giữ <b>nguyên</b> cả chuỗi là một term</li><li>Dùng cho lọc chính xác, sort, aggregation: status, email, tag</li><li>Query bằng <code>term</code></li></ul></div>
+</div>
+
+<div class="widget" id="w_kw">
+  <div class="widget-head"><span class="widget-title">Lưu thế nào, hỏi thế nào thì khớp?</span></div>
+  <p class="widget-hint">Chọn kiểu field và kiểu query, sửa câu query. Xem term được lưu và term được tra.</p>
+</div>
+
+<pre class="code"><span class="k">PUT</span> articles
+{
+  <span class="s">"settings"</span>: { <span class="s">"analysis"</span>: { <span class="s">"analyzer"</span>: {
+    <span class="s">"en_text"</span>: {
+      <span class="s">"tokenizer"</span>: <span class="s">"standard"</span>,
+      <span class="s">"filter"</span>: [<span class="s">"lowercase"</span>, <span class="s">"stop"</span>, <span class="s">"porter_stem"</span>, <span class="s">"asciifolding"</span>]
+    }
+  }}},
+  <span class="s">"mappings"</span>: { <span class="s">"properties"</span>: {
+    <span class="s">"title"</span>: { <span class="s">"type"</span>: <span class="s">"text"</span>, <span class="s">"analyzer"</span>: <span class="s">"en_text"</span>,
+               <span class="s">"fields"</span>: { <span class="s">"raw"</span>: { <span class="s">"type"</span>: <span class="s">"keyword"</span> } } },  <span class="c">// vừa text vừa keyword</span>
+    <span class="s">"tag"</span>:   { <span class="s">"type"</span>: <span class="s">"keyword"</span> },
+    <span class="s">"views"</span>: { <span class="s">"type"</span>: <span class="s">"integer"</span> }
+  }}
+}
+
+<span class="k">GET</span> articles/_search
+{
+  <span class="s">"query"</span>: { <span class="s">"bool"</span>: {
+    <span class="c">// query context: có tính _score</span>
+    <span class="s">"must"</span>:   [ { <span class="s">"match"</span>: { <span class="s">"title"</span>: <span class="s">"running in park"</span> } } ],
+    <span class="c">// filter context: chỉ có/không, được cache</span>
+    <span class="s">"filter"</span>: [ { <span class="s">"term"</span>:  { <span class="s">"tag"</span>: <span class="s">"sport"</span> } },
+                { <span class="s">"range"</span>: { <span class="s">"views"</span>: { <span class="s">"gte"</span>: <span class="n">100</span> } } } ]
+  }}
+}</pre>
+
+<div class="callout info"><div class="icon">⚖️</div><div>
+<b>Query context</b> (<code>must</code>, <code>should</code>) trả lời "khớp <b>tới mức nào</b>?" và tính <code>_score</code>. <b>Filter context</b> (<code>filter</code>, <code>must_not</code>) chỉ trả lời "khớp <b>hay không</b>?", không tính điểm và được <b>cache</b>, nên nhanh hơn. Điều kiện yes/no (status, khoảng ngày, tag) thì đặt vào <code>filter</code>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Shard, replica, node"><span class="num">8</span>Index, shard, replica, node <span class="extra-badge">Bổ sung</span></h2>
+<p>Một <b>index</b> (giống một bảng) được chia thành nhiều <b>primary shard</b>; mỗi shard là một Lucene index độc lập, nằm trên một <b>node</b>. Doc vào shard nào do công thức <code>shard = hash(_id) % số_primary</code> quyết định, nên <b>số primary shard cố định</b> sau khi tạo index. Mỗi primary có thể có <b>replica</b> ở node <b>khác</b>: vừa để chịu lỗi, vừa để chia tải đọc.</p>
+
+<div class="widget" id="w_shard">
+  <div class="widget-head"><span class="widget-title">3 node, 3 shard: giết một node thử xem</span></div>
+  <p class="widget-hint"><b>Bấm vào một node</b> để làm nó chết/sống lại. Đổi số replica. Để ý màu trạng thái cluster.</p>
+</div>
+
+<div class="callout info"><div class="icon">🚦</div><div>
+<b>green</b>: đủ mọi primary và replica. <b>yellow</b>: đủ primary (dữ liệu còn đủ, search vẫn chạy) nhưng thiếu replica. <b>red</b>: mất ít nhất một primary, một phần dữ liệu không truy cập được. Node chết thì replica được <b>thăng cấp</b> lên primary ngay, sau đó ES tạo lại replica ở node còn sống.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ghi và đọc"><span class="num">9</span>Ghi và đọc bên trong <span class="extra-badge">Bổ sung</span></h2>
+<p>Inverted index trong Lucene nằm ở các <b>segment bất biến</b> (immutable). Ghi doc mới không sửa segment cũ mà gom vào bộ đệm, rồi định kỳ <b>refresh</b> thành segment mới. Mặc định refresh mỗi <b>~1 giây</b>, nên ES là <b>near real-time</b>: ghi xong chưa chắc search thấy ngay. <b>Translog</b> giữ thao tác ghi để không mất dữ liệu nếu node sập trước khi segment được lưu bền xuống disk. Segment nhỏ dần nhiều lên thì được <b>merge</b> thành segment lớn; doc đã xóa chỉ bị bỏ hẳn lúc merge.</p>
+
+<div class="widget" id="w_write">
+  <div class="widget-head"><span class="widget-title">Buffer, translog, refresh, merge</span></div>
+  <p class="widget-hint">Bấm ▶ Chạy hoặc từng bước. Xanh = đã search được.</p>
+</div>
+
+<h3 id="qtf">Đọc: query rồi fetch</h3>
+<p>Search một index có nhiều shard đi qua hai pha. <b>Query</b>: node nhận request (coordinator) hỏi mọi shard, mỗi shard trả về top-N <b>chỉ gồm ID và điểm</b>. Coordinator gộp lại lấy top-N toàn cục. <b>Fetch</b>: chỉ hỏi lại các shard đang giữ những doc thắng để lấy nội dung <code>_source</code>.</p>
+
+<div class="widget" id="w_qtf">
+  <div class="widget-head"><span class="widget-title">Query then fetch qua 3 shard</span></div>
+  <p class="widget-hint">Bấm ▶ Chạy hoặc từng bước. Top 3 cho query "run park".</p>
+</div>
+
+<div class="callout warn"><div class="icon">⚠️</div><div>
+Vì vậy <b>phân trang sâu</b> (<code>from: 10000</code>) rất tốn: mỗi shard phải trả về <code>from + size</code> kết quả cho coordinator sort. Lật trang sâu thì dùng <code>search_after</code>. Và đừng gọi <code>refresh</code> sau mỗi lần ghi: tạo ra quá nhiều segment nhỏ.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s10" data-toc="10. Aggregation & tìm kiếm khác"><span class="num">10</span>Aggregation và các kiểu tìm kiếm khác <span class="extra-badge">Bổ sung</span></h2>
+<div class="cards">
+  <div class="card"><div class="ic">📊</div><b>Aggregation</b><span class="muted">Đếm, nhóm, thống kê trên kết quả search: số bài theo tag, lượt xem trung bình theo tháng. Đây là thứ vẽ biểu đồ trong Kibana. Chạy trên field <code>keyword</code>/số.</span></div>
+  <div class="card"><div class="ic">🤏</div><b>Fuzzy</b><span class="muted">Chấp nhận gõ sai vài ký tự: "parl" vẫn ra "park" (edit distance ≤ 2). Thêm <code>"fuzziness": "AUTO"</code> vào <code>match</code>.</span></div>
+  <div class="card"><div class="ic">⌨️</div><b>Autocomplete</b><span class="muted">Gợi ý khi đang gõ "ru…": <code>match_phrase_prefix</code>, field <code>search_as_you_type</code>, hoặc edge n-gram lúc index.</span></div>
+  <div class="card"><div class="ic">🧭</div><b>Vector / kNN</b><span class="muted">Field <code>dense_vector</code> lưu embedding, tìm theo nghĩa bằng HNSW. Có thể ghép với BM25 (hybrid search).</span></div>
+</div>
+
+<pre class="code"><span class="k">GET</span> articles/_search
+{
+  <span class="s">"size"</span>: <span class="n">0</span>,
+  <span class="s">"query"</span>: { <span class="s">"match"</span>: { <span class="s">"title"</span>: { <span class="s">"query"</span>: <span class="s">"runing parl"</span>, <span class="s">"fuzziness"</span>: <span class="s">"AUTO"</span> } } },
+  <span class="s">"aggs"</span>:  { <span class="s">"by_tag"</span>: { <span class="s">"terms"</span>: { <span class="s">"field"</span>: <span class="s">"tag"</span> } } }   <span class="c">// đếm số doc khớp theo từng tag</span>
+}</pre>
+
+<h3 id="go">Gọi từ Go</h3>
+<pre class="code"><span class="k">import</span> (
+    <span class="s">"context"</span>; <span class="s">"strings"</span>
+    <span class="s">"github.com/elastic/go-elasticsearch/v8"</span>
+)
+
+ctx := context.Background()
+es, _ := elasticsearch.NewClient(elasticsearch.Config{
+    Addresses: []<span class="k">string</span>{<span class="s">"http://localhost:9200"</span>},
+})
+
+<span class="c">// ghi một doc</span>
+es.Index(<span class="s">"articles"</span>,
+    strings.NewReader(<span class="s">`{"title":"I love running in the park","tag":"sport"}`</span>),
+    es.Index.WithDocumentID(<span class="s">"1"</span>), es.Index.WithContext(ctx))
+
+<span class="c">// search: match + filter</span>
+q := <span class="s">`{"query":{"bool":{"must":[{"match":{"title":"running in park"}}],
+                     "filter":[{"term":{"tag":"sport"}}]}}}`</span>
+res, err := es.Search(
+    es.Search.WithContext(ctx),
+    es.Search.WithIndex(<span class="s">"articles"</span>),
+    es.Search.WithBody(strings.NewReader(q)),
+)
+<span class="k">if</span> err != <span class="k">nil</span> { <span class="k">return</span> err }
+<span class="k">defer</span> res.Body.Close()   <span class="c">// đọc res.Body: hits.hits[]._source, ._score</span></pre>
+
+<!-- ======================================================= -->
+<h2 id="s11" data-toc="11. Khi nào dùng?"><span class="num">11</span>Khi nào dùng, khi nào không?</h2>
+<div class="two">
+  <div class="pc pro"><b>✔ Rất hợp</b><ul><li>Ô tìm kiếm full-text: sản phẩm, bài viết, tài liệu</li><li>Autocomplete, sửa lỗi gõ, tìm theo độ liên quan</li><li>Log, observability (ELK): tìm và lọc log rất nhanh</li><li>Lọc nhiều chiều + đếm (faceted search)</li></ul></div>
+  <div class="pc con"><b>✘ Không hợp</b><ul><li>Làm <b>database chính</b> (source of truth)</li><li>Transaction, JOIN, ràng buộc toàn vẹn</li><li>Dữ liệu cập nhật liên tục từng field (mỗi update là viết lại cả doc)</li><li>Cần đọc ngay sau ghi một cách chắc chắn</li></ul></div>
+</div>
+<p>Cách dùng phổ biến: dữ liệu gốc nằm ở PostgreSQL/MySQL/MongoDB, được <b>đồng bộ sang ES</b> (qua CDC, Kafka, hoặc job) chỉ để search. Mất index ES thì <b>dựng lại</b> từ DB gốc được.</p>
+
+<div class="scroll"><table class="t">
+<tr><th></th><th>Elasticsearch</th><th>Milvus</th><th>ClickHouse</th></tr>
+<tr><td>Thế mạnh</td><td>Full-text, độ liên quan, lọc</td><td>Tìm theo vector (ngữ nghĩa)</td><td>Phân tích, tổng hợp số liệu lớn</td></tr>
+<tr><td>Cấu trúc lõi</td><td>Inverted index (Lucene)</td><td>Vector index (HNSW, IVF…)</td><td>Column store, MergeTree</td></tr>
+<tr><td>Câu hỏi điển hình</td><td>"Bài nào nói về chạy bộ trong công viên?"</td><td>"Ảnh nào giống ảnh này?"</td><td>"Doanh thu theo ngày 90 ngày qua?"</td></tr>
+<tr><td>Ghi chú</td><td>Có kNN nhưng không chuyên bằng</td><td>Không mạnh full-text</td><td>Có tìm chữ nhưng không xếp hạng BM25</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="12. Tự kiểm tra"><span class="num">12</span>Tự kiểm tra</h2>
+<details><summary>Vì sao <code>LIKE '%park%'</code> chậm còn ES thì nhanh?</summary><p><code>%</code> ở đầu khiến DB phải <b>quét mọi dòng</b>. ES đã dựng sẵn <b>inverted index</b> lúc ghi: tra term "park" trong dictionary là có ngay posting list các doc chứa nó.</p></details>
+<details><summary>"I love running in the park" sau analysis (lowercase, stop words, stemming) thành gì?</summary><p><code>[love, run, park]</code>: "I", "in", "the" là stop words bị bỏ, "running" được stem thành "run".</p></details>
+<details><summary>Index dùng stemming, query thì không. Tìm "Running" có ra doc chứa "running" không?</summary><p><b>Không.</b> Dictionary chỉ có term <code>run</code>, còn query tra <code>Running</code>: không khớp. Query và document phải đi qua <b>cùng analyzer</b>.</p></details>
+<details><summary>BM25 dựa trên ba yếu tố nào?</summary><p><b>Term frequency</b> (xuất hiện nhiều trong doc, có bão hòa), <b>document frequency</b> (term càng hiếm càng nặng điểm, qua IDF), và <b>độ dài document</b> (doc dài bị giảm điểm).</p></details>
+<details><summary>Field <code>status</code> lưu "PAID". Nên khai báo <code>text</code> hay <code>keyword</code>, query bằng gì?</summary><p><code>keyword</code>, query bằng <code>term</code> đặt trong <b>filter</b> context: khớp chính xác, không cần điểm, được cache.</p></details>
+<details><summary>3 node, 1 replica, một node chết. Cluster màu gì? Dữ liệu còn không?</summary><p>Thường là <b>yellow</b>: replica ở node khác được thăng cấp thành primary nên dữ liệu còn đủ, nhưng tạm thiếu replica. Chỉ <b>red</b> khi một primary mất hết mọi bản sao.</p></details>
+<details><summary>Ghi doc xong, search ngay lập tức không thấy. Lỗi à?</summary><p>Không. ES là <b>near real-time</b>: doc chỉ search được sau lần <b>refresh</b> kế tiếp (mặc định ~1 giây). <code>GET</code> theo <code>_id</code> thì thấy ngay.</p></details>
+
+<div class="summary">
+<h3>7 điều cần nhớ</h3>
+<ol style="margin:0;padding-left:20px">
+<li>Elasticsearch = search engine <b>phân tán</b> trên <b>Lucene</b>, document JSON, REST API.</li>
+<li>Pipeline: <b>Analyze → Index → Analyze Query → Search → Rank → Return</b>.</li>
+<li><b>Analysis</b>: lowercase, bỏ stop words, stemming. Query và document phải dùng <b>cùng analyzer</b>.</li>
+<li>Nhanh nhờ <b>inverted index</b>: dictionary + posting list.</li>
+<li>Khớp chưa đủ, còn phải <b>rank</b>: <b>BM25</b> theo TF, độ hiếm (IDF), độ dài doc. Kết quả sort theo <code>_score</code>.</li>
+<li><code>text</code> + <code>match</code> cho full-text; <code>keyword</code> + <code>term</code> trong <code>filter</code> cho lọc chính xác.</li>
+<li>Shard + replica để scale và chịu lỗi; near real-time (~1s); <b>không</b> dùng làm database chính.</li>
+</ol>
+</div>
+
+<footer class="page">
+Nguồn: ghi chú Notion <b>Technical / Database / ElasticSearch</b> (How Full-Text Search Works) ·
+<a href="https://www.elastic.co/docs/solutions/search/full-text">Full-text search</a> ·
+<a href="https://www.elastic.co/docs/manage-data/data-store/text-analysis">Text analysis</a> ·
+<a href="https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/field-data-types">Field data types</a> ·
+<a href="https://www.elastic.co/docs/explore-analyze/query-filter/languages/querydsl">Query DSL</a> ·
+<a href="https://www.elastic.co/docs/deploy-manage/distributed-architecture/clusters-nodes-shards">Clusters, nodes, and shards</a> ·
+<a href="https://github.com/elastic/go-elasticsearch">go-elasticsearch</a>.
+Hình và widget được vẽ bằng code; số liệu trong mô phỏng là minh họa.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>
