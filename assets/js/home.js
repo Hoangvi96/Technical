@@ -150,4 +150,42 @@
   if (p.get("q")) input.value = p.get("q");
   if (p.get("tag") && tags.includes(p.get("tag"))) { tag = p.get("tag"); chipsEl.querySelector(`[data-tag="${CSS.escape(tag)}"]`).classList.add("on"); }
   apply();
+
+  /* ---------- cây "Các bài viết" bên trái ---------- */
+  (() => {
+    const tree = document.querySelector(".sitetree .tree"); if (!tree) return;
+    const toc = tree.closest(".toc"), DOT = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--gold)"];
+    tree.innerHTML = groups.map((g, i) => `<li style="--g:${DOT[i % DOT.length]}"><a class="gh" href="#${esc(g.id)}">${esc(g.title)}<span class="n">${g.items.length}</span></a>` +
+      `<ol class="items">${g.items.map(it => `<li><a href="${esc(it.path)}" data-path="${esc(it.path)}">${esc(it.name)}</a></li>`).join("")}</ol></li>`).join("");
+    toc.querySelector(".total").textContent = `${all.length} bài · ${groups.length} nhóm`;
+    const heads = [...tree.querySelectorAll(".gh")], secs = groups.map(g => document.getElementById(g.id));
+    // màn hình hẹp: ngăn kéo mở bằng nút nổi ở góc dưới trái (giống trong các bài)
+    const fab = document.createElement("button"), scrim = document.createElement("div");
+    fab.type = "button"; fab.className = "toc-fab"; fab.setAttribute("aria-expanded", "false");
+    fab.innerHTML = '<span aria-hidden="true">☰</span> Các bài viết<span class="cur"></span>';
+    scrim.className = "toc-scrim"; document.body.append(fab); toc.parentNode.insertBefore(scrim, toc);
+    const curEl = fab.querySelector(".cur");
+    const open = v => { document.body.classList.toggle("toc-open", v); fab.setAttribute("aria-expanded", v); };
+    fab.addEventListener("click", () => open(!document.body.classList.contains("toc-open")));
+    scrim.addEventListener("click", () => open(false));
+    addEventListener("keydown", e => { if (e.key === "Escape") open(false); });
+    toc.addEventListener("click", e => { const a = e.target.closest("a.gh"); if (!a) return;
+      const wasOpen = document.body.classList.contains("toc-open"); open(false); if (!wasOpen) return;
+      e.preventDefault(); const el = document.getElementById(a.getAttribute("href").slice(1));
+      requestAnimationFrame(() => el.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })); });
+    // ô tìm kiếm dính trên cùng cao bao nhiêu thì nhảy tới nhóm chừa bấy nhiêu (trên điện thoại nó cao gấp đôi)
+    const finder = document.querySelector(".finder");
+    const fh = () => document.documentElement.style.setProperty("--finder-h", finder.offsetHeight + "px");
+    addEventListener("resize", fh); fh();
+    // tô nhóm đang xem
+    let last = -1;
+    const spy = () => { let k = -1; secs.forEach((g, i) => { if (g && !g.hidden && g.getBoundingClientRect().top < innerHeight * 0.4) k = i; });
+      if (k === last) return; last = k; heads.forEach((h, i) => h.classList.toggle("cur", i === k));
+      curEl.textContent = k >= 0 ? " · " + groups[k].title : ""; };
+    addEventListener("scroll", spy, { passive: true }); spy();
+    // làm mờ bài không khớp khi đang tìm/lọc
+    const sync = () => tree.querySelectorAll(".items a").forEach(a => {
+      const c = root.querySelector(`.card[data-path="${CSS.escape(a.dataset.path)}"]`); a.classList.toggle("off", !!c && c.hidden); });
+    input.addEventListener("input", sync); chipsEl.addEventListener("click", sync); sync();
+  })();
 })();
