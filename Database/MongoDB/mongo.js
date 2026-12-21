@@ -1,219 +1,14 @@
 /* ==========================================================
-   MongoDB — các mô phỏng của bài
-   Mọi hình là SVG vẽ bằng biến màu CSS của theme, nên tự đổi màu theo
-   giao diện Sáng / Tối. Hoạt hình chỉ chạy khi khung đang hiện
-   trên màn hình (IntersectionObserver).
+   MongoDB: các mô phỏng của bài.
+   Tiện ích vẽ và màu theo theme nằm ở assets/js/notes.js.
    ========================================================== */
 (() => {
-  "use strict";
-  const { NS, REDUCE, E, A, Pool, loop, approach, ease, cubD, cubP, fmt, rnd, pick, PAL, Flyers, ctl, evlog } = Kit;
-  /* ======================================================
-     Thuật toán thuần (không đụng DOM), dùng chung và để kiểm thử
-     ====================================================== */
-  function seeded(seed) {               // mulberry32
-    let a = seed >>> 0;
-    return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  }
-  const hex2 = n => n.toString(16).padStart(2, "0");
-  const ALG = {
-    // ObjectId: 4 byte thời gian (big-endian) + 5 byte ngẫu nhiên + 3 byte bộ đếm (big-endian)
-    parseOid(s) {
-      const h = String(s).trim().replace(/^ObjectId\(\s*["']?|["']?\s*\)$/g, "").toLowerCase();
-      if (!/^[0-9a-f]{24}$/.test(h)) return null;
-      const bytes = []; for (let i = 0; i < 24; i += 2) bytes.push(parseInt(h.slice(i, i + 2), 16));
-      const ts = parseInt(h.slice(0, 8), 16);
-      return { hex: h, bytes, ts, rand: h.slice(8, 18), counter: parseInt(h.slice(18, 24), 16), date: new Date(ts * 1000) };
-    },
-    makeOid(ts, rand5, counter) {
-      const b = [(ts >>> 24) & 255, (ts >>> 16) & 255, (ts >>> 8) & 255, ts & 255, ...rand5, (counter >>> 16) & 255, (counter >>> 8) & 255, counter & 255];
-      return b.map(hex2).join("");
-    },
-    // chi phí của trang bài viết: hiển thị bài + 10 bình luận mới nhất
-    POST: 3000, COMMENT: 400, COMMENT_REF: 450, PAGE: 10, MAXDOC: 16 * 1024 * 1024,
-    embedCost(mode, n) {
-      const k = Math.min(ALG.PAGE, n);
-      if (mode === "embed") {
-        const size = ALG.POST + n * ALG.COMMENT;
-        return { queries: 1, docs: 1, bytes: size, writes: 1, docSize: size, tooBig: size > ALG.MAXDOC };
-      }
-      if (mode === "ref") return { queries: 2, docs: 1 + k, bytes: ALG.POST + k * ALG.COMMENT_REF, writes: 1, docSize: ALG.POST, tooBig: false };
-      const size = ALG.POST + k * ALG.COMMENT;
-      return { queries: 1, docs: 1, bytes: size, writes: 2, docSize: size, tooBig: false };
-    },
-    // quét collection hoặc index cho find({age: {$gte: a, $lte: b}})
-    scan(ages, a, b, useIdx) {
-      const steps = [];
-      let keys = 0, docs = 0, ret = 0;
-      if (!useIdx) {
-        ages.forEach((age, i) => { docs++; const hit = age >= a && age <= b; if (hit) ret++; steps.push({ kind: "doc", i, hit }); });
-        return { steps, keys, docs, ret, plan: "COLLSCAN" };
-      }
-      const idx = ages.map((age, i) => ({ age, i })).sort((x, y) => x.age - y.age || x.i - y.i);
-      let p = idx.findIndex(e => e.age >= a); if (p < 0) p = idx.length;
-      steps.push({ kind: "seek", pos: p });
-      for (; p < idx.length && idx[p].age <= b; p++) { keys++; docs++; ret++; steps.push({ kind: "key", pos: p, i: idx[p].i, hit: true }); }
-      return { steps, keys, docs, ret, plan: "IXSCAN → FETCH", idx };
-    },
-    // index ghép: query {status: "A", qty: {$gt: 10}} sort {date: 1}, có thể limit
-    esr(docs, fields, limit) {
-      const cmp = (x, y) => { for (const f of fields) { if (x[f] < y[f]) return -1; if (x[f] > y[f]) return 1; } return x.id - y.id; };
-      const idx = docs.slice().sort(cmp);
-      const isEq = f => f === "status";
-      const okField = (d, f) => f === "status" ? d.status === "A" : f === "qty" ? d.qty > 10 : true;
-      // vùng quét liền mạch: khớp mọi trường bằng ở tiền tố, cộng trường đầu tiên không phải bằng (nếu có cận)
-      let lead = []; for (const f of fields) { lead.push(f); if (!isEq(f)) break; }
-      const inRegion = d => lead.every(f => okField(d, f));
-      const sortByIndex = fields.slice(0, fields.indexOf("date")).every(isEq);
-      const match = d => d.status === "A" && d.qty > 10;
-      const steps = []; let keys = 0, fetched = 0; const out = [];
-      for (let p = 0; p < idx.length; p++) {
-        const d = idx[p];
-        if (!inRegion(d)) continue;
-        keys++; const hit = match(d);
-        steps.push({ pos: p, hit });
-        if (hit) { fetched++; out.push(d); if (sortByIndex && limit && out.length >= limit) break; }
-      }
-      let res = out;
-      if (!sortByIndex) res = out.slice().sort((x, y) => x.date - y.date || x.id - y.id);
-      if (limit) res = res.slice(0, limit);
-      const region = idx.map(inRegion);
-      return { idx, steps, keys, docs: fetched, ret: res.length, res, sortByIndex, sorted: sortByIndex ? 0 : out.length, region };
-    },
-    // aggregation: các stage cài bằng JS thường
-    agg: {
-      match: (ds, q) => ds.filter(d => Object.entries(q).every(([k, v]) => k.split(".").reduce((o, p) => o && o[p], d) === v)),
-      unwind: (ds, f) => ds.flatMap(d => (d[f] || []).map(x => ({ ...d, [f]: x }))),
-      group: ds => { const m = new Map(); ds.forEach(d => m.set(d.items.sku, (m.get(d.items.sku) || 0) + d.items.qty)); return [...m].map(([k, v]) => ({ _id: k, sold: v })); },
-      sort: ds => ds.slice().sort((a, b) => b.sold - a.sold || (a._id < b._id ? -1 : 1)),
-      limit: (ds, n) => ds.slice(0, n),
-    },
-    pipeline(order) {
-      const A_ = ALG.agg;
-      const M = { name: "$match", arg: '{ status: "paid" }', f: ds => A_.match(ds, { status: "paid" }) };
-      const U = { name: "$unwind", arg: '"$items"', f: ds => A_.unwind(ds, "items") };
-      const G = { name: "$group", arg: '{ _id: "$items.sku", sold: { $sum: "$items.qty" } }', f: A_.group };
-      const S = { name: "$sort", arg: "{ sold: -1 }", f: A_.sort };
-      const L = { name: "$limit", arg: "3", f: ds => A_.limit(ds, 3) };
-      return order === "late" ? [U, M, G, S, L] : [M, U, G, S, L];
-    },
-    runPipeline(input, stages) {
-      const outs = [input]; let processed = 0;
-      stages.forEach(s => { processed += outs[outs.length - 1].length; outs.push(s.f(outs[outs.length - 1])); });
-      return { outs, processed };
-    },
-    // oplog: áp dụng một dòng lên document
-    applyEntry(doc, e) {
-      const d = { ...doc, tags: doc.tags.slice() };
-      if (e.set) for (const [k, v] of Object.entries(e.set)) {
-        const m = k.match(/^tags\.(\d+)$/);
-        if (m) d.tags[+m[1]] = v; else d[k] = v;
-      }
-      if (e.inc) for (const [k, v] of Object.entries(e.inc)) d[k] = (d[k] || 0) + v;
-      if (e.push) for (const [k, v] of Object.entries(e.push)) d[k] = d[k].concat([v]);
-      return d;
-    },
-    majority: n => Math.floor(n / 2) + 1,
-    // chia chunk tại trung vị; trả null nếu không tách được (mọi khoá bằng nhau → jumbo)
-    splitPoint(keys, cmp) {
-      const s = keys.slice().sort(cmp);
-      const m = s[Math.floor(s.length / 2)];
-      if (s.some(k => cmp(k, m) < 0)) return m;
-      const hi = s.find(k => cmp(k, m) > 0);
-      return hi === undefined ? null : hi;
-    },
-  };
-  if (typeof window !== "undefined") window.MongoAlg = ALG;
+"use strict";
+const { $, css, K, el, FONT, lerp, ease, lerpP, rgba, makeCanvas, line, circle, text, rrect, arrow, bez, bezPath,
+  animLoop, player, seg, slider, check, setHTML, TC, RD } = Notes;
 
-  /* ======================================================
-     COVER: ứng dụng → primary → oplog → 2 secondary
-     ====================================================== */
-  function cover() {
-    const svg = document.getElementById("cover"); if (!svg) return;
-    const APP = [56, 115], PR = { x: 190, y: 26, w: 270, h: 178 };
-    const SEC = [{ x: 570, y: 18, w: 180, h: 88 }, { x: 570, y: 124, w: 180, h: 88 }];
-    const bg = E("g", {}, svg);
-    E("path", { d: cubD([APP[0] + 22, APP[1], PR.x, PR.y + 70]), class: "wire" }, bg);
-    SEC.forEach(s => E("path", { d: cubD([PR.x + PR.w, PR.y + 150, s.x, s.y + 62]), class: "wire dim", style: "stroke:var(--gold)" }, bg));
-    E("circle", { cx: APP[0], cy: APP[1], r: 24, class: "f1" }, bg);
-    E("text", { x: APP[0], y: APP[1], class: "inv mid b sm", text: "App" }, bg);
-    E("text", { x: APP[0], y: APP[1] + 40, class: "mut mid", text: "ứng dụng" }, bg);
-    E("rect", { x: PR.x, y: PR.y, width: PR.w, height: PR.h, rx: 12, class: "box" }, bg);
-    E("rect", { x: PR.x, y: PR.y, width: PR.w, height: 28, rx: 12, class: "f3" }, bg);
-    E("rect", { x: PR.x, y: PR.y + 16, width: PR.w, height: 12, class: "f3" }, bg);
-    E("text", { x: PR.x + PR.w / 2, y: PR.y + 15, class: "inv mid b sm", text: "PRIMARY" }, bg);
-    E("text", { x: PR.x + 12, y: PR.y + 44, class: "mut sm", text: "collection orders" }, bg);
-    E("text", { x: PR.x + 12, y: PR.y + 134, class: "mut sm", text: "oplog →" }, bg);
-    SEC.forEach((s, i) => {
-      E("rect", { x: s.x, y: s.y, width: s.w, height: s.h, rx: 12, class: "box" }, bg);
-      E("rect", { x: s.x, y: s.y, width: s.w, height: 24, rx: 12, class: "f4" }, bg);
-      E("rect", { x: s.x, y: s.y + 12, width: s.w, height: 12, class: "f4" }, bg);
-      E("text", { x: s.x + s.w / 2, y: s.y + 13, class: "inv mid b sm", text: "SECONDARY " + (i + 1) }, bg);
-    });
-    const ui = new Pool(E("g", {}, svg)), fly = new Flyers(E("g", {}, svg));
-    const ops = [];                 // các dòng oplog trên primary
-    const applied = [0, 0];
-    const KINDS = ["i", "u", "i", "u", "d", "i"];
-    for (let k = 0; k < 9; k++) ops.push({ n: k, op: KINDS[k % 6], x: null, a: 1 });
-    applied[0] = 8; applied[1] = 6;
-    let tw = 0, tr = [0.2, 0.5];
-    const OPCOL = { i: "var(--c2)", u: "var(--gold)", d: "var(--red)" };
-    const CW = 20, OX1 = PR.x + PR.w - 14;      // ô oplog mới nhất nằm sát mép phải
-    const ox = n => OX1 - (ops.length - 1 - n) * CW - CW;
-    loop(svg, dt => {
-      tw -= dt;
-      if (tw <= 0) {
-        tw = rnd(0.55, 1.0);
-        const op = pick(KINDS);
-        fly.add([APP[0] + 22, APP[1], PR.x + 30, PR.y + 70], 0.7, "var(--c2)", () => { ops.push({ n: ops.length, op, x: null, a: 0 }); });
-      }
-      for (let s = 0; s < 2; s++) {
-        tr[s] -= dt;
-        if (tr[s] <= 0) {
-          tr[s] = s ? 0.75 : 0.5;
-          if (applied[s] < ops.length) {
-            const n = applied[s]++, sx = SEC[s];
-            fly.add([ox(n) + CW / 2, PR.y + 150, sx.x + 10, sx.y + 62], 0.6, "var(--gold)", null, 3.5);
-          }
-        }
-      }
-      // document trong collection: 18 ô gần nhất
-      const nDocs = ops.filter(o => o.op !== "d").length;
-      for (let k = 0; k < 18; k++) {
-        const r = Math.floor(k / 9), c = k % 9;
-        A(ui.get("d" + k, "rect", { width: 24, height: 26, rx: 4 }), { x: PR.x + 12 + c * 28, y: PR.y + 54 + r * 32, class: k < Math.min(18, nDocs) ? "f2 cell" : "box2", opacity: k < nDocs ? 1 : .4 });
-        A(ui.get("dt" + k, "text", { class: "mid xs b mono" }), { x: PR.x + 24 + c * 28, y: PR.y + 67 + r * 32, text: k < nDocs ? "{ }" : "", style: "fill:var(--on-fill)" });
-      }
-      // oplog trên primary
-      const vis = ops.slice(-11);
-      for (const o of vis) {
-        const tx = ox(o.n); o.x = o.x == null ? tx : approach(o.x, tx, dt, 8); o.a = Math.min(1, o.a + dt * 3);
-        const g = ui.get("o" + o.n, "g");
-        if (!g.firstChild) { E("rect", { width: CW - 3, height: 24, rx: 3, class: "cell" }, g); E("text", { x: (CW - 3) / 2, y: 12, class: "mid xs b mono inv" }, g); }
-        A(g, { transform: `translate(${o.x.toFixed(1)},${PR.y + 140})`, opacity: Math.min(o.a, Math.max(0, (o.x - PR.x - 60) / 30)).toFixed(2) });
-        A(g.firstChild, { style: `fill:${OPCOL[o.op]}` }); A(g.lastChild, { text: o.op });
-      }
-      // secondary: số dòng đã áp dụng và độ trễ
-      SEC.forEach((s, i) => {
-        A(ui.get("sa" + i, "text", { x: s.x + 12, y: s.y + 44, class: "sm" }), { text: `đã áp dụng ${applied[i]} / ${ops.length} dòng` });
-        const lag = ops.length - applied[i];
-        A(ui.get("sl" + i, "text", { x: s.x + 12, y: s.y + 66, class: "mut sm" }), { text: lag ? `trễ ${lag} dòng` : "đã bắt kịp ✓" });
-        for (let k = 0; k < 7; k++) {
-          const n = applied[i] - 7 + k;
-          A(ui.get(`sc${i}-${k}`, "rect", { width: 14, height: 14, rx: 3 }), { x: s.x + 12 + k * 17, y: s.y + 72 - 2, style: n >= 0 ? `fill:${OPCOL[ops[n].op]}` : "fill:var(--faint)", opacity: n >= 0 ? .9 : .4 });
-        }
-      });
-      ui.sweep(); fly.step(dt);
-    });
-  }
-
-  /* ======================================================
-     W1: dòng thời gian
-     ====================================================== */
-  function history() {
-    const root = document.getElementById("w-history"); if (!root) return;
-    const svg = root.querySelector("svg.kf"), c = ctl(root), out = root.querySelector(".readout");
-    const CAT = { co: ["var(--c4)", 50, "công ty, giấy phép"], st: ["var(--c1)", 76, "lưu trữ, độ bền"], q: ["var(--c2)", 102, "truy vấn"], d: ["var(--c5)", 128, "phân tán, vận hành"] };
-    const IT = [
+/* dòng thời gian ở mục 0 Lịch sử */
+Notes.timeline("w-history", { co: ["var(--c4)", 50, "công ty, giấy phép"], st: ["var(--c1)", 76, "lưu trữ, độ bền"], q: ["var(--c2)", 102, "truy vấn"], d: ["var(--c5)", 128, "phân tán, vận hành"] }, [
       ["2007", "co", "Thành lập 10gen", "Dwight Merriman, Kevin Ryan (hai người đứng đầu DoubleClick) và Eliot Horowitz lập 10gen ở New York. Mục tiêu ban đầu là một nền tảng đám mây, cơ sở dữ liệu chỉ là một bộ phận."],
       ["2009", "co", "MongoDB mở mã nguồn", "Cơ sở dữ liệu được tách ra thành sản phẩm riêng, mở mã nguồn với tên MongoDB (từ humongous). Bản 1.0 ra trong năm 2009."],
       ["2010", "d", "1.6: sharding và replica set", "Sharding sẵn sàng cho production, replica set thay cho kiểu master–slave cũ: có bầu primary tự động khi máy chết."],
@@ -233,1000 +28,359 @@
       ["2023", "q", "7.0 và Atlas Vector Search", "Queryable Encryption chính thức. Atlas Vector Search cho tìm kiếm theo embedding, phục vụ các ứng dụng AI."],
       ["2024", "st", "8.0: tập trung vào hiệu năng", "Bản lớn tập trung tối ưu đọc ghi và sao chép, có config shard (config server kiêm shard dữ liệu)."],
       ["2025", "q", "Search cho bản tự cài", "Mua Voyage AI (mô hình embedding). Search và Vector Search bắt đầu có bản xem trước cho Community và Enterprise tự cài."],
-    ];
-    const X0 = 36, X1 = 724, AX = 160, xs = IT.map((_, i) => X0 + (X1 - X0) * i / (IT.length - 1));
-    Object.entries(CAT).forEach(([k, [col, y, name]], i) => {
-      E("circle", { cx: 40 + i * 175, cy: 14, r: 5, style: `fill:${col}` }, svg);
-      E("text", { x: 50 + i * 175, y: 14, class: "sm", "dominant-baseline": "central", text: name }, svg);
-    });
-    E("line", { x1: X0 - 10, y1: AX, x2: X1 + 10, y2: AX, class: "wire" }, svg);
-    const prog = E("line", { x1: X0 - 10, y1: AX, x2: X0, y2: AX, style: "stroke:var(--c3);stroke-width:3" }, svg);
-    const ui = new Pool(E("g", {}, svg));
-    IT.forEach(([yr, cat], i) => {
-      const [col, y] = CAT[cat], x = xs[i];
-      E("line", { x1: x, y1: y, x2: x, y2: AX, class: "wire dim" }, svg);
-      E("text", { x, y: AX + 18, class: "mid xs mut", text: yr, transform: `rotate(-30 ${x} ${AX + 18})` }, svg);
-      const dot = E("circle", { cx: x, cy: y, r: 7, style: `fill:${col};cursor:pointer` }, svg);
-      dot.addEventListener("click", () => { stop(); sel(i); });
-    });
-    let cur = 1, px = xs[1], playing = false, t = 0, pulse = 0;
-    function sel(i) {
-      cur = (i + IT.length) % IT.length; pulse = 0;
-      const [yr, cat, title, desc] = IT[cur];
-      out.innerHTML = `<b style="color:${CAT[cat][0]}">${yr}</b> · <b>${title}</b><br><span class="small">${desc}</span>`;
-    }
-    const playBtn = c.q('[data-a="play"]');
-    function stop() { playing = false; playBtn.textContent = "▶ Tự chạy"; }
-    c.btn("play", () => { playing = !playing; playBtn.textContent = playing ? "⏸ Dừng" : "▶ Tự chạy"; if (playing && cur === IT.length - 1) sel(0); t = 0; });
-    c.btn("prev", () => { stop(); sel(cur - 1); }); c.btn("next", () => { stop(); sel(cur + 1); });
-    sel(cur);
-    loop(svg, dt => {
-      if (playing) { t += dt; if (t > 3.4) { t = 0; if (cur === IT.length - 1) stop(); else sel(cur + 1); } }
-      pulse = (pulse + dt * 1.2) % 1;
-      px = approach(px, xs[cur], dt, 6);
-      A(prog, { x2: px.toFixed(1) });
-      const [col, y] = CAT[IT[cur][1]];
-      A(ui.get("ring", "circle", { fill: "none", "stroke-width": 2 }), { cx: xs[cur], cy: y, r: (9 + pulse * 10).toFixed(1), style: `stroke:${col};opacity:${(1 - pulse).toFixed(2)}` });
-      A(ui.get("big", "circle", { r: 10, "pointer-events": "none" }), { cx: xs[cur], cy: y, style: `fill:${col};stroke:var(--ink);stroke-width:1.5` });
-      const tx = Math.min(X1 - 90, Math.max(X0 + 90, xs[cur]));
-      A(ui.get("lbl", "text", { class: "mid b sm" }), { x: tx, y: 196, text: IT[cur][2] });
-      ui.sweep();
-    });
-  }
+    ], 1);
 
-  /* ======================================================
-     Hình: một đơn hàng trong 4 bảng và trong 1 document
-     ====================================================== */
-  function figMismatch() {
-    const svg = document.getElementById("fig-mismatch"); if (!svg) return;
-    const bg = E("g", {}, svg), fly = new Flyers(E("g", {}, svg)), ui = new Pool(E("g", {}, svg));
-    const T = [
-      { name: "orders", x: 10, y: 22, rows: ["id  cust  status", "1001  42  paid"] },
-      { name: "customers", x: 170, y: 22, rows: ["id  name  tier", "42  Lan   gold"] },
-      { name: "order_items", x: 10, y: 142, rows: ["order  sku     qty", "1001  BOOK-17  2", "1001  PEN-03   5"] },
-      { name: "addresses", x: 170, y: 142, rows: ["id  cust  city", "7   42    Đà Nẵng"] },
-    ];
-    const TW = 150, TH = 96;
-    E("text", { x: 160, y: 12, class: "mut mid", text: "quan hệ: 4 bảng, nối bằng khoá ngoại" }, bg);
-    E("text", { x: 598, y: 12, class: "mut mid", text: "document: một khối" }, bg);
-    // khoá ngoại
-    [[0, 1], [0, 2], [1, 3]].forEach(([a, b]) => {
-      const A_ = T[a], B = T[b];
-      E("path", { d: `M${A_.x + TW / 2},${A_.y + TH / 2} L${B.x + TW / 2},${B.y + TH / 2}`, class: "wire dim" }, bg);
-    });
-    T.forEach(t => {
-      E("rect", { x: t.x, y: t.y, width: TW, height: TH, rx: 8, class: "box" }, bg);
-      E("rect", { x: t.x, y: t.y, width: TW, height: 22, rx: 8, class: "f1" }, bg);
-      E("rect", { x: t.x, y: t.y + 12, width: TW, height: 10, class: "f1" }, bg);
-      E("text", { x: t.x + 10, y: t.y + 11, class: "inv b sm", "dominant-baseline": "central", text: t.name }, bg);
-      t.rows.forEach((r, i) => E("text", { x: t.x + 8, y: t.y + 38 + i * 18, class: "mono xs" + (i ? "" : " mut"), text: r }, bg));
-    });
-    // đối tượng trong code ở giữa
-    const OB = { x: 336, y: 100, w: 92, h: 70 };
-    E("rect", { x: OB.x, y: OB.y, width: OB.w, height: OB.h, rx: 10, class: "box2" }, bg);
-    E("text", { x: OB.x + OB.w / 2, y: OB.y + 22, class: "mid b sm", text: "Order" }, bg);
-    E("text", { x: OB.x + OB.w / 2, y: OB.y + 42, class: "mid xs mut", text: "đối tượng" }, bg);
-    E("text", { x: OB.x + OB.w / 2, y: OB.y + 56, class: "mid xs mut", text: "trong code" }, bg);
-    const DOC = { x: 446, y: 22, w: 304, h: 236 };
-    E("rect", { x: DOC.x, y: DOC.y, width: DOC.w, height: DOC.h, rx: 10, class: "box" }, bg);
-    E("rect", { x: DOC.x, y: DOC.y, width: 6, height: DOC.h, rx: 3, class: "f2" }, bg);
-    const LINES = ["{ _id: 1001,", "  customer: { _id: 42, name: \"Lan\",", "              tier: \"gold\" },", "  ship_to: { city: \"Đà Nẵng\" },", "  items: [", "    { sku: \"BOOK-17\", qty: 2 },", "    { sku: \"PEN-03\",  qty: 5 }", "  ],", "  status: \"paid\" }"];
-    LINES.forEach((l, i) => E("text", { x: DOC.x + 18, y: DOC.y + 26 + i * 19, class: "mono xs", text: l }, bg));
-    let t = 0, phase = 0;
-    loop(svg, dt => {
-      t -= dt;
-      if (t <= 0) {
-        t = 3.2; phase = 1 - phase;
-        const ox = OB.x, oy = OB.y + OB.h / 2, rx = OB.x + OB.w;
-        if (phase) {      // tạo đơn: 1 insert orders + 2 insert order_items; 1 insert document
-          fly.add([ox, oy, T[0].x + TW, T[0].y + 48], 0.9, "var(--c2)");
-          fly.add([ox, oy + 6, T[2].x + TW, T[2].y + 48], 0.9, "var(--c2)");
-          fly.add([ox, oy + 12, T[2].x + TW, T[2].y + 66], 1.1, "var(--c2)");
-          fly.add([rx, oy, DOC.x, DOC.y + 110], 0.9, "var(--c2)", null, 6);
-        } else {          // đọc lại: join 4 bảng; 1 lần đọc document
-          T.forEach((tb, i) => fly.add([tb.x + TW, tb.y + 40, ox, oy - 10 + i * 6], 0.8 + i * 0.15, "var(--c1)", null, 4));
-          fly.add([DOC.x, DOC.y + 110, rx, oy], 0.8, "var(--c1)", null, 6);
-        }
-      }
-      A(ui.get("l1", "text", { x: 160, y: 258, class: "mid sm b" }), { text: phase ? "tạo đơn: 3 INSERT vào 2 bảng (cần transaction)" : "đọc đơn: JOIN 4 bảng", style: phase ? "fill:var(--c2)" : "fill:var(--c1)" });
-      A(ui.get("l2", "text", { x: 598, y: 250, class: "mid sm b" }), { text: phase ? "tạo đơn: 1 insert" : "đọc đơn: 1 lần đọc theo _id", style: phase ? "fill:var(--c2)" : "fill:var(--c1)" });
-      ui.sweep(); fly.step(dt);
-    });
+/* ==========================================================
+   1. Nhúng hay tham chiếu
+   ========================================================== */
+(()=>{
+  const box=$('w_embed'),W=760,H=280,[cv,g]=makeCanvas(box,W,H);
+  const ctl=el('div',{className:'controls'},box),cap=el('div',{className:'readout'},box);
+  let mode=0;
+  const toN=v=>Math.max(1,Math.round(10**(v*5.5/100)));
+  seg(ctl,[[0,'📦 Nhúng vào user'],[1,'🔗 Tách collection bookmarks']],0,v=>{mode=v;draw();});
+  const n=slider(ctl,'Số phim đã xem',0,100,1,13,v=>toN(v).toLocaleString('vi-VN'));
+  n.addEventListener('input',()=>draw());
+  const kb=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':(b/1048576).toFixed(1)+' MB';
+  const mid=i=>'movie_'+String(i+1).padStart(3,'0');
+  function draw(){
+    g.clear();const N=toN(+n.value),ink=css('--ink'),mu=css('--muted'),show=Math.min(N,4);
+    if(mode===0){
+      rrect(g,30,16,420,250,12,TC('#f8f7f3'),css('--accent'),1.6);
+      text(g,'users  (1 document)',46,36,css('--accent'),'left',13,true);
+      ['_id: "user_123"','name: "An", age: 20','bookmarks: ['].forEach((s,i)=>text(g,s,50,62+i*22,ink,'left',13));
+      for(let i=0;i<show;i++){rrect(g,70,120+i*26,360,22,6,TC('#fff'),css('--line'));
+        text(g,'{ movie_id: "'+mid(i)+'", position: '+(i+1)*317+' }',82,131+i*26,ink,'left',12);}
+      if(N>4)text(g,'… và '+(N-4).toLocaleString('vi-VN')+' mục nữa',82,131+4*26,mu,'left',12,true);
+      text(g,']',50,250,ink,'left',13);
+      const size=120+N*95,lim=16*1048576,fr=Math.min(1,size/lim),x0=490,w=240,over=size>lim;
+      text(g,'Kích thước document user',x0,50,mu,'left',12,true);
+      rrect(g,x0,66,w,22,6,TC('#f1efea'));
+      rrect(g,x0,66,Math.max(6,w*fr),22,6,over?css('--red'):fr>.4?css('--orange'):css('--green'));
+      text(g,kb(Math.min(size,lim+1))+(over?'+':'')+' / 16 MB',x0,104,over?css('--red'):ink,'left',13,true);
+      text(g,'✅ Một lần đọc là có đủ',x0,144,css('--green'),'left',13,true);
+      text(g,over?'❌ Vượt giới hạn 16 MB, không lưu được':'⚠️ Mảng càng dài, mỗi lần ghi càng nặng',x0,172,over?css('--red'):css('--orange'),'left',12.5,true);
+      setHTML(cap,over?'<b>Vượt 16 MB.</b> Bookmark tăng mãi theo thời gian, nhúng vào user sớm muộn cũng đụng trần. Chưa tới trần thì mỗi lần cập nhật vị trí xem cũng phải đụng vào một document khổng lồ.'
+        :'<b>Nhúng:</b> đọc user là có luôn danh sách bookmark, rất tiện khi danh sách <b>nhỏ và có giới hạn</b>. Thử kéo số phim lên vài trăm nghìn xem chuyện gì xảy ra.');
+    }else{
+      rrect(g,30,80,230,110,12,TC('#f8f7f3'),css('--accent'),1.6);
+      text(g,'users',46,100,css('--accent'),'left',13,true);
+      ['_id: "user_123"','name: "An"','age: 20'].forEach((s,i)=>text(g,s,50,126+i*20,ink,'left',13));
+      rrect(g,330,16,400,250,12,TC('#fff7ef'),css('--orange'),1.6);
+      text(g,'bookmarks  ('+N.toLocaleString('vi-VN')+' document nhỏ)',346,36,css('--orange'),'left',13,true);
+      for(let i=0;i<show;i++){const y=54+i*44;
+        arrow(g,[350,y+18],[264,135],css('--line'),1.2,[4,4]);
+        rrect(g,350,y,360,36,8,TC('#fff'),css('--line'));
+        text(g,'profile_id: "user_123"',362,y+11,ink,'left',12,true);
+        text(g,'movie_id: "'+mid(i)+'", position: '+(i+1)*317,362,y+26,mu,'left',12);}
+      if(N>4)text(g,'… và '+(N-4).toLocaleString('vi-VN')+' document nữa',362,240,mu,'left',12,true);
+      text(g,'mỗi doc ~100 B',145,214,css('--green'),'center',12,true);
+      setHTML(cap,'<b>Tách collection:</b> mỗi bookmark là một document nhỏ, cập nhật vị trí xem chỉ đụng đúng một document, số lượng bao nhiêu cũng được. Đổi lại cần <b>index</b> <code>{profile_id: 1, movie_id: 1}</code> để tìm nhanh: đó chính là nội dung các mục sau.');
+    }
   }
+  draw();RD.push(draw);
+})();
 
-  /* ======================================================
-     W2: giải mã và sinh ObjectId
-     ====================================================== */
-  function objectId() {
-    const root = document.getElementById("w-oid"); if (!root) return;
-    const svg = root.querySelector("svg.kf"), c = ctl(root), out = root.querySelector(".readout");
-    const inp = c.q('input[data-k="hex"]');
-    const X0 = 20, CW = 60, Y = 34, H = 46;
-    const SEC = [[0, 4, "var(--c1)", "thời điểm"], [4, 9, "var(--c4)", "ngẫu nhiên"], [9, 12, "var(--c2)", "bộ đếm"]];
-    const colOf = i => SEC.find(s => i >= s[0] && i < s[1])[2];
-    const ui = new Pool(E("g", {}, svg));
-    E("text", { x: X0, y: 18, class: "mut sm", text: "12 byte = 24 ký tự hex" }, svg);
-    SEC.forEach(([a, b, col, name]) => {
-      const x1 = X0 + a * CW, x2 = X0 + b * CW - 4;
-      E("path", { d: `M${x1},${Y + H + 8} v6 H${x2} v-6`, class: "wire", style: `stroke:${col}` }, svg);
-      E("text", { x: (x1 + x2) / 2, y: Y + H + 28, class: "mid b sm", text: `${b - a} byte · ${name}`, style: `fill:${col}` }, svg);
-    });
-    const crypto_ = window.crypto;
-    const rb = n => { const a = new Uint8Array(n); if (crypto_ && crypto_.getRandomValues) crypto_.getRandomValues(a); else for (let i = 0; i < n; i++) a[i] = Math.floor(Math.random() * 256); return [...a]; };
-    let rand5 = rb(5), counter = (rb(3).reduce((s, b) => s * 256 + b, 0));
-    let cur = null, flash = new Array(12).fill(0), gens = [];
-    const pad = n => String(n).padStart(2, "0");
-    const local = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-    function ago(sec) {
-      const s = Math.round(Date.now() / 1000 - sec), a = Math.abs(s), suf = s >= 0 ? "trước" : "nữa (thời điểm trong tương lai)";
-      if (a < 60) return `${a} giây ${suf}`; if (a < 3600) return `${Math.round(a / 60)} phút ${suf}`;
-      if (a < 86400) return `${Math.round(a / 3600)} giờ ${suf}`; if (a < 86400 * 400) return `${Math.round(a / 86400)} ngày ${suf}`;
-      return `${(a / 86400 / 365.25).toFixed(1)} năm ${suf}`;
+/* ==========================================================
+   2. COLLSCAN vs IXSCAN
+   ========================================================== */
+(()=>{
+  const box=$('w_scan'),W=760,H=320,[cv,g]=makeCanvas(box,W,H);
+  const ctl=el('div',{className:'controls'},box),cap=el('div',{className:'readout'},box);
+  let mode=0,t=0;
+  seg(ctl,[[0,'🐢 COLLSCAN (chưa có index)'],[1,'⚡ IXSCAN (có index age_1)']],0,v=>{mode=v;t=0;draw();});
+  el('button',{className:'btn',textContent:'↻ Chạy lại',onclick:()=>{t=0;}},ctl);
+  const names=['An','Bình','Chi','Dũng','Giang','Hà','Huy','Khoa','Lan','Linh','Mai','Minh','Nam','Ngọc','Phúc','Quân','Sơn','Tâm','Thảo','Trang','Tú','Uyên','Vy','Yến'];
+  const ages=[31,22,25,40,19,28,35,25,21,33,27,38,20,24,30,26,36,25,23,29,34,18,32,39];
+  const D=names.map((n,i)=>({i,id:i+1,n,a:ages[i]}));
+  const IX=[...D].sort((x,y)=>x.a-y.a||x.id-y.id);
+  const HIT=IX.map((d,r)=>d.a===25?r:-1).filter(r=>r>=0);
+  const pos=i=>[200+(i%6)*92,36+Math.floor(i/6)*70];
+  const RY=r=>36+r*11.4, IXX=20, IXW=150;
+  const card=(d,fill,stroke,lw)=>{const [x,y]=pos(d.i);rrect(g,x,y,84,58,8,fill,stroke,lw);
+    text(g,'_id '+d.id,x+8,y+13,css('--muted'),'left',11);text(g,d.n,x+8,y+30,css('--ink'),'left',13,true);text(g,'age: '+d.a,x+8,y+46,css('--ink'),'left',12);};
+  const draw=()=>{g.clear();const ink=css('--ink'),mu=css('--muted'),gr=css('--green'),ac=css('--accent');
+    text(g,'Collection users (24 doc)',200,16,mu,'left',12,true);
+    text(g,'Index age_1 (đã sắp xếp)',IXX,16,mu,'left',12,true);
+    if(mode===0){
+      const k=Math.floor(t*5);if(t>24/5+1.6)t=0;
+      rrect(g,IXX,30,IXW,276,10,TC('#f8f7f3'),css('--line'),1,[5,4]);
+      text(g,'(chưa có index)',IXX+IXW/2,168,mu,'center',12,true);
+      let m=0;D.forEach(d=>{const ex=d.i<k,cur=d.i===k,ok=ex&&d.a===25;if(ok)m++;
+        card(d,ok?TC('#ecf7f1'):ex?TC('#f1efea'):TC('#fff'),ok?gr:cur?ac:css('--line'),cur||ok?2.2:1);});
+      if(k<24){const [x,y]=pos(k);text(g,'đang đọc',x+42,y+66,ac,'center',11,true);}
+      setHTML(cap,`<b>COLLSCAN:</b> đã đọc <b>${Math.min(k,24)}</b>/24 document, khớp <b>${m}</b>. Phải đọc <b>hết</b> vì không biết còn ai 25 tuổi ở cuối hay không. Với 1 triệu document là 1 triệu lần đọc.`);
+    }else{
+      if(t>4.5)t=0;
+      const hops=[12,6,7],h=Math.min(2,Math.floor(t*3)),found=t<1?0:Math.min(3,Math.floor((t-1)*3)+1);
+      rrect(g,IXX,30,IXW,276,10,TC('#eef4fc'),css('--accent'),1.2);
+      IX.forEach((d,r)=>{const y=RY(r)+4,hit=HIT.indexOf(r),on=hit>=0&&hit<found;
+        if(on)rrect(g,IXX+4,y-5.5,IXW-8,11,3,TC('#ecf7f1'));
+        text(g,d.a+'  →  _id '+d.id,IXX+14,y,on?gr:ink,'left',11,on);});
+      if(t<1){const r=hops[h];arrow(g,[IXX+IXW+16,RY(r)+4],[IXX+IXW-4,RY(r)+4],ac,2);text(g,'bước '+(h+1),IXX+IXW+20,RY(r)+4,ac,'left',11,true);}
+      D.forEach(d=>{const hit=HIT.map(r=>IX[r].i).indexOf(d.i),on=hit>=0&&hit<found;card(d,on?TC('#ecf7f1'):TC('#fff'),on?gr:css('--line'),on?2.2:1);});
+      HIT.forEach((r,j)=>{if(j<found){const [x,y]=pos(IX[r].i);arrow(g,[IXX+IXW-4,RY(r)+4],[x,y+29],gr,1.4,[4,3]);}});
+      setHTML(cap,t<1?'<b>IXSCAN:</b> đi trong index đã sắp xếp để tới <code>age = 25</code>, chỉ vài bước.'
+        :`<b>IXSCAN:</b> đọc <b>${found}</b> key liền nhau, theo RecordId lấy đúng <b>${found}</b> document. 24 hay 1 triệu document thì số bước gần như không đổi.`);
     }
-    function show(hex, fromGen) {
-      const p = ALG.parseOid(hex);
-      if (!p) { cur = null; out.innerHTML = `<span style="color:var(--red)">Không phải ObjectId hợp lệ: cần đúng 24 ký tự hex (0–9, a–f).</span>`; return; }
-      if (cur) p.bytes.forEach((b, i) => { if (b !== cur.bytes[i]) flash[i] = 1; });
-      cur = p;
-      const list = gens.length ? `<div class="small" style="margin-top:6px">Vừa sinh (theo thứ tự): ${gens.slice(-5).map(g => `<span class="mono">${g.slice(0, 8)}<span style="color:var(--c4)">${g.slice(8, 18)}</span><b class="c2">${g.slice(18)}</b></span>`).join(" · ")}</div>` : "";
-      out.innerHTML = `<div class="stats"><span>Thời điểm <b class="c1">0x${p.hex.slice(0, 8)} = ${p.ts}</b></span>
-        <span>UTC <b>${p.date.toISOString().replace(".000Z", "Z")}</b></span><span>Giờ máy bạn <b>${local(p.date)}</b></span></div>
-        <div class="stats"><span>Ngẫu nhiên <b class="c4">${p.rand}</b></span><span>Bộ đếm <b class="c2">0x${p.hex.slice(18)} = ${p.counter}</b></span><span class="muted">tạo ${ago(p.ts)}</span></div>
-        <div class="small muted">Trong mongosh: <code>ObjectId("${p.hex}").getTimestamp()</code>${fromGen ? ". Hai lần sinh trong cùng một giây chỉ khác nhau ở bộ đếm." : ""}</div>${list}`;
-    }
-    function gen() {
-      counter = (counter + 1) & 0xffffff;
-      const h = ALG.makeOid(Math.floor(Date.now() / 1000), rand5, counter);
-      gens.push(h); inp.value = h; show(h, true);
-    }
-    c.btn("gen", gen);
-    c.btn("gen5", () => { for (let i = 0; i < 5; i++) gen(); });
-    c.btn("proc", () => { rand5 = rb(5); counter = rb(3).reduce((s, b) => s * 256 + b, 0); gens = []; gen(); });
-    inp.addEventListener("input", () => show(inp.value));
-    show(inp.value);
-    loop(svg, dt => {
-      for (let i = 0; i < 12; i++) {
-        flash[i] = Math.max(0, flash[i] - dt * 1.5);
-        const x = X0 + i * CW, ok = !!cur;
-        A(ui.get("c" + i, "rect", { y: Y, width: CW - 4, height: H, rx: 6 }), { x, class: "cell", style: `fill:${ok ? colOf(i) : "var(--faint)"}`, opacity: ok ? 1 : .5 });
-        A(ui.get("t" + i, "text", { y: Y + H / 2, class: "mid b mono" }), { x: x + (CW - 4) / 2, text: ok ? hex2(cur.bytes[i]) : "??", style: ok ? "fill:var(--on-fill);font-size:15px" : "fill:var(--muted)" });
-        A(ui.get("f" + i, "rect", { y: Y - 3, width: CW + 2, height: H + 6, rx: 8, fill: "none", "stroke-width": 2.5 }), { x: x - 3, style: `stroke:var(--gold);opacity:${flash[i].toFixed(2)}` });
-        A(ui.get("i" + i, "text", { y: Y + H + 48, class: "mid xs mut" }), { x: x + (CW - 4) / 2, text: "byte " + i });
-      }
-      A(ui.get("dt", "text", { x: 740, y: 18, class: "end sm b" }), { text: cur ? "→ " + cur.date.toISOString().slice(0, 19).replace("T", " ") + " UTC" : "", style: "fill:var(--c1)" });
-      ui.sweep();
-    });
-  }
+  };
+  animLoop(box,dt=>{t+=dt;draw();});draw();
+})();
 
-  /* ======================================================
-     W3: nhúng, tham chiếu hay subset
-     ====================================================== */
-  function embedWidget() {
-    const root = document.getElementById("w-embed"); if (!root) return;
-    const svg = root.querySelector("svg.kf"), c = ctl(root);
-    const stats = root.querySelector(".stats"), msg = root.querySelector(".msg");
-    const MODES = [["embed", "nhúng", "var(--c2)"], ["ref", "tham chiếu", "var(--c4)"], ["subset", "subset", "var(--c5)"]];
-    const nOf = v => Math.max(0, Math.round(10 ** (v / 20)) - 1);
-    const fb = b => b < 1024 ? `${Math.round(b)} B` : b < 1048576 ? `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB` : `${(b / 1048576).toFixed(1)} MB`;
-    const METRICS = [
-      ["byte đọc / lượt xem", r => r.bytes, true, fb],
-      ["lệnh đọc / lượt xem", r => r.queries, false, v => v],
-      ["lệnh ghi / bình luận", r => r.writes, false, v => v],
-      ["document lớn nhất", r => r.docSize, true, fb],
-    ];
-    const PW = 178, PY = 36, PH = 146;
-    METRICS.forEach(([name], i) => {
-      const x = 12 + i * 186;
-      E("rect", { x, y: PY - 26, width: PW, height: PH + 62, rx: 10, class: "box2" }, svg);
-      E("text", { x: x + PW / 2, y: PY - 10, class: "mid b sm", text: name }, svg);
-      E("line", { x1: x + 12, y1: PY + PH, x2: x + PW - 12, y2: PY + PH, class: "wire" }, svg);
-    });
-    const ui = new Pool(E("g", {}, svg));
-    let mode, n, ratio;
-    const hs = {};
-    function upd() {
-      const r = ALG.embedCost(mode, n);
-      const cur = MODES.find(m => m[0] === mode);
-      const readBytes = r.bytes * ratio;
-      stats.innerHTML = `<span>Bình luận mỗi bài <b>${fmt(n)}</b></span><span>Thiết kế <b style="color:${cur[2]}">${cur[1]}</b></span>
-        <span>Mỗi lượt xem đọc <b>${r.queries}</b> lệnh, <b>${fb(r.bytes)}</b></span><span>Mỗi bình luận mới: <b>${r.writes}</b> lệnh ghi</span>
-        <span>Đọc cho ${ratio} lượt xem / 1 bình luận <b>${fb(readBytes)}</b></span>`;
-      let m;
-      if (mode === "embed") m = r.tooBig ? `<b style="color:var(--red)">Không ghi được nữa:</b> document vượt 16 MiB (lỗi <code>BSONObjectTooLarge</code>) khi bài có khoảng ${fmt(Math.floor((ALG.MAXDOC - ALG.POST) / ALG.COMMENT))} bình luận. Nhưng rắc rối bắt đầu từ lâu trước đó: mỗi lượt xem kéo cả ${fb(r.bytes)} vào cache dù chỉ hiển thị 10 bình luận.`
-        : n <= 50 ? "Ít bình luận: nhúng là lựa chọn tốt nhất, một lần đọc, một lần ghi, document vẫn nhỏ." : `Mỗi lượt xem đọc ${fb(r.bytes)} chỉ để hiện 10 bình luận, và mỗi bình luận mới làm document to thêm. Mảng này đang không có giới hạn.`;
-      else if (mode === "ref") m = "Bài viết luôn nhỏ, bình luận tăng bao nhiêu cũng được. Đổi lại mỗi lượt xem cần hai truy vấn, truy vấn thứ hai dùng index <code>{ post_id: 1, created_at: -1 }</code>.";
-      else m = "Một lần đọc như nhúng, document vẫn nhỏ như tham chiếu. Giá phải trả: mỗi bình luận mới cần hai lệnh ghi (insert vào <code>comments</code> và <code>$push</code> kèm <code>$slice: -10</code> vào bài viết), và 10 bình luận trong bài là bản chép.";
-      msg.innerHTML = m;
-      METRICS.forEach(([, f, log], i) => {
-        const vals = MODES.map(([k]) => f(ALG.embedCost(k, n)));
-        const mx = log ? Math.log10(ALG.MAXDOC * 1.2) : 3;
-        vals.forEach((v, j) => { hs[`${i}-${j}`] = log ? Math.max(0.02, Math.log10(Math.max(1, v)) / mx) : v / mx; });
-      });
-    }
-    mode = c.seg("mode", v => { mode = v; upd(); })();
-    n = nOf(c.range("n", v => fmt(nOf(v)), v => { n = nOf(v); upd(); })());
-    ratio = c.range("ratio", v => v + " : 1", v => { ratio = v; upd(); })();
-    upd();
-    const cur = {};
-    loop(svg, dt => {
-      METRICS.forEach(([, f, , fm], i) => {
-        const x = 12 + i * 186;
-        MODES.forEach(([k, name, col], j) => {
-          const key = `${i}-${j}`; cur[key] = approach(cur[key] ?? 0, hs[key], dt, 8);
-          const h = cur[key] * PH * 0.86, bx = x + 22 + j * 50, on = k === mode;
-          const r = ALG.embedCost(k, n), v = f(r), bad = i === 3 && r.tooBig;
-          A(ui.get("b" + key, "rect", { width: 36, rx: 4 }), { x: bx, y: (PY + PH - h).toFixed(1), height: h.toFixed(1), style: `fill:${bad ? "var(--red)" : col};opacity:${on ? 1 : .3}` });
-          A(ui.get("v" + key, "text", { class: "mid xs b" }), { x: bx + 18, y: (PY + PH - h - 6).toFixed(1), text: fm(v), opacity: on ? 1 : .6 });
-          A(ui.get("n" + key, "text", { class: "mid xs" }), { x: bx + 18, y: PY + PH + 14, text: name, opacity: on ? 1 : .6 });
-        });
-        if (i === 0 || i === 3) A(ui.get("lg" + i, "text", { class: "mid xs mut" }), { x: x + PW / 2, y: PY + PH + 30, text: "thang log" });
-      });
-      // thước 16 MiB
-      const r = ALG.embedCost(mode, n), frac = Math.min(1, r.docSize / ALG.MAXDOC);
-      const GX = 150, GW = 590, GY = 238;
-      A(ui.get("gl", "text", { x: 14, y: GY + 7, class: "sm b" }), { text: "so với 16 MiB" });
-      A(ui.get("gb", "rect", { y: GY, height: 14, rx: 7, class: "box2" }), { x: GX, width: GW });
-      A(ui.get("gf", "rect", { y: GY, height: 14, rx: 7 }), { x: GX, width: Math.max(3, frac * GW).toFixed(1), style: `fill:${r.tooBig ? "var(--red)" : MODES.find(m => m[0] === mode)[2]}` });
-      A(ui.get("gt", "text", { y: GY + 28, class: "xs mut" }), { x: GX, text: `${fb(r.docSize)} = ${(frac * 100).toFixed(frac < 0.01 ? 3 : 1)}% giới hạn` });
-      ui.sweep();
-    });
+/* ==========================================================
+   3. B-tree và range query
+   ========================================================== */
+(()=>{
+  const box=$('w_btree'),W=760,H=270,[cv,g]=makeCanvas(box,W,H);
+  const ctl=el('div',{className:'controls'},box),cap=el('div',{className:'readout'},box);
+  const lo=slider(ctl,'$gte',18,41,1,20),hi=slider(ctl,'$lte',18,41,1,30);
+  lo.addEventListener('input',()=>draw());hi.addEventListener('input',()=>draw());
+  const keys=[...Array(24)].map((_,i)=>18+i),leaves=[0,1,2,3,4,5].map(j=>keys.slice(j*4,j*4+4));
+  const LW=110,GAP=12,LX=j=>20+j*(LW+GAP),LY=190,LH=34;
+  const IN=[{x:LX(1)-10,ks:[leaves[1][0],leaves[2][0]],ch:[0,1,2]},{x:LX(4)-10,ks:[leaves[4][0],leaves[5][0]],ch:[3,4,5]}],IY=110,IW=130,IH=30;
+  const R={x:W/2-70,y:30,w:140,h:30};
+  function draw(){
+    g.clear();const a=Math.min(+lo.value,+hi.value),b=Math.max(+lo.value,+hi.value);
+    const ac=css('--accent'),gr=css('--green'),ink=css('--ink'),mu=css('--muted');
+    const leafA=Math.floor((a-18)/4),leafB=Math.floor((b-18)/4),inA=leafA<3?0:1;
+    text(g,'B-tree index age_1',20,20,mu,'left',12,true);
+    IN.forEach((n,i)=>{const on=i===inA;line(g,[R.x+R.w/2,R.y+R.h],[n.x+IW/2,IY],on?ac:css('--line'),on?2.6:1.2);
+      n.ch.forEach(j=>{const o=on&&j===leafA;line(g,[n.x+IW/2,IY+IH],[LX(j)+LW/2,LY],o?ac:css('--line'),o?2.6:1.2);});});
+    rrect(g,R.x,R.y,R.w,R.h,8,TC('#eef4fc'),ac,2);text(g,'gốc:  < 30 | ≥ 30',R.x+R.w/2,R.y+R.h/2,ink,'center',11.5,true);
+    IN.forEach((n,i)=>{rrect(g,n.x,IY,IW,IH,8,i===inA?TC('#eef4fc'):TC('#fff'),i===inA?ac:css('--line'),i===inA?2:1.2);
+      text(g,'nhánh: '+n.ks.join(' | '),n.x+IW/2,IY+IH/2,ink,'center',12,true);});
+    leaves.forEach((ks,j)=>{const x=LX(j);
+      if(j<5){const sc=j>=leafA&&j<leafB;arrow(g,[x+LW+1,LY+LH/2],[LX(j+1)-1,LY+LH/2],sc?gr:css('--line'),sc?2:1.2,null,5);}
+      ks.forEach((k,c)=>{const cx=x+c*LW/4,inR=k>=a&&k<=b;
+        rrect(g,cx+1,LY,LW/4-2,LH,5,inR?TC('#ecf7f1'):TC('#fff'),k===a?ac:inR?gr:css('--line'),k===a?2.2:inR?1.6:1);
+        text(g,k,cx+LW/8,LY+LH/2,inR?gr:ink,'center',12,inR);});});
+    const x1=LX(leafA)+((a-18)%4)*LW/4+4,x2=LX(leafB)+((b-18)%4+1)*LW/4-4,yb=LY+LH+16;
+    line(g,[x1,yb],[x2,yb],gr,2);line(g,[x1,yb-5],[x1,yb+5],gr,2);line(g,[x2,yb-5],[x2,yb+5],gr,2);
+    text(g,'đọc liền '+(b-a+1)+' key',(x1+x2)/2,yb+14,gr,'center',12,true);
+    const q=a===b?`{ age: ${a} }`:`{ age: { $gte: ${a}, $lte: ${b} } }`;
+    setHTML(cap,`<code>find(${q})</code>: đi <b>3 bước</b> từ gốc → nhánh → lá để tới key <b>${a}</b>, rồi đọc tiếp <b>${b-a+1}</b> key liền nhau qua các lá nối nhau. Không cần lật các key còn lại.`);
   }
+  draw();RD.push(draw);
+})();
 
-  /* ======================================================
-     W4: WiredTiger — cache, journal, checkpoint, mất điện
-     ====================================================== */
-  function wiredTiger() {
-    const root = document.getElementById("w-wt"); if (!root) return;
-    const svg = root.querySelector("svg.kf"), c = ctl(root);
-    const stats = root.querySelector(".stats"), log = evlog(root.querySelector(".evlog"));
-    const FLUSH = 1.0, CKPT = 8.0;
-    const CL = { x: 14, y: 52, w: 110, h: 56 }, CA = { x: 168, y: 22, w: 300, h: 112 }, JB = { x: 168, y: 160, w: 300, h: 54 };
-    const DF = { x: 520, y: 22, w: 226, h: 112 }, JD = { x: 520, y: 160, w: 226, h: 54 };
-    const bg = E("g", {}, svg);
-    const box = (b, title, cls) => {
-      E("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 10, class: "box" }, bg);
-      E("rect", { x: b.x, y: b.y, width: 6, height: b.h, rx: 3, class: cls }, bg);
-      E("text", { x: b.x + 14, y: b.y + 15, class: "b sm", text: title }, bg);
-    };
-    box(CL, "Client", "f1"); box(CA, "Cache WiredTiger (RAM)", "f2"); box(JB, "Bộ đệm journal (RAM)", "fg");
-    box(DF, "Tệp dữ liệu (đĩa)", "f3"); box(JD, "Tệp journal (đĩa)", "fg");
-    E("line", { x1: 494, y1: 12, x2: 494, y2: 222, class: "wire dim" }, bg);
-    E("text", { x: 318, y: 238, class: "mid xs mut", text: "RAM: mất khi mất điện" }, bg);
-    E("text", { x: 633, y: 238, class: "mid xs mut", text: "đĩa: còn sau khi mất điện" }, bg);
-    E("path", { d: cubD([CL.x + CL.w, CL.y + 20, CA.x, CA.y + 56]), class: "wire" }, bg);
-    E("path", { d: cubD([CL.x + CL.w, CL.y + 36, JB.x, JB.y + 30]), class: "wire" }, bg);
-    E("path", { d: cubD([CA.x + CA.w, CA.y + 60, DF.x, DF.y + 60]), class: "wire dim", style: "stroke:var(--c3)" }, bg);
-    E("path", { d: cubD([JB.x + JB.w, JB.y + 30, JD.x, JD.y + 30]), class: "wire dim", style: "stroke:var(--gold)" }, bg);
-    const ui = new Pool(E("g", {}, svg)), fly = new Flyers(E("g", {}, svg));
-    let S, jmode = "0", autoT = 0;
-    function reset() {
-      S = { seq: 0, writes: [], buf: [], jdisk: [], ckptMax: 0, ckptN: 0, tf: FLUSH, tc: CKPT, acked: 0, lost: 0, pend: [], down: 0, crashes: 0, recovered: 0, soon: -1 };
-      root.querySelector(".evlog").innerHTML = "";
-      log("Bắt đầu: dữ liệu rỗng, checkpoint #0.", "info");
-    }
-    function write() {
-      if (S.down > 0) { log("Máy đang khởi động lại, lượt ghi bị từ chối.", "bad"); return; }
-      const id = ++S.seq;
-      S.writes.push({ id, born: 0 });
-      S.buf.push(id);
-      fly.add([CL.x + CL.w, CL.y + 20, CA.x + 20, CA.y + 56], 0.35, "var(--c2)", null, 4);
-      fly.add([CL.x + CL.w, CL.y + 36, JB.x + 20, JB.y + 30], 0.35, "var(--gold)", null, 4);
-      if (jmode === "0") { S.acked++; S.writes[S.writes.length - 1].ack = true; }
-      else { S.pend.push(id); if (S.soon < 0) S.soon = 0.15; }
-    }
-    function flush(reason) {
-      if (!S.buf.length) return;
-      fly.add([JB.x + JB.w, JB.y + 30, JD.x + 10, JD.y + 30], 0.4, "var(--gold)", null, 5);
-      S.jdisk.push(...S.buf); const n = S.buf.length; S.buf = [];
-      if (S.pend.length) {
-        S.pend.forEach(id => { const w = S.writes.find(x => x.id === id); if (w) w.ack = true; });
-        S.acked += S.pend.length; log(`Journal sync (${reason}): ${n} thao tác xuống đĩa → ack ${S.pend.length} lượt ghi j: true.`, "good"); S.pend = [];
-      }
-    }
-    function checkpoint() {
-      if (S.seq === S.ckptMax) { S.tc = CKPT; return; }
-      S.ckptN++; S.ckptMax = S.seq;
-      fly.add([CA.x + CA.w, CA.y + 60, DF.x + 10, DF.y + 60], 0.6, "var(--c3)", null, 7);
-      // journal trước checkpoint không còn cần cho phục hồi
-      S.jdisk = S.jdisk.filter(id => id > S.ckptMax);
-      log(`Checkpoint #${S.ckptN}: ghi mọi trang bẩn xuống tệp dữ liệu (tới w${S.ckptMax}). Journal cũ hơn có thể dọn.`, "info");
-    }
-    function crash() {
-      if (S.down > 0) return;
-      const durable = new Set(S.jdisk);
-      const lostAck = S.writes.filter(w => w.ack && w.id > S.ckptMax && !durable.has(w.id)).map(w => w.id);
-      const lostPend = S.pend.length;
-      log(`💥 Mất điện. RAM mất sạch: cache, bộ đệm journal (${S.buf.length} thao tác chưa xuống đĩa).`, "bad");
-      log(`Khởi động lại: nạp checkpoint #${S.ckptN} (tới w${S.ckptMax}), phát lại ${S.jdisk.length} thao tác từ journal.`, "info");
-      if (lostAck.length) log(`Mất ${lostAck.length} lượt ghi ĐÃ được ack: ${lostAck.slice(0, 8).map(i => "w" + i).join(", ")}${lostAck.length > 8 ? "…" : ""}.`, "bad");
-      else log("Không mất lượt ghi nào đã được ack.", "good");
-      if (lostPend) log(`${lostPend} lượt ghi j: true chưa kịp ack: client nhận lỗi mạng và biết phải thử lại.`, "");
-      S.lost += lostAck.length; S.crashes++;
-      const keep = S.ckptMax > 0 || S.jdisk.length ? Math.max(S.ckptMax, ...S.jdisk) : 0;
-      S.writes = S.writes.filter(w => w.id <= S.ckptMax || durable.has(w.id));
-      S.writes.forEach(w => { w.ack = true; });
-      S.recovered = S.writes.length; S.buf = []; S.pend = []; S.soon = -1;
-      S.down = 1.6; void keep;
-    }
-    c.btn("write", write); c.btn("crash", crash); c.btn("reset", reset);
-    jmode = c.seg("j", v => { jmode = v; log(v === "1" ? "Chuyển sang j: true: chỉ ack khi journal đã xuống đĩa." : "Chuyển sang j: false: ack ngay khi đã vào cache.", "info"); })();
-    const auto = c.check("auto");
-    reset();
-    loop(svg, dt => {
-      if (S.down > 0) { S.down -= dt; if (S.down <= 0) log("Máy chạy lại bình thường.", "good"); }
-      else {
-        S.tf -= dt; S.tc -= dt;
-        if (S.soon >= 0) { S.soon -= dt; if (S.soon < 0) flush("j: true, ghi ngay"); }
-        if (S.tf <= 0) { S.tf = FLUSH; flush("định kỳ 100 ms"); }
-        if (S.tc <= 0) { S.tc = CKPT; checkpoint(); }
-        if (auto()) { autoT -= dt; if (autoT <= 0) { autoT = 0.28; write(); } }
-      }
-      // cache: 24 lượt ghi gần nhất
-      const vis = S.writes.slice(-24), dsk = new Set(S.jdisk), bufS = new Set(S.buf);
-      for (let k = 0; k < 24; k++) {
-        const w = vis[k], x = CA.x + 16 + (k % 12) * 23, y = CA.y + 28 + Math.floor(k / 12) * 38;
-        const dirty = w && w.id > S.ckptMax;
-        A(ui.get("ca" + k, "rect", { width: 20, height: 30, rx: 3 }), { x, y, class: w ? (dirty ? "f2 cell" : "box2") : "box2", opacity: w ? 1 : .3 });
-        A(ui.get("ct" + k, "text", { class: "mid xs b mono" }), { x: x + 10, y: y + 15, text: w ? w.id : "", style: dirty ? "fill:var(--on-fill)" : "fill:var(--ink)" });
-        if (w && !w.ack) A(ui.get("cp" + k, "circle", { r: 3 }), { cx: x + 17, cy: y + 4, class: "fr" });
-      }
-      A(ui.get("cl", "text", { x: CA.x + 16, y: CA.y + 104, class: "xs mut" }), { text: `ô cam = trang bẩn (sau checkpoint #${S.ckptN}) · chấm đỏ = chưa ack` });
-      const drawRow = (ids, b, pre, solid) => {
-        const v = ids.slice(-10);
-        for (let k = 0; k < 10; k++) {
-          const id = v[k], x = b.x + 14 + k * 21, y = b.y + 22;
-          A(ui.get(pre + k, "rect", { width: 18, height: 24, rx: 3 }), { x, y, style: id ? "fill:var(--gold)" : "fill:var(--faint)", opacity: id ? (solid ? 1 : .45) : .3 });
-          A(ui.get(pre + "t" + k, "text", { class: "mid xs mono b" }), { x: x + 9, y: y + 12, text: id || "" });
-        }
-        A(ui.get(pre + "n", "text", { class: "xs mut end" }), { x: b.x + b.w - 8, y: b.y + 15, text: ids.length > 10 ? `+${ids.length - 10} cũ hơn` : "" });
-      };
-      drawRow(S.buf, JB, "jb", false); drawRow(S.jdisk, JD, "jd", true);
-      A(ui.get("df1", "text", { x: DF.x + 14, y: DF.y + 44, class: "sm" }), { text: `checkpoint #${S.ckptN}` });
-      A(ui.get("df2", "text", { x: DF.x + 14, y: DF.y + 66, class: "sm mut" }), { text: S.ckptMax ? `ảnh chụp nhất quán tới w${S.ckptMax}` : "chưa có dữ liệu" });
-      A(ui.get("df3", "text", { x: DF.x + 14, y: DF.y + 90, class: "xs mut" }), { text: `phục hồi = checkpoint + ${S.jdisk.length} thao tác journal` });
-      // đồng hồ
-      const bar = (y, frac, label, col) => {
-        A(ui.get("bb" + y, "rect", { x: 168, y, width: 300, height: 8, rx: 4, class: "box2" }), {});
-        A(ui.get("bf" + y, "rect", { x: 168, y, height: 8, rx: 4 }), { width: (300 * Math.max(0, Math.min(1, frac))).toFixed(1), style: `fill:${col}` });
-        A(ui.get("bl" + y, "text", { x: 160, y: y + 4, class: "xs end", "dominant-baseline": "central" }), { text: label });
-      };
-      bar(254, 1 - S.tf / FLUSH, "journal sync “100 ms”", "var(--gold)");
-      bar(268, 1 - S.tc / CKPT, "checkpoint “60 s”", "var(--c3)");
-      A(ui.get("down", "text", { x: 633, y: 262, class: "mid b" }), { text: S.down > 0 ? "💥 đang phục hồi…" : "", style: "fill:var(--red)" });
-      A(ui.get("dov", "rect", { x: 160, y: 14, width: 316, height: 208, rx: 12 }), { style: `fill:var(--red);opacity:${S.down > 0 ? (0.12 * Math.min(1, S.down)).toFixed(3) : 0}` });
-      ui.sweep(); fly.step(dt);
-      stats.innerHTML = `<span>Đã ghi <b>${S.seq}</b></span><span>Đã ack <b>${S.acked}</b></span><span>Chờ ack <b>${S.pend.length}</b></span>
-        <span>Checkpoint <b class="c3">#${S.ckptN}</b></span><span>Lần mất điện <b>${S.crashes}</b></span><span>Mất dù đã ack <b class="r">${S.lost}</b></span>`;
-    });
+/* ==========================================================
+   4. Compound index và leftmost prefix
+   ========================================================== */
+(()=>{
+  const box=$('w_compound'),W=760,H=290,[cv,g]=makeCanvas(box,W,H);
+  const ctl=el('div',{className:'controls'},box),cap=el('div',{className:'readout'},box);
+  const G=[['user_001',['movie_001','movie_002','movie_003']],['user_002',['movie_001','movie_005']],['user_123',['movie_001','movie_002','movie_456','movie_999']]];
+  const ROWS=[];G.forEach(([p,ms],gi)=>ms.forEach(m=>ROWS.push({p,m,gi})));
+  const Q={
+    pm:{code:['find({ profile_id: "user_123",','       movie_id: "movie_456" })'],hit:r=>r.p==='user_123'&&r.m==='movie_456',ok:1,v:'✅ Tối ưu: đọc đúng 1 key',
+        tip:'Tìm <code>user_123</code> trước, rồi trong nhóm đó tìm <code>movie_456</code>. Đúng như ghi chú Notion mô tả.'},
+    p:{code:['find({ profile_id: "user_123" })'],hit:r=>r.p==='user_123',ok:1,v:'✅ Dùng được: tiền tố bên trái',
+        tip:'<code>profile_id</code> là field <b>đầu tiên</b> của index, nên các bookmark của <code>user_123</code> nằm liền một đoạn.'},
+    m:{code:['find({ movie_id: "movie_001" })'],hit:r=>r.m==='movie_001',ok:0,v:'❌ Không tận dụng tốt',
+        tip:'<code>movie_001</code> nằm <b>rải rác</b> trong mọi nhóm user, vì index sắp theo <code>profile_id</code> trước. Phải lục cả index (hoặc COLLSCAN). Cần thì tạo index riêng <code>{movie_id: 1}</code>.'},
+    ps:{code:['find({ profile_id: "user_123" })','  .sort({ movie_id: 1 })'],hit:r=>r.p==='user_123',ok:1,v:'✅ Lọc + sắp xếp "miễn phí"',
+        tip:'Trong nhóm <code>user_123</code>, key đã sắp theo <code>movie_id</code> sẵn: đọc theo thứ tự là xong, không cần sort trong RAM.'},
+    mp:{code:['find({ movie_id: "movie_456",','       profile_id: "user_123" })'],hit:r=>r.p==='user_123'&&r.m==='movie_456',ok:1,v:'✅ Vẫn tối ưu',
+        tip:'Viết đảo thứ tự field <b>trong câu query</b> không sao: MongoDB vẫn khớp đủ hai field với index. Thứ tự <b>trong index</b> mới quan trọng.'}};
+  let cur='pm';
+  seg(ctl,[['pm','profile + movie'],['p','chỉ profile'],['m','chỉ movie'],['ps','profile + sort'],['mp','movie + profile']],cur,v=>{cur=v;draw();});
+  function draw(){
+    g.clear();const q=Q[cur],ink=css('--ink'),mu=css('--muted'),gr=css('--green'),rd=css('--red');
+    text(g,'Index (profile_id, movie_id)',20,16,mu,'left',12,true);
+    const RH=27,Y0=34;let first=-1,last=-1,n=0;
+    G.forEach(([p,ms],gi)=>{const r0=ROWS.findIndex(r=>r.gi===gi),y=Y0+r0*RH;
+      rrect(g,20,y+2,120,ms.length*RH-4,8,TC('#eef4fc'),css('--accent'),1.2);text(g,p,80,y+ms.length*RH/2,ink,'center',13,true);});
+    ROWS.forEach((r,i)=>{const y=Y0+i*RH,h=q.hit(r);if(h){n++;if(first<0)first=i;last=i;}
+      const fill=h?TC('#ecf7f1'):(!q.ok?TC('#fdeeee'):TC('#fff')),st=h?gr:(!q.ok?rd:css('--line'));
+      line(g,[140,y+RH/2],[160,y+RH/2],css('--line'),1);
+      rrect(g,160,y+3,170,RH-6,6,fill,st,h?2:1);text(g,r.m,174,y+RH/2,h?gr:ink,'left',12.5,h);});
+    if(q.ok&&first>=0){const ya=Y0+first*RH+4,yb=Y0+(last+1)*RH-4;line(g,[344,ya],[344,yb],gr,3);text(g,'đoạn liền nhau',352,(ya+yb)/2,gr,'left',12,true);}
+    if(!q.ok){text(g,'lục khắp index',344,Y0+ROWS.length*RH/2,rd,'left',12,true);}
+    rrect(g,470,30,270,40+q.code.length*20,10,TC('#f8f7f3'),css('--line'));
+    text(g,'Query',484,46,mu,'left',11,true);q.code.forEach((s,i)=>text(g,s,484,68+i*20,ink,'left',12.5));
+    const vy=100+q.code.length*20;
+    rrect(g,470,vy,270,64,10,q.ok?TC('#ecf7f1'):TC('#fdeeee'),q.ok?gr:rd,1.4);
+    text(g,q.v,484,vy+22,q.ok?gr:rd,'left',13.5,true);
+    text(g,'key khớp: '+n+(q.ok?'':' (rải rác ở '+new Set(ROWS.filter(q.hit).map(r=>r.gi)).size+' nhóm)'),484,vy+46,ink,'left',12);
+    setHTML(cap,q.tip);
   }
+  draw();RD.push(draw);
+})();
 
-  /* ======================================================
-     W5: COLLSCAN và IXSCAN
-     ====================================================== */
-  function scanWidget() {
-    const root = document.getElementById("w-scan"); if (!root) return;
-    const svg = root.querySelector("svg.kf"), c = ctl(root);
-    const stats = root.querySelector(".stats"), msg = root.querySelector(".msg");
-    const R = seeded(7), N = 40;
-    const ages = Array.from({ length: N }, () => 18 + Math.floor(R() * 53));
-    const sorted = ages.map((age, i) => ({ age, i })).sort((x, y) => x.age - y.age || x.i - y.i);
-    const LEAF = 5, NL = N / LEAF, LW = 88, LX = k => 14 + k * 92, LY = 104, KW = 17;
-    const DOCX = i => 16 + (i % 10) * 74, DOCY = i => 178 + Math.floor(i / 10) * 34;
-    const keyX = p => LX(Math.floor(p / LEAF)) + 2 + (p % LEAF) * KW;
-    const bg = E("g", {}, svg);
-    E("text", { x: 14, y: 16, class: "b sm", text: "Index { age: 1 } · B-tree" }, bg);
-    E("text", { x: 14, y: 166, class: "b sm", text: "Collection customers · thứ tự lưu trên đĩa (không theo tuổi)" }, bg);
-    const RX = 380 - NL * 12, RY = 30;
-    E("rect", { x: RX - 4, y: RY, width: (NL - 1) * 24 + 8, height: 24, rx: 5, class: "box2" }, bg);
-    for (let k = 1; k < NL; k++) E("text", { x: RX + (k - 1) * 24 + 12, y: RY + 12, class: "mid xs mono", text: sorted[k * LEAF].age }, bg);
-    E("text", { x: RX - 10, y: RY + 12, class: "end xs mut", "dominant-baseline": "central", text: "gốc" }, bg);
-    for (let k = 0; k < NL; k++) {
-      E("path", { d: `M${RX + Math.max(0, k - 0.5) * 24},${RY + 24} L${LX(k) + LW / 2},${LY}`, class: "wire dim" }, bg);
-      E("rect", { x: LX(k), y: LY, width: LW, height: 24, rx: 4, class: "box" }, bg);
-    }
-    const ui = new Pool(E("g", {}, svg)), fly = new Flyers(E("g", {}, svg));
-    let useIdx, lo, hi, run = null, ex = new Map(), hitDoc = new Set(), keyMark = new Map(), cursor = null, seekOn = 0;
-    function prep() {
-      run = null; ex = new Map(); hitDoc = new Set(); keyMark = new Map(); cursor = null; fly.clear();
-      const a = Math.min(lo, hi), b = Math.max(lo, hi);
-      const r = ALG.scan(ages, a, b, useIdx === "1");
-      stats.innerHTML = `<span>Kế hoạch <b>${r.plan}</b></span><span>keysExamined <b>–</b></span><span>docsExamined <b>–</b></span><span>nReturned <b>–</b></span>`;
-      msg.textContent = `Truy vấn: tuổi từ ${a} tới ${b}. Bấm Chạy truy vấn.`;
-      return r;
-    }
-    function start() {
-      const r = prep(); run = { r, k: 0, t: 0, keys: 0, docs: 0, ret: 0 };
-    }
-    useIdx = c.seg("idx", v => { useIdx = v; prep(); })();
-    lo = c.range("lo", null, v => { lo = v; prep(); })();
-    hi = c.range("hi", null, v => { hi = v; prep(); })();
-    c.btn("run", start);
-    prep();
-    loop(svg, dt => {
-      if (run && run.k < run.r.steps.length) {
-        run.t -= dt;
-        if (run.t <= 0) {
-          const s = run.r.steps[run.k++];
-          run.t = s.kind === "seek" ? 0.7 : 0.14;
-          if (s.kind === "doc") { run.docs++; ex.set(s.i, 1); if (s.hit) { run.ret++; hitDoc.add(s.i); } cursor = { doc: s.i }; }
-          else if (s.kind === "seek") { seekOn = 1; cursor = { seek: s.pos }; }
-          else { run.keys++; run.docs++; run.ret++; keyMark.set(s.pos, 1); hitDoc.add(s.i); ex.set(s.i, 1); cursor = { key: s.pos, doc: s.i };
-            fly.add([keyX(s.pos) + KW / 2, LY + 24, DOCX(s.i) + 34, DOCY(s.i)], 0.35, "var(--c5)", null, 3.5); }
-          const done = run.k >= run.r.steps.length;
-          stats.innerHTML = `<span>Kế hoạch <b>${run.r.plan}</b></span><span>keysExamined <b class="c4">${run.keys}</b></span>
-            <span>docsExamined <b class="c2">${run.docs}</b></span><span>nReturned <b class="c3">${run.ret}</b></span>`;
-          if (done) {
-            const total = run.r.plan === "COLLSCAN";
-            msg.innerHTML = total ? `COLLSCAN đọc cả <b>${N}</b> document để trả về ${run.ret}. Với 40 triệu document thì là 40 triệu lần đọc, bất kể kết quả ít hay nhiều.`
-              : `Đi từ gốc xuống đúng lá chứa tuổi ${Math.min(lo, hi)}, rồi đọc tuần tự các khoá liền nhau tới ${Math.max(lo, hi)}. Chỉ chạm ${run.keys} khoá và ${run.docs} document: tỉ lệ ${run.ret ? "1 : 1" : "–"}, không phí lần đọc nào.`;
-          }
-        }
-      }
-      seekOn = Math.max(0, seekOn - dt * 1.2);
-      const a = Math.min(lo, hi), b = Math.max(lo, hi), idx = useIdx === "1";
-      // khoá trong lá
-      sorted.forEach((e, p) => {
-        const inR = e.age >= a && e.age <= b, mk = keyMark.has(p);
-        A(ui.get("k" + p, "rect", { width: KW - 2, height: 20, rx: 3 }), { x: keyX(p), y: LY + 2, style: `fill:${mk ? "var(--c5)" : inR ? "color-mix(in srgb, var(--c5) 30%, transparent)" : "transparent"}`, opacity: idx ? 1 : .35 });
-        A(ui.get("kt" + p, "text", { class: "mid xs mono" }), { x: keyX(p) + (KW - 2) / 2, y: LY + 12, text: e.age, style: mk ? "fill:var(--on-fill)" : "", opacity: idx ? 1 : .35 });
-      });
-      // document
-      ages.forEach((age, i) => {
-        const hit = hitDoc.has(i), seen = ex.has(i);
-        A(ui.get("d" + i, "rect", { width: 68, height: 28, rx: 5 }), { x: DOCX(i), y: DOCY(i), class: hit ? "f3 cell" : seen ? "box2" : "box", style: seen && !hit ? "stroke:var(--red);stroke-dasharray:3 2" : "" });
-        A(ui.get("dt" + i, "text", { class: "mid xs" }), { x: DOCX(i) + 34, y: DOCY(i) + 14, text: `age: ${age}`, style: hit ? "fill:var(--on-fill);font-weight:700" : seen ? "fill:var(--muted)" : "" });
-      });
-      // con trỏ
-      if (cursor && cursor.doc != null) A(ui.get("cur", "rect", { width: 74, height: 34, rx: 7, fill: "none", "stroke-width": 2.5 }), { x: DOCX(cursor.doc) - 3, y: DOCY(cursor.doc) - 3, style: "stroke:var(--c1)" });
-      if (cursor && (cursor.key != null || cursor.seek != null)) {
-        const p = cursor.key ?? cursor.seek, lx = keyX(Math.min(p, N - 1));
-        A(ui.get("kc", "rect", { width: KW + 2, height: 26, rx: 4, fill: "none", "stroke-width": 2.5 }), { x: lx - 2, y: LY - 1, style: "stroke:var(--c1)" });
-      }
-      A(ui.get("seek", "path", { fill: "none", "stroke-width": 2.5 }), cursor && cursor.seek != null ? { d: `M${RX + 40},${RY + 24} L${keyX(Math.min(cursor.seek, N - 1)) + 8},${LY}`, style: `stroke:var(--c1);opacity:${(0.3 + seekOn * 0.7).toFixed(2)}` } : { d: "M0,0", style: "opacity:0" });
-      A(ui.get("rng", "text", { x: 746, y: 16, class: "end sm b" }), { text: `age ∈ [${a}, ${b}]`, style: "fill:var(--c1)" });
-      ui.sweep(); fly.step(dt);
-    });
-  }
+/* ==========================================================
+   5. Số index và chi phí ghi
+   ========================================================== */
+(()=>{
+  const box=$('w_cost'),W=760,H=300,[cv,g]=makeCanvas(box,W,H);
+  const ctl=el('div',{className:'controls'},box),cap=el('div',{className:'readout'},box);
+  const k=slider(ctl,'Số index phụ',0,8,1,3);
+  const F=['profile_id','movie_id','updated_at','position','chapter_id','title','genre','country'];
+  const CL=[70,110],DC=[260,110],IP=i=>[470+(i>=4?140:0),24+(i%4)*58];
+  let u=0,done=0;
+  const P=()=>({n:+k.value,T:.7+.38*+k.value+.5});
+  const step=dt=>{const {n,T}=P();u+=dt;if(u>T){u=0;done++;}
+    g.clear();const ac=css('--accent'),or=css('--orange'),ink=css('--ink'),mu=css('--muted');
+    for(let i=0;i<n;i++){const p=IP(i);line(g,[DC[0]+60,DC[1]],[p[0],p[1]+20],css('--line'),1.1,[4,4]);}
+    arrow(g,[CL[0]+50,CL[1]],[DC[0]-62,DC[1]],css('--line'),1.6);
+    rrect(g,CL[0]-50,CL[1]-26,100,52,10,TC('#fff'),css('--line'),1.3);text(g,'💬 insertOne',CL[0],CL[1],ink,'center',13,true);
+    rrect(g,DC[0]-60,DC[1]-30,120,60,10,TC('#fff7ef'),or,1.6);text(g,'📄 Documents',DC[0],DC[1]-6,ink,'center',13,true);text(g,'ghi 1 lần',DC[0],DC[1]+14,mu,'center',11);
+    const cur=u<.7?-1:Math.floor((u-.7)/.38);
+    for(let i=0;i<8;i++){const p=IP(i),on=i<n,act=i===cur;
+      if(!on){rrect(g,p[0],p[1],120,40,8,null,css('--faint'),1,[4,4]);continue;}
+      rrect(g,p[0],p[1],120,40,8,act?TC('#eef4fc'):TC('#fff'),act?ac:css('--line'),act?2.4:1.2);
+      text(g,'📑 '+F[i]+'_1',p[0]+60,p[1]+20,act?ac:ink,'center',12,act);}
+    if(u<.7)circle(g,lerpP([CL[0]+50,CL[1]],[DC[0]-60,DC[1]],ease(u/.7)),6,null,or);
+    else if(cur<n){const p=IP(cur),f=ease(((u-.7)%.38)/.38);circle(g,lerpP([DC[0]+60,DC[1]],[p[0],p[1]+20],f),5,null,ac);}
+    const cost=1+n,max=9,bw=360;
+    text(g,'Việc phải làm mỗi lần ghi',20,206,mu,'left',12,true);
+    rrect(g,20,218,bw,18,5,TC('#f1efea'));rrect(g,20,218,bw*cost/max,18,5,n>5?css('--red'):n>2?or:css('--green'));
+    text(g,cost+' thao tác (1 doc + '+n+' index)',bw+30,227,ink,'left',12,true);
+    text(g,'RAM / disk cho index',20,256,mu,'left',12,true);
+    rrect(g,20,268,bw,18,5,TC('#f1efea'));if(n)rrect(g,20,268,bw*n/8,18,5,css('--purple'));
+    text(g,'~'+(n*1.5).toFixed(1)+' GB (minh họa)',bw+30,277,ink,'left',12,true);
+    setHTML(cap,`<b>${n} index phụ</b> (+ index <code>_id</code> có sẵn): mỗi insert làm <b>${cost}</b> việc, tốc độ ghi minh họa ≈ <b>${Math.round(10000/cost).toLocaleString('vi-VN')}</b> doc/s. `+
+      (n===0?'Ghi nhanh nhất, nhưng mọi query khác <code>_id</code> đều COLLSCAN.':n<=3?'Hợp lý nếu mỗi index phục vụ một query thật.':'Nhiều index: ghi chậm hẳn, tốn RAM. Kiểm tra index nào thật sự được dùng.'));
+  };
+  animLoop(box,step);step(0);
+})();
 
-  /* ======================================================
-     W6: index ghép và quy tắc ESR
-     ====================================================== */
-  function esrWidget() {
-    const root = document.getElementById("w-esr"); if (!root) return;
-    const svg = root.querySelector("svg.kf"), c = ctl(root);
-    const stats = root.querySelector(".stats"), msg = root.querySelector(".msg");
-    const R = seeded(11), N = 30;
-    const dates = Array.from({ length: N }, (_, i) => i + 1).sort(() => R() - .5);
-    const docs = Array.from({ length: N }, (_, i) => ({ id: i, status: R() < 0.42 ? "A" : R() < 0.5 ? "B" : "C", date: dates[i], qty: 1 + Math.floor(R() * 20) }));
-    const ORD = { sdq: ["status", "date", "qty"], sqd: ["status", "qty", "date"], qsd: ["qty", "status", "date"], dsq: ["date", "status", "qty"] };
-    const SH = { status: "s", date: "d", qty: "q" };
-    const CW = 49, Y1 = 46, Y2 = 102, H = 44;
-    const pos = p => [12 + (p % 15) * CW, p < 15 ? Y1 : Y2];
-    const bg = E("g", {}, svg);
-    const ui = new Pool(E("g", {}, svg)), fly = new Flyers(E("g", {}, svg));
-    E("text", { x: 12, y: 176, class: "b sm", text: "Kết quả theo thứ tự trả về" }, bg);
-    let ord, lim, r, run = null, mark = new Map(), outN = 0, sortPhase = 0, curP = -1;
-    function prep() {
-      r = ALG.esr(docs, ORD[ord], lim ? 3 : 0); run = null; mark = new Map(); outN = 0; sortPhase = 0; curP = -1; fly.clear();
-      stats.innerHTML = `<span>Index <b>{ ${ORD[ord].join(", ")} }</b></span><span>Bấm Chạy</span>`;
-      msg.textContent = "";
-    }
-    function done() {
-      const ok = r.sortByIndex;
-      stats.innerHTML = `<span>keysExamined <b class="c4">${r.keys}</b></span><span>docsExamined <b class="c2">${r.docs}</b></span><span>nReturned <b class="c3">${r.ret}</b></span>
-        <span>SORT trong bộ nhớ <b class="${ok ? "c3" : "r"}">${ok ? "không" : `có (${r.sorted} document)`}</b></span>`;
-      const T = {
-        sdq: "ESR: chỉ quét các khoá status = \"A\" (liền nhau), trong đó đã sắp theo date. Khoá có qty ≤ 10 bị bỏ qua ngay trên index. Kết quả chảy ra đúng thứ tự, không cần SORT" + (lim ? ", và dừng ngay khi đủ 3 kết quả." : ". Bật limit(3) để thấy nó dừng sớm."),
-        sqd: "ERS: quét ít khoá nhất (status = \"A\" và qty > 10 nằm liền nhau), nhưng trong vùng đó khoá sắp theo qty chứ không theo date, nên phải SORT trong bộ nhớ. SORT là stage chặn: phải đọc hết ứng viên mới trả được kết quả đầu tiên" + (lim ? ", limit(3) không giúp gì cho việc quét." : "."),
-        qsd: "RES: trường khoảng đứng đầu nên vùng quét là mọi khoá có qty > 10, kể cả status B, C. Xem nhiều khoá hơn và vẫn phải SORT.",
-        dsq: "Sort đứng đầu: không phải SORT, nhưng không có trường bằng nào thu hẹp vùng quét, nên duyệt cả index theo date" + (lim ? "; với limit(3) thì dừng sớm, nhưng nếu hiếm khoá khớp thì vẫn phải đi rất xa." : "."),
-      };
-      msg.textContent = T[ord];
-    }
-    ord = c.seg("ord", v => { ord = v; prep(); })();
-    lim = c.check("limit", v => { lim = v; prep(); })();
-    c.btn("run", () => { prep(); run = { k: 0, t: 0 }; });
-    prep();
-    loop(svg, dt => {
-      if (run) {
-        run.t -= dt;
-        if (run.t <= 0) {
-          if (run.k < r.steps.length) {
-            const s = r.steps[run.k++]; run.t = 0.16; curP = s.pos;
-            mark.set(s.pos, s.hit ? 2 : 1);
-            if (s.hit && r.sortByIndex) { const [x, y] = pos(s.pos); const k = outN++; fly.add([x + CW / 2, y + H, 12 + k * 52 + 24, 190], 0.4, "var(--c3)", null, 4); }
-          } else if (!r.sortByIndex && sortPhase === 0) { sortPhase = 1; run.t = 1.0; curP = -1; }
-          else { if (!r.sortByIndex) outN = r.ret; curP = -1; run = null; done(); }
-        }
-      }
-      const f = ORD[ord];
-      A(ui.get("ttl", "text", { x: 12, y: 18, class: "b sm" }), { text: `Index { ${f.map(x => x + ": 1").join(", ")} } · mỗi ô ghi ${f.map(x => SH[x]).join("·")}` });
-      r.idx.forEach((d, p) => {
-        const [x, y] = pos(p), m = mark.get(p), inR = r.region[p];
-        A(ui.get("c" + p, "rect", { width: CW - 4, height: H, rx: 5 }), { x, y, class: m === 2 ? "f3 cell" : m === 1 ? "f5 cell soft" : "box", style: inR ? "stroke:var(--c5);stroke-width:1.6" : "", opacity: inR ? 1 : .55 });
-        const txt = f.map(k => k === "status" ? d.status : d[k]).join("·");
-        A(ui.get("t" + p, "text", { class: "mid xs mono b" }), { x: x + (CW - 4) / 2, y: y + 15, text: txt, style: m === 2 ? "fill:var(--on-fill)" : "" });
-        A(ui.get("u" + p, "text", { class: "mid xs mut" }), { x: x + (CW - 4) / 2, y: y + 32, text: m === 2 ? "✓" : m === 1 ? "bỏ" : "", style: m === 2 ? "fill:var(--on-fill)" : "" });
-      });
-      if (curP >= 0) { const [x, y] = pos(curP); A(ui.get("cur", "rect", { width: CW + 2, height: H + 6, rx: 7, fill: "none", "stroke-width": 2.5 }), { x: x - 3, y: y - 3, style: "stroke:var(--c1)" }); }
-      A(ui.get("leg", "text", { x: 748, y: 18, class: "end xs mut" }), { text: "viền xanh ngọc = vùng quét liền mạch" });
-      // stage SORT
-      const needSort = !r.sortByIndex;
-      A(ui.get("sb", "rect", { x: 560, y: 160, width: 188, height: 24, rx: 12 }), { style: `fill:${needSort ? "var(--red)" : "var(--c3)"};opacity:${needSort ? (sortPhase ? 1 : .35) : .35}` });
-      A(ui.get("st", "text", { x: 654, y: 172, class: "mid b xs inv" }), { text: needSort ? (sortPhase ? `SORT ${r.sorted} document…` : "cần SORT trong bộ nhớ") : "không cần SORT" });
-      const shown = r.res.slice(0, outN);
-      for (let k = 0; k < 14; k++) {
-        const d = shown[k];
-        A(ui.get("o" + k, "rect", { y: 190, width: 48, height: 40, rx: 5 }), { x: 12 + k * 52, class: d ? "f3 cell" : "box2", opacity: d ? 1 : .35 });
-        A(ui.get("ot" + k, "text", { y: 210, class: "mid xs mono b" }), { x: 36 + k * 52, text: d ? `d=${d.date}` : "", style: "fill:var(--on-fill)" });
-      }
-      A(ui.get("ft", "text", { x: 12, y: 258, class: "xs mut" }), { text: `Truy vấn: status = "A", qty > 10, sort date tăng dần${lim ? ", limit 3" : ""} · ${docs.filter(d => d.status === "A" && d.qty > 10).length} document khớp trong ${N}` });
-      A(ui.get("ft2", "text", { x: 12, y: 280, class: "xs mut" }), { text: "s = status, d = date, q = qty · ô xanh lá: khớp, lấy document · ô nhạt: xem rồi bỏ" });
-      ui.sweep(); fly.step(dt);
-    });
-  }
+/* ==========================================================
+   6. Đọc explain()
+   ========================================================== */
+(()=>{
+  const box=$('w_explain'),ctl=el('div',{className:'controls'},box),pre=el('pre',{className:'plan'},box),cap=el('div',{className:'readout'},box);
+  pre.style.marginTop='12px';
+  const PL={
+    coll:[
+      ['frag','queryPlanner.winningPlan:','Kế hoạch được chọn để chạy. Đọc từ <b>trong ra ngoài</b>: stage lồng sâu nhất chạy trước.'],
+      ['','  stage: <b>"COLLSCAN"</b>','<b>COLLSCAN</b> = quét toàn bộ collection. Không có index nào dùng được cho <code>age</code>.'],
+      ['','  filter: { age: { $eq: 25 } }','Điều kiện được kiểm tra trên <b>từng document</b> sau khi đọc lên.'],
+      ['frag','executionStats:','Số liệu khi chạy thật (vì dùng <code>"executionStats"</code>).'],
+      ['','  nReturned: 3','Số document trả về.'],
+      ['','  totalKeysExamined: 0','Không đọc key index nào: xác nhận không dùng index.'],
+      ['','  totalDocsExamined: <b>1000000</b>','Đọc cả 1 triệu document để trả 3. Tỷ lệ 1.000.000 : 3 là <b>dấu hiệu thiếu index</b>.'],
+      ['dim','  executionTimeMillis: 420','Thời gian chạy (minh họa). Collection càng lớn càng chậm.']],
+    ix:[
+      ['frag','queryPlanner.winningPlan:','Kế hoạch được chọn. Stage lồng trong (IXSCAN) chạy trước, đưa RecordId lên stage ngoài (FETCH).'],
+      ['','  stage: "FETCH"','<b>FETCH</b> = theo RecordId lấy document đầy đủ từ collection.'],
+      ['','  inputStage: { stage: <b>"IXSCAN"</b>,','<b>IXSCAN</b> = đi theo index. Đây là thứ ta muốn thấy.'],
+      ['','    indexName: "age_1",','Tên index được dùng (MongoDB tự đặt <code>field_hướng</code>).'],
+      ['','    indexBounds: { age: [ "[25, 25]" ] } }','Đoạn key được đọc trong B-tree: chỉ đúng giá trị 25. Với range query sẽ thấy ví dụ <code>[20, 30]</code>.'],
+      ['frag','executionStats:','Số liệu khi chạy thật.'],
+      ['','  nReturned: 3','Trả về 3 document.'],
+      ['','  totalKeysExamined: 3','Đọc 3 key trong index.'],
+      ['','  totalDocsExamined: <b>3</b>','Chỉ đọc 3 document: <b>đọc bao nhiêu trả bấy nhiêu</b>, lý tưởng.'],
+      ['dim','  executionTimeMillis: 0','Gần như tức thì.']]};
+  let spans=[];
+  const show=m=>{pre.innerHTML='';spans=PL[m].map(([c,s,tip])=>{const sp=el('span',{className:'ln '+c,innerHTML:s},pre);
+      sp.onclick=()=>{spans.forEach(x=>x.classList.remove('on'));sp.classList.add('on');cap.innerHTML=tip;};return sp;});
+    cap.innerHTML='Bấm vào một dòng để xem giải thích. Chú ý <b>stage</b> và tỷ lệ <code>totalDocsExamined</code> / <code>nReturned</code>.';};
+  seg(ctl,[['coll','Trước: chưa có index'],['ix','Sau: createIndex({ age: 1 })']],'coll',show);
+  show('coll');
+})();
 
-  /* ======================================================
-     W7: aggregation pipeline
-     ====================================================== */
-  function aggWidget() {
-    const root = document.getElementById("w-agg"); if (!root) return;
-    const svg = root.querySelector("svg.kf"), c = ctl(root);
-    const stats = root.querySelector(".stats"), pre = root.querySelector("pre.json");
-    const ORDERS = [
-      { _id: 1, status: "paid", items: [{ sku: "book", qty: 2 }, { sku: "pen", qty: 5 }] },
-      { _id: 2, status: "new", items: [{ sku: "bag", qty: 1 }] },
-      { _id: 3, status: "paid", items: [{ sku: "pen", qty: 10 }, { sku: "ink", qty: 2 }, { sku: "cup", qty: 1 }] },
-      { _id: 4, status: "cancelled", items: [{ sku: "book", qty: 4 }, { sku: "bag", qty: 2 }] },
-      { _id: 5, status: "paid", items: [{ sku: "cup", qty: 3 }] },
-      { _id: 6, status: "new", items: [{ sku: "pen", qty: 2 }, { sku: "book", qty: 1 }, { sku: "ink", qty: 1 }] },
-      { _id: 7, status: "paid", items: [{ sku: "book", qty: 3 }, { sku: "bag", qty: 1 }] },
-      { _id: 8, status: "cancelled", items: [{ sku: "cup", qty: 6 }, { sku: "pen", qty: 3 }] },
-      { _id: 9, status: "paid", items: [{ sku: "ink", qty: 4 }, { sku: "pen", qty: 1 }] },
-      { _id: 10, status: "new", items: [{ sku: "book", qty: 2 }, { sku: "cup", qty: 2 }, { sku: "bag", qty: 3 }] },
-    ];
-    const COLX = k => 8 + k * 125, CW = 116, TOP = 58, AV = 218;
-    const ui = new Pool(E("g", {}, svg));
-    let order, stages, res, step = 0, born = [];
-    const label = d => d.sold != null ? `${d._id}: ${d.sold}` : Array.isArray(d.items) ? `#${d._id} ${d.status === "cancelled" ? "cancel" : d.status} · ${d.items.length} món` : `#${d._id} ${d.status === "paid" ? "✓" : "✗"} ${d.items.sku}×${d.items.qty}`;
-    const color = d => d.sold != null ? "var(--c3)" : d.status === "paid" ? "var(--c2)" : "var(--muted)";
-    const js = d => JSON.stringify(d).replace(/"(\w+)":/g, "$1: ").replace(/,/g, ", ");
-    function prep() {
-      stages = ALG.pipeline(order); res = ALG.runPipeline(ORDERS, stages); step = 0; born = [0];
-      show();
-    }
-    function show() {
-      const outs = res.outs, cur = outs[step];
-      let processed = 0; for (let k = 0; k < step; k++) processed += outs[k].length;
-      stats.innerHTML = outs.slice(0, step + 1).map((o, k) => `<span>${k ? `sau <code>${stages[k - 1].name}</code>` : "đầu vào"} <b>${o.length}</b></span>`).join("") +
-        `<span>Tổng document đã đi qua các stage <b class="${order === "late" ? "r" : "c3"}">${processed}</b>${step === stages.length ? ` <span class="muted">(cách kia: ${ALG.runPipeline(ORDERS, ALG.pipeline(order === "late" ? "early" : "late")).processed})</span>` : ""}</span>`;
-      pre.textContent = (step ? `// đầu ra của ${stages[step - 1].name}: ${stages[step - 1].arg}\n` : "// collection orders\n") + cur.map(js).join("\n");
-    }
-    order = c.seg("order", v => { order = v; prep(); })();
-    c.btn("step", () => { if (step < stages.length) { step++; born[step] = 0; show(); } });
-    c.btn("all", () => { while (step < stages.length) { step++; born[step] = 0; } show(); });
-    c.btn("reset", prep);
-    prep();
-    loop(svg, dt => {
-      for (let k = 0; k <= 5; k++) {
-        const x = COLX(k);
-        const name = k ? stages[k - 1].name : "orders";
-        A(ui.get("h" + k, "rect", { y: 8, width: CW, height: 26, rx: 8 }), { x, class: k ? (k <= step ? "f1" : "box2") : "f2" });
-        A(ui.get("ht" + k, "text", { y: 21, class: "mid b sm mono" }), { x: x + CW / 2, text: name, style: (k === 0 || k <= step) ? "fill:var(--on-fill)" : "" });
-        if (k < 5) A(ui.get("ar" + k, "text", { y: 21, class: "mid b" }), { x: x + CW + 4.5, text: "›" });
-        const list = k <= step ? res.outs[k] : [];
-        A(ui.get("n" + k, "text", { y: 48, class: "mid xs mut" }), { x: x + CW / 2, text: k <= step ? `${list.length} document` : "" });
-        if (k <= step) born[k] = Math.min(1, (born[k] ?? 1) + dt * 2.2);
-        const h = list.length ? Math.min(20, AV / list.length - 2) : 0;
-        const maxShown = 26;
-        list.slice(0, maxShown).forEach((d, i) => {
-          const y = TOP + i * (h + 2), a = born[k] ?? 1;
-          const g = ui.get(`d${k}-${i}`, "g");
-          if (!g.firstChild) { E("rect", { rx: 3 }, g); E("text", { class: "xs mono", "dominant-baseline": "central" }, g); }
-          A(g, { transform: `translate(${(x - (1 - ease(a)) * 40).toFixed(1)},${y.toFixed(1)})`, opacity: a.toFixed(2) });
-          A(g.firstChild, { width: CW, height: h.toFixed(1), style: `fill:${color(d)};opacity:.9` });
-          A(g.lastChild, { x: 5, y: (h / 2).toFixed(1), text: h >= 8 ? label(d) : "", style: `fill:var(--on-fill);font-size:${Math.min(10.5, h * 0.8).toFixed(1)}px` });
-        });
-      }
-      A(ui.get("leg", "text", { x: 8, y: 284, class: "xs mut" }), { text: "cam: đơn paid · xám: đơn new / cancelled (sẽ bị $match loại) · xanh lá: kết quả gom nhóm" });
-      ui.sweep();
-    });
-  }
+/* ==========================================================
+   7. Aggregation pipeline
+   ========================================================== */
+(()=>{
+  const box=$('w_agg'),W=760,H=320,[cv,g]=makeCanvas(box,W,H);
+  const IN=[['An',1,1500],['An',2,120],['Bình',1,2400],['Bình',3,900],['Chi',1,700],['Chi',3,1800],['Dũng',2,2000],['Dũng',3,50]];
+  const M=IN.filter(d=>d[2]>=600);
+  const GR=[1,2,3].map(mv=>[mv,M.filter(d=>d[1]===mv).length]);
+  const SO=[...GR].sort((a,b)=>b[1]-a[1]),LI=SO.slice(0,2);
+  const COLS=[['bookmarks','8 document'],['$match','position ≥ 600'],['$group','theo movie_id'],['$sort','viewers: -1'],['$limit','2']];
+  const CX=i=>10+i*150,CW=138,Y0=58,CH=26;
+  const mv=n=>'movie_00'+n;
+  const cardD=(x,y,d,bad)=>{rrect(g,x,y,CW,CH,6,bad?TC('#fdeeee'):TC('#fff'),bad?css('--red'):css('--line'));rrect(g,x,y,5,CH,2,K(d[1]-1));
+    text(g,d[0]+' · '+d[1]+' · '+d[2],x+12,y+CH/2,bad?css('--red'):css('--ink'),'left',12);};
+  const cardG=(x,y,d)=>{rrect(g,x,y,CW,CH+6,6,TC('#f8f7f3'),css('--line'));rrect(g,x,y,5,CH+6,2,K(d[0]-1));
+    text(g,mv(d[0]),x+12,y+11,css('--ink'),'left',12,true);text(g,'viewers: '+d[1],x+12,y+24,css('--muted'),'left',11);};
+  const CAP=[
+    '<b>Đầu vào:</b> 8 bookmark (người · phim · position giây). Pipeline chưa chạy.',
+    '<b>$match</b> giữ bookmark xem quá 600 giây (10 phút). 2 bản ghi bị loại (đỏ). Stage này đặt đầu nên <b>dùng được index</b>.',
+    '<b>$group</b> gom theo <code>movie_id</code>, đếm số người: 6 document thành 3.',
+    '<b>$sort</b> xếp theo <code>viewers</code> giảm dần.',
+    '<b>$limit</b> lấy 2 phim đầu: <b>movie_001</b> (3 người) và <b>movie_003</b> (2 người). Xong!'];
+  const draw=i=>{g.clear();
+    COLS.forEach(([h,s],c)=>{const on=c<=i,x=CX(c);g.globalAlpha=on?1:.3;
+      text(g,h,x+CW/2,18,c===i?css('--accent'):css('--ink'),'center',14,true);text(g,s,x+CW/2,38,css('--muted'),'center',11.5);
+      if(c<4)arrow(g,[x+CW+2,18],[CX(c+1)-2,18],css('--line'),1.4,null,6);g.globalAlpha=1;});
+    IN.forEach((d,r)=>cardD(CX(0),Y0+r*(CH+5),d,i>=1&&d[2]<600));
+    if(i>=1)M.forEach((d,r)=>cardD(CX(1),Y0+r*(CH+5),d,false));
+    if(i>=2)GR.forEach((d,r)=>cardG(CX(2),Y0+r*(CH+12),d));
+    if(i>=3)SO.forEach((d,r)=>cardG(CX(3),Y0+r*(CH+12),d));
+    if(i>=4){LI.forEach((d,r)=>cardG(CX(4),Y0+r*(CH+12),d));text(g,'✅ kết quả',CX(4)+CW/2,Y0+2*(CH+12)+12,css('--green'),'center',12,true);}
+    return CAP[i];};
+  player(box,5,draw,1500);
+})();
 
-  /* ======================================================
-     W8: oplog idempotent
-     ====================================================== */
-  function oplogWidget() {
-    const root = document.getElementById("w-oplog"); if (!root) return;
-    const svg = root.querySelector("svg.kf"), c = ctl(root), out = root.querySelector(".readout");
-    const PB = { x: 14, y: 30, w: 200, h: 150 }, OL = { x: 250, y: 30, w: 260, h: 150 }, SB = { x: 546, y: 30, w: 200, h: 150 };
-    const bg = E("g", {}, svg);
-    [[PB, "PRIMARY", "f3"], [OL, "oplog (local.oplog.rs)", "fg"], [SB, "SECONDARY", "f4"]].forEach(([b, t, cls]) => {
-      E("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 10, class: "box" }, bg);
-      E("rect", { x: b.x, y: b.y, width: b.w, height: 24, rx: 10, class: cls }, bg);
-      E("rect", { x: b.x, y: b.y + 12, width: b.w, height: 12, class: cls }, bg);
-      E("text", { x: b.x + b.w / 2, y: b.y + 12, class: "mid b sm inv", text: t }, bg);
-    });
-    E("path", { d: cubD([PB.x + PB.w, PB.y + 80, OL.x, OL.y + 80]), class: "wire" }, bg);
-    E("path", { d: cubD([OL.x + OL.w, OL.y + 80, SB.x, SB.y + 80]), class: "wire" }, bg);
-    const ui = new Pool(E("g", {}, svg)), fly = new Flyers(E("g", {}, svg));
-    const TAGS = ["db", "nosql", "go", "ops", "web", "ai"];
-    let mode, P, Sd, ops, applied, nt, flashS = 0, queue = [];
-    function reset() { P = { _id: 1, views: 5, tags: ["db"] }; Sd = { ...P, tags: P.tags.slice() }; ops = []; applied = 0; nt = 1; queue = []; fly.clear(); render(); }
-    const docLines = d => ["{ _id: 1,", `  views: ${d.views},`, `  tags: [${d.tags.map(t => `"${t}"`).join(", ")}] }`];
-    const entryText = e => mode === "real"
-      ? `u {_id:1} $set ${Object.entries(e.set).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(", ")}`
-      : `u {_id:1} ${e.inc ? `$inc views: ${e.inc.views}` : `$push tags: "${e.push.tags}"`}`;
-    function client(kind) {
-      let e;
-      if (kind === "inc") { P = ALG.applyEntry(P, { inc: { views: 1 } }); e = mode === "real" ? { set: { views: P.views } } : { inc: { views: 1 } }; }
-      else { const t = TAGS[nt++ % TAGS.length]; P = ALG.applyEntry(P, { push: { tags: t } }); e = mode === "real" ? { set: { [`tags.${P.tags.length - 1}`]: t } } : { push: { tags: t } }; }
-      ops.push(e);
-      fly.add([PB.x + PB.w, PB.y + 80, OL.x + 20, OL.y + 40 + Math.min(5, ops.length - 1) * 22], 0.45, "var(--gold)", null, 4);
-      render();
-    }
-    function applyNext(k, replay) {
-      queue.push({ k, replay });
-    }
-    function render() {
-      const same = JSON.stringify(P) === JSON.stringify(Sd);
-      out.innerHTML = `<div class="cols"><div><b class="c3">Primary</b><pre class="json">${JSON.stringify(P)}</pre></div><div><b class="c4">Secondary</b><pre class="json">${JSON.stringify(Sd)}</pre></div></div>
-        <div class="small" style="margin-top:6px">${same ? `<b class="c3">Khớp ✓</b> ` : `<b class="r">Lệch ✗</b> `}${mode === "real"
-          ? "Mỗi dòng oplog nói \"đặt giá trị thành X\", nên áp dụng lại bao nhiêu lần cũng ra cùng kết quả."
-          : (same ? "Thử phát lại: lệnh \"cộng 1\" hay \"thêm vào mảng\" áp dụng hai lần sẽ cho kết quả khác." : "Phát lại lệnh gốc làm views bị cộng hai lần và tag bị thêm trùng. Đây là lý do oplog thật không ghi lệnh gốc.")}</div>`;
-    }
-    mode = c.seg("mode", v => { mode = v; reset(); })();
-    c.btn("inc", () => client("inc")); c.btn("push", () => client("push"));
-    c.btn("replay", () => { const n = ops.length; if (!n) return; for (let k = Math.max(0, n - 2); k < n; k++) applyNext(k, true); });
-    c.btn("reset", reset);
-    reset();
-    let tPull = 0;
-    loop(svg, dt => {
-      tPull -= dt;
-      if (tPull <= 0 && applied < ops.length) { tPull = 0.5; applyNext(applied++, false); }
-      for (const q of queue) {
-        const y = OL.y + 40 + Math.max(0, Math.min(5, q.k - Math.max(0, ops.length - 6))) * 22;
-        const e = ops[q.k];
-        fly.add([OL.x + OL.w, y, SB.x + 20, SB.y + 80], 0.45, q.replay ? "var(--red)" : "var(--gold)", () => { Sd = ALG.applyEntry(Sd, e); if (q.replay) flashS = 1; render(); }, 5);
-      }
-      queue = [];
-      flashS = Math.max(0, flashS - dt);
-      [[PB, P, "p"], [SB, Sd, "s"]].forEach(([b, d, k]) => docLines(d).forEach((l, i) =>
-        A(ui.get(k + i, "text", { class: "mono xs" }), { x: b.x + 12, y: b.y + 50 + i * 20, text: l.length > 30 ? l.slice(0, 29) + "…" : l })));
-      A(ui.get("sf", "rect", { x: SB.x - 3, y: SB.y - 3, width: SB.w + 6, height: SB.h + 6, rx: 12, fill: "none", "stroke-width": 3 }), { style: `stroke:var(--red);opacity:${flashS.toFixed(2)}` });
-      A(ui.get("sa", "text", { x: SB.x + 12, y: SB.y + 136, class: "xs mut" }), { text: `đã áp dụng ${applied} / ${ops.length} dòng` });
-      const first = Math.max(0, ops.length - 6);
-      for (let i = 0; i < 6; i++) {
-        const e = ops[first + i];
-        A(ui.get("o" + i, "rect", { width: OL.w - 20, height: 19, rx: 4 }), { x: OL.x + 10, y: OL.y + 31 + i * 22, style: e ? `fill:${mode === "real" ? "var(--gold)" : "var(--red)"};opacity:.18` : "fill:transparent" });
-        A(ui.get("ot" + i, "text", { class: "mono xs", "dominant-baseline": "central" }), { x: OL.x + 16, y: OL.y + 41 + i * 22, text: e ? `${first + i + 1}. ${entryText(e)}` : "" });
-      }
-      const same = JSON.stringify(P) === JSON.stringify(Sd);
-      A(ui.get("st", "text", { x: 380, y: 214, class: "mid b" }), { text: applied < ops.length ? "secondary đang đuổi theo…" : same ? "primary và secondary khớp ✓" : "primary và secondary LỆCH ✗", style: applied < ops.length ? "fill:var(--muted)" : same ? "fill:var(--c3)" : "fill:var(--red)" });
-      A(ui.get("md", "text", { x: 380, y: 240, class: "mid sm mut" }), { text: mode === "real" ? "oplog ghi kết quả: views = 6, tags.2 = \"go\"" : "giả định: oplog ghi lệnh gốc $inc / $push" });
-      ui.sweep(); fly.step(dt);
-    });
-  }
+/* ==========================================================
+   8. Replica set và write concern
+   ========================================================== */
+(()=>{
+  const box=$('w_repl'),W=760,H=280,[cv,g]=makeCanvas(box,W,H);
+  let mode=0;
+  const ctl=el('div',{className:'controls'},box);
+  const N=[[110,140],[340,140],[610,60],[610,220]];   // client, A, B, C
+  const S0={role:['P','S','S'],doc:[0,0,0],down:[0,0,0],msg:[[0,1,'insert','--accent']],cap:'Client gửi <code>insert({profile_id: "user_123", position: 1234})</code> tới <b>primary A</b>.'};
+  const W1=[S0,
+    {role:['P','S','S'],doc:[1,0,0],down:[0,0,0],msg:[[1,0,'OK (w: 1)','--green']],cap:'<b>w: 1</b>: A ghi vào oplog của mình là báo <b>OK</b> ngay. Client yên tâm "đã lưu". B và C <b>chưa</b> kịp chép.'},
+    {role:['P','S','S'],doc:[1,0,0],down:[1,0,0],msg:[],cap:'A <b>sập</b> trước khi B, C kịp chép bản ghi.'},
+    {role:['P','P','S'],doc:[1,0,0],down:[1,0,0],msg:[[2,3,'bầu chọn','--purple']],cap:'B và C bầu <b>B làm primary mới</b> trong vài giây. B không có bản ghi kia.'},
+    {role:['S','P','S'],doc:[2,0,0],down:[0,0,0],msg:[],cap:'A quay lại làm secondary, bản ghi không có trên primary mới bị <b>rollback</b>. ❌ Client tưởng đã lưu nhưng dữ liệu <b>mất</b>.'}];
+  const WM=[S0,
+    {role:['P','S','S'],doc:[1,0,0],down:[0,0,0],msg:[[1,2,'oplog','--orange'],[1,3,'oplog','--orange']],cap:'<b>w: "majority"</b>: A ghi xong nhưng <b>chưa báo</b>. B, C đang chép qua oplog.'},
+    {role:['P','S','S'],doc:[1,1,0],down:[0,0,0],msg:[[1,0,'OK (majority 2/3)','--green']],cap:'B đã có bản ghi: <b>2/3 node</b> là đa số → giờ mới báo <b>OK</b>. Chậm hơn w: 1 một chút.'},
+    {role:['P','S','S'],doc:[1,1,0],down:[1,0,0],msg:[],cap:'A <b>sập</b>.'},
+    {role:['S','P','S'],doc:[1,1,1],down:[1,0,0],msg:[[2,3,'chép tiếp','--orange']],cap:'B (có bản ghi) được bầu làm primary, C chép tiếp từ B. ✅ Dữ liệu client đã được báo OK <b>vẫn còn</b>.'}];
+  const draw=i=>{g.clear();const s=(mode?WM:W1)[i],ink=css('--ink'),mu=css('--muted');
+    s.msg.forEach(([a,b,l,c])=>{const pa=N[a],pb=N[b],v=pa[0]===pb[0],f=a+b===1?[.3,.64]:v?[.42,.8]:[.3,.7],q=a>b&&!v?[1-f[1],1-f[0]]:f;
+      arrow(g,lerpP(pa,pb,q[0]),lerpP(pa,pb,q[1]),css(c),2.4);
+      if(v)text(g,l,pa[0]+10,lerp(pa[1],pb[1],.6),css(c),'left',12,true);else text(g,l,(pa[0]+pb[0])/2,(pa[1]+pb[1])/2-14,css(c),'center',12,true);});
+    rrect(g,N[0][0]-60,N[0][1]-28,120,56,10,TC('#fff'),css('--line'),1.3);text(g,'💻 Client',N[0][0],N[0][1],ink,'center',14,true);
+    ['A','B','C'].forEach((nm,j)=>{const p=N[j+1],down=s.down[j],P=s.role[j]==='P'&&!down;
+      rrect(g,p[0]-75,p[1]-30,150,60,12,down?TC('#f1efea'):P?TC('#eef4fc'):TC('#fff'),down?css('--noise'):P?css('--accent'):css('--line'),P?2.4:1.3,down?[5,4]:null);
+      text(g,'Node '+nm,p[0],p[1]-12,down?mu:ink,'center',14,true);
+      text(g,down?'💥 sập':P?'PRIMARY':'secondary',p[0],p[1]+8,down?css('--red'):P?css('--accent'):mu,'center',12,true);
+      if(s.doc[j]){const bx=p[0]-40,by=p[1]+36;rrect(g,bx,by,80,20,6,s.doc[j]===2?TC('#fdeeee'):TC('#fff7ef'),s.doc[j]===2?css('--red'):css('--orange'));
+        text(g,s.doc[j]===2?'rollback ✗':'📄 bản ghi',p[0],by+10,s.doc[j]===2?css('--red'):css('--orange'),'center',11,true);}});
+    return s.cap;};
+  seg(ctl,[[0,'w: 1'],[1,'w: "majority"']],0,v=>{mode=v;pl.show(0);});
+  const pl=player(box,5,draw,1600);
+})();
 
-  /* ======================================================
-     W9: replica set — write concern, bầu primary, rollback
-     ====================================================== */
-  function replSet() {
-    const root = document.getElementById("w-repl"); if (!root) return;
-    const svg = root.querySelector("svg.kf"), c = ctl(root);
-    const stats = root.querySelector(".stats"), log = evlog(root.querySelector(".evlog"));
-    const ROWY = [96, 160, 224], X0 = 176, CW = 32, WIN = 17, TICK = 0.25, ETO = 2.5;
-    const ui = new Pool(E("g", {}, svg)), cells = new Pool(E("g", {}, svg)), fly = new Flyers(E("g", {}, svg));
-    const bg = E("g", {}, svg);
-    E("rect", { x: 14, y: 10, width: 148, height: 40, rx: 10, class: "box" }, bg);
-    E("rect", { x: 14, y: 10, width: 6, height: 40, rx: 3, class: "f1" }, bg);
-    E("text", { x: 92, y: 30, class: "mid b", text: "Ứng dụng" }, bg);
-    let S, wc = "maj", autoT = 0, acc = 0;
-    const NAMES = ["M1", "M2", "M3"];
-    function reset() {
-      S = { n: NAMES.map((nm, i) => ({ name: nm, up: true, log: [], born: new Map() })), primary: 0, term: 1, seq: 0,
-        acked: new Set(), pending: new Set(), lost: new Set(), errors: 0, rolled: 0, time: 0, elect: null, cand: null, votes: 0, slow: c.q('[data-k="slow"]').checked };
-      root.querySelector(".evlog").innerHTML = "";
-      for (let i = 0; i < 3; i++) { const id = ++S.seq; S.n.forEach(m => m.log.push({ id, t: 1 })); S.acked.add(id); }
-      log("Khởi đầu: M1 là primary (term 1), 3 thao tác đã có trên cả ba máy.", "info");
-    }
-    const P = () => S.primary == null ? null : S.n[S.primary];
-    const same = (a, b) => a && b && a.id === b.id && a.t === b.t;
-    // điểm commit đa số: độ dài tiền tố trùng với primary mà ít nhất 2 máy có
-    function commitIdx() {
-      const L = P(); if (!L) return S.lastCommit || 0;
-      const lens = S.n.map(m => { let k = 0; while (k < m.log.length && k < L.log.length && same(m.log[k], L.log[k])) k++; return k; }).sort((a, b) => b - a);
-      return lens[ALG.majority(3) - 1];
-    }
-    const newer = (a, b) => { const x = a.log[a.log.length - 1], y = b.log[b.log.length - 1]; return x.t !== y.t ? x.t > y.t : a.log.length > b.log.length; };
-    function write() {
-      const L = P();
-      const id = ++S.seq;
-      if (!L) { S.errors++; log(`w${id}: NotWritablePrimary, không có primary. Driver chờ rồi báo lỗi.`, "bad"); return; }
-      L.log.push({ id, t: S.term }); L.born.set(L.log.length - 1, S.time);
-      fly.add([162, 36, X0 + Math.min(WIN - 1, L.log.length - 1 - Math.max(0, maxLen() + 1 - WIN)) * CW + 14, ROWY[S.primary] - 12], 0.35, "var(--c1)", null, 4);
-      if (wc === "1") { S.acked.add(id); log(`w${id} → ${L.name}, ack ngay (w: 1).`, "info"); }
-      else { S.pending.add(id); log(`w${id} → ${L.name}, chờ đa số có bản chép rồi mới ack.`); }
-    }
-    const maxLen = () => Math.max(...S.n.map(m => m.log.length));
-    function kill() {
-      const L = P(); if (!L) { log("Hiện không có primary để làm sập.", ""); return; }
-      const ci = commitIdx(); S.lastCommit = ci;
-      L.up = false; log(`💥 ${L.name} (primary) sập. Trên nó có ${L.log.length - ci} thao tác chưa nằm trên đa số.`, "bad");
-      S.primary = null; S.elect = { t: ETO, phase: 0 };
-    }
-    function startElection() {
-      const ups = S.n.map((m, i) => i).filter(i => S.n[i].up);
-      if (ups.length < ALG.majority(3)) { log(`Chỉ còn ${ups.length}/3 máy: không đủ đa số (${ALG.majority(3)}) để bầu. Không có primary, không nhận ghi.`, "bad"); S.elect = null; return; }
-      // ứng viên: máy có oplog mới nhất (máy khác sẽ từ chối bầu cho ứng viên cũ hơn mình)
-      const cand = ups.slice().sort((a, b) => newer(S.n[a], S.n[b]) ? -1 : newer(S.n[b], S.n[a]) ? 1 : a - b)[0];
-      S.term++; S.cand = cand; S.votes = 1; S.elect = { t: 0.9, phase: 1 };
-      log(`${S.n[cand].name} không nghe heartbeat của primary quá electionTimeoutMillis → tăng term lên ${S.term}, tự ứng cử.`, "info");
-      ups.filter(i => i !== cand).forEach(i => {
-        const ok = !newer(S.n[i], S.n[cand]);
-        fly.add([60, ROWY[i], 60, ROWY[cand] + (i < cand ? -20 : 20)], 0.6, ok ? "var(--c3)" : "var(--red)", () => { if (ok) S.votes++; }, 5);
-        log(`${S.n[i].name} ${ok ? "bầu cho" : "từ chối"} ${S.n[cand].name} (oplog của ứng viên ${ok ? "mới bằng hoặc hơn" : "cũ hơn"} của mình).`, ok ? "good" : "bad");
-      });
-    }
-    function finishElection() {
-      const cand = S.cand;
-      if (S.votes >= ALG.majority(3)) {
-        S.primary = cand; S.elect = null; S.cand = null;
-        const L = P();
-        log(`${L.name} được ${S.votes}/3 phiếu → PRIMARY mới (term ${S.term}).`, "good");
-        const has = new Set(L.log.map(e => e.id));
-        const gone = [...S.acked].filter(id => !has.has(id) && !S.lost.has(id));
-        gone.forEach(id => S.lost.add(id));
-        if (gone.length) log(`${gone.length} lượt ghi w: 1 ĐÃ được ack không có trên primary mới: ${gone.map(i => "w" + i).join(", ")} → sẽ bị rollback.`, "bad");
-        [...S.pending].forEach(id => {
-          if (has.has(id)) return;
-          S.pending.delete(id);
-          L.log.push({ id, t: S.term }); L.born.set(L.log.length - 1, S.time); S.pending.add(id);
-          log(`w${id} chưa được ack → driver tự thử lại (retryable write) trên ${L.name}.`, "info");
-        });
-      } else { log(`${S.n[cand].name} không đủ phiếu, chờ rồi bầu lại.`, "bad"); S.elect = { t: ETO, phase: 0 }; S.cand = null; }
-    }
-    function revive() {
-      const i = S.n.findIndex(m => !m.up);
-      if (i < 0) { log("Mọi máy đều đang chạy.", ""); return; }
-      const m = S.n[i]; m.up = true;
-      log(`${m.name} sống lại, thấy term ${S.term} > term của mình → trở thành secondary.`, "info");
-      if (!P() && !S.elect) S.elect = { t: ETO, phase: 0 };
-    }
-    function rollbackCheck(f, L) {
-      let k = 0; while (k < f.log.length && k < L.log.length && same(f.log[k], L.log[k])) k++;
-      if (k < f.log.length) {
-        const rb = f.log.slice(k);
-        f.log.length = k; S.rolled += rb.length;
-        log(`ROLLBACK trên ${f.name}: gỡ ${rb.map(e => "w" + e.id).join(", ")} (không có trên primary), ghi ra thư mục rollback/ rồi đồng bộ tiếp.`, "bad");
-      }
-    }
-    function tick() {
-      S.time += TICK;
-      const L = P(); if (!L) return;
-      S.n.forEach((f, i) => {
-        if (i === S.primary || !f.up) return;
-        rollbackCheck(f, L);
-        if (f.log.length < L.log.length && (!S.slow || Math.random() < 0.06)) {
-          const off = f.log.length; f.log.push(L.log[off]); f.born.set(off, S.time);
-          const vs = Math.max(0, maxLen() + 1 - WIN), x = X0 + (off - vs) * CW + 14;
-          fly.add([x, ROWY[S.primary] + (i > S.primary ? 14 : -14), x, ROWY[i] + (i > S.primary ? -14 : 14)], 0.25, "var(--gold)", null, 3);
-        }
-      });
-      const ci = commitIdx(); S.lastCommit = ci;
-      for (let k = 0; k < ci; k++) { const id = L.log[k].id; if (S.pending.has(id)) { S.pending.delete(id); S.acked.add(id); log(`w${id} đã nằm trên đa số → ack cho ứng dụng.`, "good"); } }
-    }
-    c.btn("write", write); c.btn("kill", kill); c.btn("revive", revive); c.btn("reset", reset);
-    wc = c.seg("w", v => { wc = v; log(`Ứng dụng đổi sang ${v === "1" ? "w: 1" : 'w: "majority"'}.`, "info"); })();
-    c.check("slow", v => { S.slow = v; });
-    const auto = c.check("auto");
-    reset();
-    loop(svg, dt => {
-      acc += dt; while (acc >= TICK) { acc -= TICK; tick(); }
-      if (S.elect) { S.elect.t -= dt; if (S.elect.t <= 0) { if (S.elect.phase === 0) startElection(); else finishElection(); } }
-      if (auto()) { autoT -= dt; if (autoT <= 0) { autoT = 0.7; write(); } }
-      const vs = Math.max(0, maxLen() + 1 - WIN), L = P(), ci = S.lastCommit || 0;
-      S.n.forEach((m, i) => {
-        const y = ROWY[i], pri = i === S.primary, cand = i === S.cand;
-        A(ui.get("bx" + i, "rect", { x: 14, y: y - 26, width: 148, height: 52, rx: 10 }), { class: pri ? "f3 soft" : cand ? "fg soft" : "box", style: pri ? "stroke:var(--c3);stroke-width:2" : "", opacity: m.up ? 1 : .5 });
-        A(ui.get("nm" + i, "text", { x: 26, y: y - 8, class: "b sm" }), { text: m.name });
-        A(ui.get("rl" + i, "text", { x: 26, y: y + 12, class: "sm" }), { text: !m.up ? "✕ đã sập" : pri ? "★ PRIMARY" : cand ? "ứng cử…" : "secondary", style: !m.up ? "fill:var(--red)" : pri ? "fill:var(--c3)" : "" });
-        const lt = m.log.length ? m.log[m.log.length - 1].t : 0;
-        A(ui.get("tm" + i, "text", { x: 154, y: y - 8, class: "end xs mut" }), { text: `term ${pri || cand ? S.term : lt}` });
-        m.log.forEach((e, off) => {
-          if (off < vs) return;
-          const com = L && off < ci && same(L.log[off], e);
-          const age = S.time - (m.born.get(off) ?? -9);
-          const g = cells.get(`${i}-${off}-${e.id}-${e.t}`, "g");
-          if (!g.firstChild) { E("rect", { width: CW - 3, height: 30, rx: 4, class: "cell" }, g); E("text", { x: (CW - 3) / 2, y: 15, class: "mid xs b" }, g); }
-          A(g, { transform: `translate(${X0 + (off - vs) * CW},${y - 15})`, opacity: m.up ? Math.min(1, 0.3 + age * 3) : 0.4 });
-          const lost = S.lost.has(e.id) && !(L && L.log.some(x => same(x, e)));
-          A(g.firstChild, { class: com ? "cell f2" : "cell f2 soft", style: lost ? "stroke:var(--red);stroke-width:2" : "" });
-          A(g.lastChild, { text: "w" + e.id, style: com ? "fill:var(--on-fill)" : "fill:var(--ink)" });
-        });
-      });
-      const hx = X0 + (ci - vs) * CW - 1.5;
-      A(ui.get("cp", "line", { y1: 62, y2: 256, class: "dash" }), { x1: hx, x2: hx, style: "stroke:var(--c3)" });
-      A(ui.get("cpt", "text", { y: 270, class: "mid b sm", style: "fill:var(--c3)" }), { x: Math.max(X0 + 60, hx), text: "majority commit point" });
-      A(ui.get("rc", "text", { x: X0, y: 294, class: "sm" }), { text: `đọc "majority" thấy tới w${ci ? (L ? L.log[ci - 1].id : "?") : "–"} · đọc "local" trên primary thấy tới w${L && L.log.length ? L.log[L.log.length - 1].id : "–"}` });
-      const el = S.elect;
-      A(ui.get("el", "text", { x: 190, y: 26, class: "sm b" }), { text: el ? (el.phase === 0 ? `không nghe heartbeat… bầu lại sau ${el.t.toFixed(1)} s (“10 s”)` : `đang bầu: term ${S.term}, ${S.votes} phiếu / cần ${ALG.majority(3)}`) : (L ? `primary: ${L.name} · term ${S.term}` : "không có primary"), style: el ? "fill:var(--gold)" : L ? "fill:var(--c3)" : "fill:var(--red)" });
-      A(ui.get("wc", "text", { x: 190, y: 44, class: "mut sm" }), { text: `write concern: ${wc === "1" ? "w: 1" : 'w: "majority"'} · chờ ack: ${[...S.pending].slice(-8).map(i => "w" + i).join(" ") || "không"}` });
-      cells.sweep(); ui.sweep(); fly.step(dt);
-      stats.innerHTML = `<span>Primary <b class="c3">${L ? L.name : "—"}</b></span><span>Term <b>${S.term}</b></span>
-        <span>Đã ack <b>${S.acked.size}</b></span><span>Lỗi ghi <b>${S.errors}</b></span><span>Thao tác bị rollback <b class="r">${S.rolled}</b></span>
-        <span>Mất dù đã ack <b class="r">${S.lost.size}</b></span>`;
-    });
-  }
+/* ==========================================================
+   9. Sharding và shard key
+   ========================================================== */
+(()=>{
+  const box=$('w_shard'),W=760,H=290,[cv,g]=makeCanvas(box,W,H);
+  const ctl=el('div',{className:'controls'},box),cap=el('div',{className:'readout'},box);
+  let mode=0,dots=[],cnt=[0,0,0],acc=0,seed=7;
+  const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+  seg(ctl,[[0,'profile_id (hashed)'],[1,'created_at (tăng dần)'],[2,'country']],0,v=>{mode=v;dots=[];cnt=[0,0,0];step(0);});
+  const SRC=[60,145],MS=[240,145],SH=[0,1,2].map(i=>[470,55+i*90]);
+  const SUB=[['hash 00–55','hash 55–aa','hash aa–ff'],['cũ nhất → T-60','T-60 → T-30','T-30 → mới nhất'],['VN','TH','US + khác']];
+  const pick=()=>{const r=rnd();return mode===0?Math.floor(r*3):mode===1?2:(r<.85?0:r<.93?1:2);};
+  const CAP=['<b>Hashed profile_id:</b> băm giá trị rồi chia, document rải <b>đều</b> ba shard. Query <code>{profile_id: ...}</code> vẫn đi thẳng tới đúng một shard.',
+    '<b>created_at tăng dần:</b> document mới luôn rơi vào <b>chunk cuối</b> → một shard gánh hết lượt ghi (hotspot), hai shard kia ngồi chơi.',
+    '<b>country:</b> quá <b>ít giá trị</b>, phần lớn người dùng cùng một nước → shard VN quá tải, chunk VN to mà không chia nhỏ được (jumbo chunk).'];
+  const step=dt=>{acc+=dt;if(acc>.22){acc=0;dots.push({t:0,s:pick()});}
+    dots.forEach(d=>d.t+=dt*1.5);dots=dots.filter(d=>{if(d.t>=2){cnt[d.s]++;return false;}return true;});
+    g.clear();const ink=css('--ink'),mu=css('--muted'),ac=css('--accent');
+    arrow(g,[SRC[0]+48,SRC[1]],[MS[0]-58,MS[1]],css('--line'),1.5);
+    SH.forEach(p=>arrow(g,[MS[0]+58,MS[1]],[p[0]-2,p[1]],css('--line'),1.3));
+    rrect(g,SRC[0]-48,SRC[1]-26,96,52,10,TC('#fff'),css('--line'),1.3);text(g,'💬 app ghi',SRC[0],SRC[1],ink,'center',13,true);
+    rrect(g,MS[0]-58,MS[1]-30,116,60,12,TC('#eef4fc'),ac,1.8);text(g,'🧭 mongos',MS[0],MS[1]-8,ink,'center',14,true);text(g,'xem shard key',MS[0],MS[1]+12,mu,'center',11);
+    const tot=Math.max(1,cnt[0]+cnt[1]+cnt[2]),mx=Math.max(1,...cnt);
+    SH.forEach((p,i)=>{const hot=cnt[i]/tot>.6&&tot>10;
+      rrect(g,p[0],p[1]-30,120,60,10,hot?TC('#fdeeee'):TC('#fff'),hot?css('--red'):css('--line'),hot?2:1.3);
+      text(g,'Shard '+(i+1),p[0]+60,p[1]-11,ink,'center',13,true);text(g,SUB[mode][i],p[0]+60,p[1]+11,mu,'center',11);
+      rrect(g,606,p[1]-10,130,20,5,TC('#f1efea'));rrect(g,606,p[1]-10,Math.max(2,130*cnt[i]/mx),20,5,hot?css('--red'):K(i));
+      text(g,cnt[i]+' doc · '+Math.round(100*cnt[i]/tot)+'%',606,p[1]+22,hot?css('--red'):mu,'left',11,true);});
+    dots.forEach(d=>{const p=d.t<1?lerpP([SRC[0]+48,SRC[1]],[MS[0]-58,MS[1]],d.t):lerpP([MS[0]+58,MS[1]],[SH[d.s][0]-2,SH[d.s][1]],d.t-1);circle(g,p,4.5,null,d.t<1?css('--orange'):K(d.s));});
+    setHTML(cap,CAP[mode]);
+  };
+  animLoop(box,step);step(0);
+})();
 
-  /* ======================================================
-     Hình: kiến trúc sharded cluster
-     ====================================================== */
-  function figShard() {
-    const svg = document.getElementById("fig-shard"); if (!svg) return;
-    const bg = E("g", {}, svg), fly = new Flyers(E("g", {}, svg)), ui = new Pool(E("g", {}, svg));
-    const APP = [[60, 70], [60, 170]], MS = [[250, 70], [250, 170]], CFG = { x: 190, y: 214 };
-    const SH = [{ x: 460, y: 14, n: "Shard A", r: "userId < 3000" }, { x: 460, y: 94, n: "Shard B", r: "3000 ≤ userId < 7000" }, { x: 460, y: 174, n: "Shard C", r: "userId ≥ 7000" }];
-    const SW = 286, SHH = 66;
-    APP.forEach(([x, y], i) => MS.forEach(([mx, my]) => E("path", { d: cubD([x + 34, y, mx - 50, my]), class: "wire dim" }, bg)));
-    MS.forEach(([x, y]) => SH.forEach(s => E("path", { d: cubD([x + 50, y, s.x, s.y + SHH / 2]), class: "wire dim" }, bg)));
-    MS.forEach(([x, y]) => E("path", { d: `M${x},${y + 18} L${CFG.x + 60},${CFG.y}`, class: "wire dim", style: "stroke-dasharray:3 4" }, bg));
-    APP.forEach(([x, y], i) => { E("rect", { x: x - 40, y: y - 18, width: 80, height: 36, rx: 8, class: "box" }, bg); E("rect", { x: x - 40, y: y - 18, width: 5, height: 36, rx: 2, class: "f1" }, bg); E("text", { x, y, class: "mid sm b", text: "App " + (i + 1) }, bg); });
-    MS.forEach(([x, y]) => { E("rect", { x: x - 50, y: y - 18, width: 100, height: 36, rx: 18, class: "f1" }, bg); E("text", { x, y, class: "mid b sm inv", text: "mongos" }, bg); });
-    E("rect", { x: CFG.x, y: CFG.y, width: 120, height: 32, rx: 8, class: "box2" }, bg);
-    E("text", { x: CFG.x + 60, y: CFG.y + 16, class: "mid xs b", text: "config servers (RS)" }, bg);
-    SH.forEach(s => {
-      E("rect", { x: s.x, y: s.y, width: SW, height: SHH, rx: 10, class: "box" }, bg);
-      E("rect", { x: s.x, y: s.y, width: 6, height: SHH, rx: 3, class: "f4" }, bg);
-      E("text", { x: s.x + 16, y: s.y + 20, class: "b sm", text: s.n }, bg);
-      E("text", { x: s.x + 16, y: s.y + 42, class: "xs mono", text: s.r }, bg);
-      [0, 1, 2].forEach(k => { E("circle", { cx: s.x + SW - 70 + k * 24, cy: s.y + 33, r: 9, class: k ? "f4" : "f3" }, bg); });
-      E("text", { x: s.x + SW - 46, y: s.y + 56, class: "mid xs mut", text: "replica set" }, bg);
-    });
-    let t = 0, kind = 0;
-    loop(svg, dt => {
-      t -= dt;
-      if (t <= 0) {
-        t = 2.4; kind = 1 - kind;
-        const a = pick([0, 1]), m = pick([0, 1]);
-        fly.add([APP[a][0] + 40, APP[a][1], MS[m][0] - 50, MS[m][1]], 0.6, "var(--c1)", () => {
-          const targets = kind ? [1] : [0, 1, 2];
-          targets.forEach(s => fly.add([MS[m][0] + 50, MS[m][1], SH[s].x, SH[s].y + SHH / 2], 0.7, kind ? "var(--c3)" : "var(--gold)", null, 4.5));
-        }, 5);
-      }
-      A(ui.get("q", "text", { x: 250, y: 22, class: "mid sm b" }), { text: kind ? "find({ userId: 4521 }) → chỉ shard B" : "find({ city: \"Huế\" }) → hỏi cả 3 shard", style: kind ? "fill:var(--c3)" : "fill:var(--gold)" });
-      ui.sweep(); fly.step(dt);
-    });
-  }
-
-  /* ======================================================
-     W10: shard key, chunk, balancer
-     ====================================================== */
-  function shardWidget() {
-    const root = document.getElementById("w-shard"); if (!root) return;
-    const svg = root.querySelector("svg.kf"), c = ctl(root);
-    const stats = root.querySelector(".stats"), msg = root.querySelector(".msg");
-    const SPLIT = 16, CAP = 360, BX = i => 12 + i * 250, BW = 236, BY = 26, BH = 236, CWc = 55, CHc = 30;
-    const COUNTRIES = ["BR", "DE", "JP", "US", "VN"], CW_ = [0.05, 0.1, 0.15, 0.2, 0.5];
-    const NAMES = ["Shard A", "Shard B", "Shard C"];
-    const bg = E("g", {}, svg);
-    NAMES.forEach((n, i) => {
-      E("rect", { x: BX(i), y: BY, width: BW, height: BH, rx: 12, class: "box" }, bg);
-      E("rect", { x: BX(i), y: BY, width: BW, height: 26, rx: 12, class: "f4" }, bg);
-      E("rect", { x: BX(i), y: BY + 14, width: BW, height: 12, class: "f4" }, bg);
-      E("text", { x: BX(i) + BW / 2, y: BY + 13, class: "mid b sm inv", text: n }, bg);
-    });
-    const ui = new Pool(E("g", {}, svg)), fly = new Flyers(E("g", {}, svg));
-    let key, S, insT = 0, balT = 0;
-    const MIN = -Infinity, MAX = Infinity;
-    const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-    let hashSalt = 0;
-    const hash = n => { let h = (n * 2654435761 + hashSalt) >>> 0; h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; h ^= h >>> 13; return h % 1000; };
-    function reset() {
-      S = { chunks: [], n: 0, recent: [], migrations: 0, moving: null, splits: 0, cid: 0 };
-      if (key === "hash") for (let k = 0; k < 6; k++) S.chunks.push({ id: ++S.cid, lo: k === 0 ? MIN : Math.round(k * 1000 / 6), hi: k === 5 ? MAX : Math.round((k + 1) * 1000 / 6), shard: Math.floor(k / 2), keys: [], jumbo: false });
-      else S.chunks.push({ id: ++S.cid, lo: MIN, hi: MAX, shard: 0, keys: [], jumbo: false });
-      fly.clear(); upd();
-    }
-    function genKey() {
-      const n = S.n;
-      if (key === "mono") return n;
-      if (key === "hash") return hash(n);
-      if (key === "rand") return Math.floor(Math.random() * 1000);
-      let r = Math.random(), k = 0; while (r > CW_[k]) { r -= CW_[k]; k++; } return COUNTRIES[Math.min(k, 4)];
-    }
-    const inChunk = (ch, k) => (ch.lo === MIN || cmp(k, ch.lo) >= 0) && (ch.hi === MAX || cmp(k, ch.hi) < 0);
-    function insert() {
-      if (S.n >= CAP) return;
-      const k = genKey(); S.n++;
-      const ch = S.chunks.find(x => inChunk(x, k));
-      ch.keys.push(k); S.recent.push(ch.shard); if (S.recent.length > 40) S.recent.shift();
-      const sx = BX(ch.shard) + BW / 2;
-      fly.add([380, 2, sx, BY + 40], 0.45, "var(--c2)", null, 3.5);
-      if (ch.keys.length > SPLIT && !ch.jumbo) {
-        const m = ALG.splitPoint(ch.keys, cmp);
-        if (m === null) { ch.jumbo = true; }
-        else {
-          const right = { id: ++S.cid, lo: m, hi: ch.hi, shard: ch.shard, keys: ch.keys.filter(x => cmp(x, m) >= 0), jumbo: false };
-          ch.hi = m; ch.keys = ch.keys.filter(x => cmp(x, m) < 0);
-          S.chunks.splice(S.chunks.indexOf(ch) + 1, 0, right); S.splits++;
-        }
-      } else if (ch.keys.length > SPLIT && ch.jumbo) { /* jumbo cứ to mãi */ }
-    }
-    const load = () => [0, 1, 2].map(s => S.chunks.filter(x => x.shard === s).reduce((a, x) => a + x.keys.length, 0));
-    function balance() {
-      if (S.moving) return;
-      const l = load(), mx = l.indexOf(Math.max(...l)), mn = l.indexOf(Math.min(...l));
-      if (l[mx] - l[mn] < 2 * SPLIT) return;
-      const cand = S.chunks.filter(x => x.shard === mx && !x.jumbo && x.keys.length > 0);
-      if (!cand.length) return;
-      const ch = cand[0];
-      S.moving = { ch, from: mx, to: mn, t: 0 };
-    }
-    const fk = v => v === MIN ? "−∞" : v === MAX ? "+∞" : String(v);
-    function upd() {
-      const l = load(), cnt = [0, 1, 2].map(s => S.chunks.filter(x => x.shard === s).length);
-      const share = [0, 1, 2].map(s => S.recent.length ? S.recent.filter(x => x === s).length / S.recent.length : 0);
-      const hot = Math.max(...share);
-      stats.innerHTML = NAMES.map((n, i) => `<span>${n} <b>${l[i]}</b> doc · ${cnt[i]} chunk</span>`).join("") +
-        `<span>Tách chunk <b>${S.splits}</b></span><span>Di chuyển <b class="c4">${S.migrations}</b></span><span>Insert dồn vào shard nóng nhất <b class="${hot > 0.6 ? "r" : "c3"}">${Math.round(hot * 100)}%</b></span>` +
-        (S.chunks.some(x => x.jumbo) ? `<span>Jumbo <b class="r">${S.chunks.filter(x => x.jumbo).length}</b></span>` : "");
-      const T = {
-        mono: "Khoá tăng dần: mọi insert rơi vào chunk cuối [x, +∞), nằm trên đúng một shard. Balancer cần mẫn chuyển các chunk cũ đi, nên dữ liệu trông có vẻ cân, nhưng mọi lượt ghi vẫn đổ vào một máy.",
-        hash: "Hashed: collection rỗng được chia sẵn thành nhiều chunk theo giá trị băm, rải đều cho các shard. Insert rải đều lên cả ba shard ngay từ đầu, gần như không cần di chuyển. Đổi lại, truy vấn khoảng theo _id phải hỏi mọi shard.",
-        rand: "Khoá ngẫu nhiên, ranged: lúc đầu mọi thứ nằm trên một chunk ở shard A; sau khi tách và di chuyển, insert dần rải đều. Truy vấn khoảng theo userId vẫn chỉ chạm vài shard.",
-        low: "Chỉ có 5 giá trị và VN chiếm một nửa: chunk chỉ chứa \"VN\" không tách được nữa (ranh giới phải là một giá trị khoá) → jumbo, balancer không chuyển được, shard chứa nó nóng mãi.",
-      };
-      msg.innerHTML = T[key] + (S.n >= CAP ? ` <b>Đã đủ ${CAP} document, bấm Làm lại để chạy tiếp.</b>` : "") + ` <span class="muted">(Mô hình kiểu trước 6.0: chunk tự tách khi đầy; từ 6.0 balancer cân theo dung lượng và chỉ tách khi cần di chuyển.)</span>`;
-    }
-    key = c.seg("key", v => { key = v; hashSalt = Math.floor(Math.random() * 1e6); reset(); })();
-    const run = c.check("run"), bal = c.check("bal");
-    c.btn("reset", reset);
-    reset();
-    let ut = 0;
-    loop(svg, dt => {
-      if (run()) { insT -= dt; while (insT <= 0) { insT += 0.11; insert(); } }
-      if (bal()) { balT -= dt; if (balT <= 0) { balT = 0.6; balance(); } }
-      if (S.moving) {
-        S.moving.t += dt / 0.6;
-        if (S.moving.t >= 1) { S.moving.ch.shard = S.moving.to; S.migrations++; S.moving = null; }
-      }
-      ut -= dt; if (ut <= 0) { ut = 0.25; upd(); }
-      const pos = new Map();
-      [0, 1, 2].forEach(s => {
-        const list = S.chunks.filter(x => x.shard === s);
-        list.forEach((ch, k) => pos.set(ch.id, [BX(s) + 10 + (k % 4) * (CWc + 2), BY + 34 + Math.floor(k / 4) * (CHc + 4)]));
-        const share = S.recent.length ? S.recent.filter(x => x === s).length / S.recent.length : 0;
-        A(ui.get("sb" + s, "rect", { y: BY + BH + 12, height: 12, rx: 6, class: "box2" }), { x: BX(s), width: BW });
-        A(ui.get("sf" + s, "rect", { y: BY + BH + 12, height: 12, rx: 6 }), { x: BX(s), width: Math.max(0, share * BW).toFixed(1), style: `fill:${share > 0.6 ? "var(--red)" : "var(--c2)"}` });
-        A(ui.get("st" + s, "text", { y: BY + BH + 38, class: "mid xs" }), { x: BX(s) + BW / 2, text: `${Math.round(share * 100)}% insert gần đây` });
-      });
-      for (const ch of S.chunks) {
-        let [x, y] = pos.get(ch.id) || [0, 0];
-        if (S.moving && S.moving.ch === ch) {
-          const tgtList = S.chunks.filter(q => q.shard === S.moving.to).length;
-          const tx = BX(S.moving.to) + 10 + (tgtList % 4) * (CWc + 2), ty = BY + 34 + Math.floor(tgtList / 4) * (CHc + 4), e = ease(Math.min(1, S.moving.t));
-          x = x + (tx - x) * e; y = y + (ty - y) * e - Math.sin(Math.PI * e) * 30;
-        }
-        const fill = Math.min(1, ch.keys.length / SPLIT);
-        const g = ui.get("c" + ch.id, "g");
-        if (!g.firstChild) { E("rect", { width: CWc, height: CHc, rx: 4, class: "box2" }, g); E("rect", { x: 0, width: 4, rx: 2, class: "f2" }, g); E("text", { x: CWc / 2 + 2, y: 11, class: "mid mono", style: "font-size:8.5px" }, g); E("text", { x: CWc / 2 + 2, y: 23, class: "mid mono", style: "font-size:8.5px" }, g); }
-        A(g, { transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` });
-        A(g.childNodes[0], { style: ch.jumbo ? "stroke:var(--red);stroke-width:2" : S.moving && S.moving.ch === ch ? "stroke:var(--c4);stroke-width:2" : "" });
-        A(g.childNodes[1], { y: (CHc * (1 - fill)).toFixed(1), height: (CHc * fill).toFixed(1) });
-        A(g.childNodes[2], { text: `[${fk(ch.lo)},` });
-        A(g.childNodes[3], { text: ch.jumbo ? "jumbo!" : `${fk(ch.hi)}) ${ch.keys.length}`, style: `font-size:8.5px;${ch.jumbo ? "fill:var(--red);font-weight:700" : ""}` });
-      }
-      A(ui.get("kk", "text", { x: 380, y: 14, class: "mid xs mut" }), { text: { mono: "shard key: { _id: 1 } (ObjectId tăng dần)", hash: "shard key: { _id: \"hashed\" } · khoảng là giá trị băm", rand: "shard key: { userId: 1 }", low: "shard key: { country: 1 }" }[key] });
-      ui.sweep(); fly.step(dt);
-    });
-  }
-
-  function init() {
-    if (typeof MML !== "undefined") MML.init();
-    [cover, history, figMismatch, objectId, embedWidget, wiredTiger, scanWidget, esrWidget, aggWidget, oplogWidget, replSet, figShard, shardWidget]
-      .forEach(f => { try { f(); } catch (e) { console.error(f.name, e); } });
-  }
-  if (typeof document === "undefined") return;
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();

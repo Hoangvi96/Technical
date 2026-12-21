@@ -21,7 +21,7 @@ window.CATALOG = [
       {
         path: "Database/Redis/", name: "Redis", thumb: "loop", color: "var(--red)",
         title: "Tấm bảng ghi chú trong RAM đứng trước cơ sở dữ liệu",
-        desc: "Một luồng với event loop, cấu trúc dữ liệu và encoding, TTL và eviction LRU/LFU, RDB/AOF, replication, cluster 16384 slot, các mẫu cache.",
+        desc: "Lịch sử, vì sao nhanh, kiểu dữ liệu, các kiến trúc Standalone, Sentinel, Cluster, hash slot và hash tag, master và replica, failover, cấu hình client: pool, timeout, retry.",
         tags: ["cache", "in-memory", "key-value"], sections: 14, sims: 10, added: "2026-12-19",
       },
       {
@@ -39,20 +39,20 @@ window.CATALOG = [
       {
         path: "Database/ScyllaDB/", name: "ScyllaDB", thumb: "ring", color: "var(--c4)",
         title: "Cơ sở dữ liệu wide-column viết lại từng lõi CPU",
-        desc: "Shard-per-core với Seastar, partition key, token ring và Murmur3, mức nhất quán tuỳ chỉnh, LSM, bloom filter, compaction, tombstone và repair.",
-        tags: ["wide-column", "LSM", "Cassandra"], sections: 14, sims: 9, added: "2026-12-19",
+        desc: "Lịch sử từ Dynamo và Cassandra, partition key và clustering key, thiết kế bảng theo query, shard-per-core, replication, LSM, TTL và tombstone, bài toán bookmark.",
+        tags: ["wide-column", "LSM", "Cassandra"], sections: 13, sims: 11, added: "2026-12-19",
       },
       {
         path: "Database/MongoDB/", name: "MongoDB", thumb: "doc", color: "var(--c3)",
         title: "Cơ sở dữ liệu lưu cả hồ sơ trong một tập",
-        desc: "Document và BSON, nhúng hay tham chiếu, WiredTiger, index và quy tắc ESR, aggregation pipeline, replica set với write concern, sharding.",
+        desc: "Lịch sử, document và BSON, index: COLLSCAN và IXSCAN, B-tree, compound index, leftmost prefix; aggregation, replica set, sharding, so với ScyllaDB.",
         tags: ["document", "NoSQL", "sharding"], sections: 13, sims: 10, added: "2026-12-19",
       },
       {
         path: "Database/Milvus/", name: "Milvus", thumb: "vector", color: "var(--c1)",
         title: "Tìm theo ý nghĩa trong hàng tỷ vector",
-        desc: "Embedding và độ đo, ANN và recall, IVF với k-means, product quantization, HNSW, hybrid search với RRF, kiến trúc và mức nhất quán.",
-        tags: ["vector", "ANN", "RAG"], sections: 15, sims: 10, added: "2026-12-19",
+        desc: "Lịch sử, embedding và độ đo, ANN, index IVF và HNSW, kiến trúc, segment và flush, consistency level, tune recall và latency.",
+        tags: ["vector", "ANN", "RAG"], sections: 13, sims: 10, added: "2026-12-19",
       },
     ],
   },

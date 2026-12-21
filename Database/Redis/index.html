@@ -4,20 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="author" content="hoangvifx">
-<title>Redis: tấm bảng ghi chú trong RAM đứng trước cơ sở dữ liệu</title>
-<meta name="description" content="Redis hoạt động thế nào: vòng lặp sự kiện một luồng, các cấu trúc dữ liệu và encoding (listpack, intset, skiplist, hashtable), TTL và eviction LRU/LFU, RDB với fork và copy-on-write, AOF, replication và PSYNC, Sentinel, Redis Cluster với 16384 hash slot, các mẫu cache, cache stampede, khoá phân tán, Pub/Sub và Streams, pipelining. Có mô phỏng tương tác.">
+<title>Redis · In-memory data store</title>
+<meta name="description" content="Redis: lịch sử, vì sao nhanh, kiểu dữ liệu, các kiến trúc Standalone, Sentinel, Cluster, hash slot và hash tag, master và replica, failover, cấu hình client: pool, timeout, retry. Có mô phỏng tương tác.">
 <link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
 <link rel="stylesheet" href="../../assets/css/mml.css">
 <link rel="stylesheet" href="../../assets/css/fourier.css">
 <link rel="stylesheet" href="../../assets/css/kit.css">
-<link rel="stylesheet" href="redis.css?v=10">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=41">
 <link rel="stylesheet" href="../../assets/css/themes.css">
 <script src="../../assets/js/theme.js"></script>
 <script defer src="../../assets/vendor/katex/katex.min.js"></script>
 <script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
 <script defer src="../../assets/js/mml.js"></script>
 <script defer src="../../assets/js/kit.js"></script>
-<script defer src="redis.js?v=10"></script>
+<script defer src="../../assets/js/notes.js?v=40"></script>
+<script defer src="redis.js?v=40"></script>
 </head>
 <body>
 <div class="progress"></div>
@@ -31,677 +32,309 @@
 <main><div class="content">
 
 <header class="hero">
-  <p class="eyebrow">Kỹ thuật · Hệ phân tán · Cơ sở dữ liệu</p>
-  <h1>Redis: tấm bảng ghi chú trong RAM đứng trước cơ sở dữ liệu</h1>
-  <p class="lead">Hãy nghĩ tới quầy thủ thư của một thư viện lớn. Sách nằm trong kho phía sau, mỗi lần lấy phải đi bộ mất vài phút. Thủ thư thông minh sẽ giữ trên bàn một tấm bảng ghi những câu trả lời hay bị hỏi nhất, và một chồng nhỏ những cuốn sách đang được mượn nhiều. Đa số câu hỏi được trả lời ngay tại quầy, chỉ thỉnh thoảng mới phải vào kho. Redis chính là tấm bảng đó: một kho dữ liệu nằm hoàn toàn trong RAM, trả lời trong khoảng micro giây, với những cấu trúc dữ liệu được chọn kỹ để mỗi phép toán đều rẻ. Bài này đi từ lý do Redis ra đời, qua cách nó chạy được nhanh với chỉ một luồng, tới cách nó giữ dữ liệu không mất, nhân bản, chia nhỏ và những cái bẫy hay gặp khi dùng làm cache.</p>
-  <p class="byline">Tác giả: <span class="author">hoangvifx</span></p>
+  <p class="eyebrow">Technical · Database · In-memory store</p>
+  <h1>Redis: dữ liệu nằm trong RAM, trả lời trong micro giây</h1>
+  <p class="lead">Kho <b>key–value trong bộ nhớ</b> dùng làm cache, session, rate limit, leaderboard… Bài này đi từ Redis là gì, tới các <b>kiến trúc</b> (Standalone → Cluster) và những thứ cần <b>cấu hình ở phía client</b> khi một API production dùng Redis Cluster: hash slot, hash tag, master/replica, failover, connection pool, timeout và retry.</p>
 </header>
 
-<figure class="cover rcover" aria-hidden="true"><svg class="kf" id="cover" viewBox="0 0 780 230" preserveAspectRatio="xMidYMid meet"></svg></figure>
-<p class="cover-cap">Năm ứng dụng gửi request tới Redis. Phần lớn được trả lời ngay từ RAM (chấm xanh lá quay về). Khi không có sẵn (miss), Redis không tự đi hỏi database: ở đây ứng dụng là bên đọc database rồi ghi kết quả vào Redis, hình vẽ gộp lại cho gọn. Vòng cam quanh Redis là vòng lặp sự kiện duy nhất xử lý mọi lệnh.</p>
-
 <div class="summary">
-  <h3>Cả bài trong một dòng</h3>
+  <h3>Redis Cluster trong một dòng</h3>
+  <div class="formula"><span class="a">🔌 Connection pool</span> + <span class="b">🧮 16384 hash slot</span> + <span class="c">🔴 Master / 🟢 Replica</span></div>
   <div class="flow">
-    <span class="box">Database chậm và đắt khi bị đọc lặp lại</span><span class="arr">→</span>
-    <span class="box">Giữ dữ liệu nóng trong RAM</span><span class="arr">→</span>
-    <span class="box">Một luồng + epoll, cấu trúc dữ liệu gọn</span><span class="arr">→</span>
-    <span class="box">TTL và eviction khi đầy RAM</span><span class="arr">→</span>
-    <span class="box">RDB/AOF để không mất khi khởi động lại</span><span class="arr">→</span>
-    <span class="box">Replica, Sentinel, Cluster để sống sót và mở rộng</span>
+    <span class="box">🔑 key</span><span class="arr anim">→</span>
+    <span class="box k">CRC16(key) % 16384</span><span class="arr anim">→</span>
+    <span class="box">🧩 slot</span><span class="arr anim">→</span>
+    <span class="box">🔴 Master giữ slot</span><span class="arr anim">→</span>
+    <span class="box">🟢 Replica (async)</span>
   </div>
 </div>
 
-<div class="callout info"><div class="icon">🎨</div><div>
-<b>Quy ước màu</b> dùng trong mọi hình:
-<span class="sym sym-cli">client, ứng dụng</span> ·
-<span class="sym sym-redis">Redis, dữ liệu trong RAM</span> ·
-<span class="sym sym-hit">hit, đã xong</span> ·
-<span class="sym sym-db">database, đĩa</span> ·
-<span class="sym sym-miss">miss, lỗi</span>.
-Mọi khung có nút bấm đều là mô phỏng chạy được. Thời gian trong mô phỏng được thu nhỏ hoặc kéo giãn để nhìn thấy cơ chế, không phải số đo hiệu năng.
+<div class="callout tip"><div class="icon">🕹️</div><div>
+<b>Cách học:</b> mỗi mục có một widget nhỏ. Widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình; widget có thanh kéo thì kéo thử tới khi thấy "hỏng". Phần có nhãn <span class="extra-badge" style="margin:0">Bổ sung</span> là kiến thức thêm ngoài ghi chú Notion gốc.
 </div></div>
 
 <!-- ======================================================= -->
-<h2 id="history"><span class="num">1</span>Lịch sử: từ một công cụ đếm lượt xem tới Redis 8</h2>
-
-<h3 id="lloogg">LLOOGG và một MySQL không theo kịp</h3>
-
-<p>Năm 2008–2009, Salvatore Sanfilippo (biệt danh <b>antirez</b>), một lập trình viên người Ý, làm một dịch vụ phân tích web thời gian thực tên <b>LLOOGG</b>. Mỗi website gắn một đoạn mã nhỏ, và chủ website xem được ngay ai đang vào trang nào. Dữ liệu cần giữ rất đơn giản: với mỗi site, một danh sách vài nghìn lượt xem gần nhất. Mỗi lượt xem mới được đẩy vào đầu danh sách, phần cũ bị cắt bỏ ở đuôi.</p>
-
-<p>Với MySQL, mỗi lượt xem là một lần ghi xuống đĩa, cập nhật chỉ mục, rồi xoá dòng cũ. Khi số site tăng, database không theo kịp lượng ghi. Antirez nhận ra thứ mình cần không phải là bảng và SQL, mà là một <b>danh sách trong bộ nhớ</b> với hai thao tác "đẩy vào đầu" và "cắt đuôi", truy cập qua mạng. Ông viết bản thử bằng Tcl, rồi viết lại bằng C, đặt tên <b>Redis</b> (REmote DIctionary Server) và công bố mã nguồn đầu năm 2009. Hai lệnh <code>LPUSH</code> và <code>LTRIM</code> ngày nay vẫn còn nguyên là di sản của bài toán đầu tiên đó.</p>
-
-<p>Ý tưởng cốt lõi từ đầu đã khác với memcached (2003), cache phổ biến nhất thời đó: memcached chỉ biết chuỗi byte, còn Redis để <b>giá trị có kiểu</b>, gồm list, set, hash, sorted set, và cho phép thao tác ngay trên server. Muốn thêm một phần tử vào danh sách, không cần đọc cả danh sách về, sửa, rồi ghi lại.</p>
-
-<h3 id="timeline">Các mốc chính</h3>
-
-<table class="t">
-<tr><th>Năm</th><th>Sự kiện</th></tr>
-<tr><td>2009</td><td>Redis ra đời từ bài toán của LLOOGG, mở mã nguồn theo giấy phép BSD. Được cộng đồng Ruby và các startup đón nhận rất nhanh.</td></tr>
-<tr><td>2010</td><td>VMware tài trợ để antirez làm Redis toàn thời gian. Về sau nhà tài trợ chuyển sang Pivotal (2013), rồi Redis Labs (2015).</td></tr>
-<tr><td>2012</td><td>Redis 2.6: chạy script Lua trên server.</td></tr>
-<tr><td>2013</td><td>Redis 2.8: đồng bộ lại một phần (PSYNC) cho replica, Sentinel ổn định, lệnh <code>SCAN</code>.</td></tr>
-<tr><td>2015</td><td>Redis 3.0: <b>Redis Cluster</b>, chia dữ liệu ra nhiều máy.</td></tr>
-<tr><td>2017</td><td>Redis 4.0: module, chính sách LFU, PSYNC2, file lưu kết hợp RDB + AOF, giải phóng bộ nhớ ở luồng nền (<code>UNLINK</code>).</td></tr>
-<tr><td>2018</td><td>Redis 5.0: kiểu <b>Stream</b> với consumer group.</td></tr>
-<tr><td>2020</td><td>Redis 6.0: ACL, TLS, giao thức RESP3, client-side caching, <b>I/O thread</b>. Antirez rời vai trò người duy trì chính.</td></tr>
-<tr><td>2022</td><td>Redis 7.0: Functions, AOF nhiều phần, sharded Pub/Sub, listpack thay hẳn ziplist.</td></tr>
-<tr><td>2024</td><td>Từ bản 7.4, Redis Ltd. đổi giấy phép từ BSD sang RSALv2/SSPLv1, không còn là mã nguồn mở theo định nghĩa OSI. Vài tuần sau, cộng đồng cùng AWS, Google Cloud, Oracle và nhiều công ty khác tách nhánh từ 7.2.4 thành <b>Valkey</b>, đặt dưới Linux Foundation, giữ giấy phép BSD. Cuối năm, antirez quay lại làm việc cho Redis.</td></tr>
-<tr><td>2025</td><td>Redis 8.0 thêm <b>AGPLv3</b> làm lựa chọn giấy phép thứ ba, đưa các module trước đây tách riêng (JSON, tìm kiếm, time series, Bloom filter…) vào bản chính, và giới thiệu kiểu dữ liệu vector set.</td></tr>
-</table>
-
-<div class="callout info"><div class="icon">🍴</div><div>
-<p><b>Redis hay Valkey?</b> Đến cuối 2026, hai dự án vẫn tương thích ở mức giao thức và lệnh cơ bản: client Redis kết nối được Valkey, file RDB của các bản 7.2 trở về trước dùng chung được. Chúng đang tách dần ở tính năng mới. Mọi cơ chế trong bài này (vòng lặp sự kiện, encoding, eviction, RDB/AOF, replication, cluster) có chung gốc ở cả hai, nên hiểu một là hiểu cả hai. Khi chọn, hãy xem giấy phép có hợp với cách bạn phân phối phần mềm không, và nhà cung cấp cloud của bạn hỗ trợ bản nào.</p>
-</div></div>
-
-<!-- ======================================================= -->
-<h2 id="why"><span class="num">2</span>Nếu không có cache thì sao?</h2>
-
-<p>Một trang sản phẩm của web bán hàng có thể cần vài chục truy vấn: thông tin sản phẩm, giá, tồn kho, đánh giá, sản phẩm liên quan. Hầu hết dữ liệu đó giống nhau cho mọi người xem và ít thay đổi. Không có cache, mỗi lượt xem bắt database làm lại toàn bộ việc ấy. Database phải đọc trang dữ liệu, có khi từ đĩa, giữ khoá, dựng kết quả, và nó chỉ có một số kết nối và lõi CPU nhất định.</p>
-
-<p>Vài con số độ lớn (chỉ là bậc độ lớn, phụ thuộc phần cứng): đọc một giá trị trong RAM mất cỡ trăm nano giây; đọc ngẫu nhiên từ SSD cỡ chục tới trăm micro giây; một truy vấn SQL hoàn chỉnh qua mạng thường mất từ một tới vài chục mili giây; còn một lượt đi về qua mạng trong cùng trung tâm dữ liệu cỡ vài trăm micro giây. Redis trả lời phần lớn lệnh với chi phí gần như chỉ còn là lượt đi về đó.</p>
-
-<p>Nếu tỷ lệ request tìm thấy dữ liệu trong cache (tỷ lệ <b>hit</b>) là $h$, thì database chỉ còn nhận phần miss:</p>
-
-<div class="eq">$$\lambda_{\text{DB}} = (1-h)\,\lambda, \qquad T \;\approx\; t_{\text{cache}} + (1-h)\,t_{\text{DB}}$$</div>
-
-<p>Ở đây $\lambda$ là số request mỗi giây và $T$ là độ trễ trung bình. Còn $t_{\text{DB}}$ không phải hằng số: khi database càng bận, request càng phải xếp hàng. Mô hình hàng đợi đơn giản nhất cho $t_{\text{DB}} \approx t_0/(1-\rho)$ với $\rho$ là mức tải. Nghĩa là độ trễ không tăng đều mà <b>tăng vọt</b> khi $\rho$ tiến gần 1.</p>
-
-<div class="widget" id="w-cache">
-  <div class="widget-head"><span class="widget-title">Có cache và không có cache</span></div>
-  <p class="widget-hint">Bắt đầu ở "Không cache" rồi kéo tải lên quá 4.000 request/s để thấy DB quá tải. Sau đó bật Redis và thử các tỷ lệ hit 50%, 90%, 99%. Chú ý từ 90% lên 99% thì tải DB giảm thêm 10 lần.</p>
-  <svg class="kf" viewBox="0 0 760 260"></svg>
+<h2 id="history" data-toc="0. Lịch sử"><span class="num">0</span>Lịch sử: từ một danh sách trong RAM tới Redis 8</h2>
+<p>Năm 2008–2009, Salvatore Sanfilippo (antirez) làm dịch vụ thống kê web thời gian thực LLOOGG. Mỗi website cần giữ vài nghìn lượt xem gần nhất: lượt mới đẩy vào đầu danh sách, lượt cũ cắt ở đuôi. Với MySQL, mỗi lượt xem là một lần ghi đĩa và cập nhật index, nên database sớm không theo kịp.</p>
+<p>Antirez nhận ra thứ mình cần là <b>một danh sách nằm trong RAM</b>, có hai thao tác "đẩy vào đầu" và "cắt đuôi", gọi được qua mạng. Ông viết Redis (<i>REmote DIctionary Server</i>) và mở mã nguồn năm 2009. Khác memcached chỉ biết chuỗi byte, Redis có kiểu dữ liệu (list, set, hash, sorted set) và thao tác ngay trên server.</p>
+<p>Sau đó Redis có Sentinel để tự chuyển master (2013) và Redis Cluster để chia dữ liệu ra nhiều máy (2015). Năm 2024 Redis đổi giấy phép, cộng đồng tách nhánh thành <b>Valkey</b>; hai bên vẫn tương thích ở lệnh và giao thức cơ bản, nên mọi cơ chế trong bài dùng được cho cả hai.</p>
+<div class="widget" id="w-history">
+  <div class="widget-head"><span class="widget-title">Dòng thời gian của Redis</span></div>
+  <p class="widget-hint">Bấm vào từng mốc, hoặc bấm ▶ để tự chạy. Màu cho biết loại mốc: xanh dương là bối cảnh, tím là lõi Redis, xanh ngọc là nhân bản và phân tán, cam là công ty và giấy phép.</p>
+  <svg class="kf" viewBox="0 0 760 210"></svg>
   <div class="controls">
-    <div class="seg" data-k="mode"><button data-v="nocache" class="on">Không cache</button><button data-v="cache">Có Redis</button></div>
-    <label class="rg">Tải <input type="range" min="500" max="8000" step="250" value="3000" data-k="rate"><output></output></label>
-    <label class="rg">Tỷ lệ hit <input type="range" min="0" max="99" value="90" data-k="hit"><output></output></label>
+    <button class="btn primary" data-a="play">▶ Tự chạy</button>
+    <button class="btn" data-a="prev">← Trước</button>
+    <button class="btn" data-a="next">Sau →</button>
   </div>
   <div class="readout"></div>
 </div>
 
-<h3 id="benefits">Redis mang lại gì</h3>
-
-<div class="bencards">
-  <div style="--c:var(--c2)"><b>⚡ Độ trễ dưới mili giây</b><p>Dữ liệu nằm sẵn trong RAM, lệnh đơn giản, giao thức gọn. Phần lớn thời gian của một lệnh là lượt đi về trên mạng.</p></div>
-  <div style="--c:var(--c4)"><b>🛡 Che chắn cho database</b><p>Database chỉ nhận phần miss. Hit 95% nghĩa là database chịu tải bằng một phần hai mươi, đủ để sống qua giờ cao điểm.</p></div>
-  <div style="--c:var(--c1)"><b>🧰 Cấu trúc dữ liệu có sẵn</b><p>Bảng xếp hạng là sorted set, hàng đợi là list hay stream, đếm lượt xem không trùng là HyperLogLog. Thao tác chạy ngay trên server, không phải kéo dữ liệu về.</p></div>
-  <div style="--c:var(--c3)"><b>⚛️ Mỗi lệnh là nguyên tử</b><p>Vì chỉ một luồng thực thi lệnh, <code>INCR</code> từ một nghìn client cùng lúc vẫn đếm đúng, không cần khoá.</p></div>
-  <div style="--c:var(--c5)"><b>⏳ TTL cho từng key</b><p>Session, mã OTP, giới hạn tần suất: đặt thời hạn là xong, Redis tự dọn.</p></div>
-  <div style="--c:var(--gold)"><b>📈 Mở rộng được</b><p>Thêm replica để chia tải đọc, dùng Cluster để chia dữ liệu ra nhiều máy khi một máy không đủ RAM.</p></div>
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Giới thiệu"><span class="num">1</span>Giới thiệu: Redis là gì, vì sao nhanh? <span class="extra-badge">Bổ sung</span></h2>
+<p><b>Redis</b> (REmote DIctionary Server) là một kho key–value giữ toàn bộ dữ liệu trong <b>RAM</b>. App hỏi <code>GET profile:123</code>, Redis trả lời gần như ngay lập tức. Vì vậy nó thường đứng trước database chính làm <b>cache</b>, hoặc giữ những thứ cần nhanh: session đăng nhập, bộ đếm rate limit, bảng xếp hạng, khóa phân tán.</p>
+<div class="cards">
+  <div class="card"><div class="ic">🧠</div><b>Dữ liệu trong RAM</b><span class="muted">Đọc RAM cỡ trăm nano giây, đọc SSD cỡ trăm micro giây. Không phải chờ đĩa.</span></div>
+  <div class="card"><div class="ic">☝️</div><b>Một luồng chạy lệnh</b><span class="muted">Lệnh chạy lần lượt từng cái: không khóa, không tranh chấp, mỗi lệnh tự nhiên là nguyên tử.</span></div>
+  <div class="card"><div class="ic">📡</div><b>I/O multiplexing</b><span class="muted">Một vòng lặp sự kiện (<code>epoll</code>) phục vụ hàng chục nghìn kết nối cùng lúc.</span></div>
+  <div class="card"><div class="ic">🧰</div><b>Cấu trúc dữ liệu sẵn</b><span class="muted">String, Hash, List, Set, Sorted Set… thao tác ngay trên server, không phải kéo về app.</span></div>
 </div>
 
-<h3 id="cost">Cái giá phải trả</h3>
-<ul>
-<li><b>RAM đắt hơn đĩa nhiều lần.</b> Toàn bộ dữ liệu phải vừa trong bộ nhớ, cộng thêm phần dư cho fork khi chụp snapshot.</li>
-<li><b>Hai nơi chứa dữ liệu thì có thể lệch nhau.</b> Cache có thể trả dữ liệu cũ. Phải nghĩ kỹ khi nào xoá, khi nào cập nhật (mục 9).</li>
-<li><b>Thêm một hệ thống phải vận hành</b>, và khi Redis chết, mọi tải dồn ngược về database đúng lúc tệ nhất.</li>
-<li><b>Bền vững có giới hạn.</b> Tuỳ cấu hình, mất điện có thể làm mất dữ liệu của giây cuối, hoặc của vài phút cuối (mục 6).</li>
-</ul>
-
-<!-- ======================================================= -->
-<h2 id="eventloop"><span class="num">3</span>Một luồng, một vòng lặp sự kiện</h2>
-
-<p>Điều khiến nhiều người ngạc nhiên nhất về Redis: phần thực thi lệnh chạy trên <b>một luồng duy nhất</b>. Không có khoá, không có hai lệnh chạy chen nhau. Thế mà một instance vẫn phục vụ được hàng chục nghìn client cùng lúc. Bí quyết nằm ở <b>I/O multiplexing</b>.</p>
-
-<p>Thay vì mỗi client một luồng ngồi chờ dữ liệu, Redis đăng ký mọi socket với hệ điều hành qua <code>epoll</code> (Linux) hoặc <code>kqueue</code> (macOS, BSD). Vòng lặp chính của Redis (thư viện <code>ae</code> do chính antirez viết) chỉ làm một việc lặp đi lặp lại:</p>
-
-<ol class="steps">
-<li>Gọi <code>epoll_wait()</code>: "socket nào đang có dữ liệu để đọc hoặc sẵn sàng để ghi?". Không có thì ngủ, không tốn CPU.</li>
-<li>Với từng socket sẵn sàng: đọc byte vào bộ đệm, phân tích lệnh theo giao thức RESP, <b>thực thi lệnh</b>, ghi trả lời vào bộ đệm đầu ra.</li>
-<li>Trước khi ngủ lại, đẩy các trả lời ra socket, rồi chạy các việc định kỳ (<code>serverCron</code>, mặc định 10 lần mỗi giây): dọn key hết hạn, giãn bảng băm, kiểm tra replica…</li>
-</ol>
-
-<p>Vì sao một luồng lại nhanh? Vì việc thực thi một lệnh như <code>GET</code> hay <code>INCR</code> chỉ mất cỡ micro giây trên dữ liệu đã nằm trong RAM. Nút cổ chai gần như luôn là mạng và lời gọi hệ thống, không phải CPU. Không có khoá thì cũng không có tranh chấp khoá, không đổi ngữ cảnh giữa các luồng, và mọi lệnh tự nhiên là nguyên tử.</p>
-
-<div class="widget" id="w-loop">
-  <div class="widget-head"><span class="widget-title">Vòng lặp sự kiện phục vụ nhiều client</span></div>
-  <p class="widget-hint">Quan sát client gửi lệnh, xếp hàng chờ, được trả lời. Rồi bấm "Gửi KEYS *": một lệnh duyệt toàn bộ keyspace chặn mọi client khác (cột đỏ trên biểu đồ bên phải). Bật I/O thread để thấy mỗi lượt ngắn lại, nhưng lệnh chậm vẫn chặn tất cả.</p>
-  <svg class="kf" viewBox="0 0 760 300"></svg>
-  <div class="controls">
-    <button class="btn primary" data-a="slow">⏱ Gửi KEYS * (lệnh O(N))</button>
-    <span>I/O thread</span><div class="seg" data-k="io"><button data-v="1" class="on">Không</button><button data-v="4">4 luồng</button></div>
-    <label class="rg">Số client <input type="range" min="2" max="10" value="6" data-k="n"><output></output></label>
-  </div>
-  <div class="readout"></div>
+<div class="widget" id="w_loop">
+  <div class="widget-head"><span class="widget-title">Một luồng phục vụ nhiều client</span></div>
+  <p class="widget-hint">Bốn client gửi lệnh nhỏ, Redis xử lý lần lượt từng lệnh rất nhanh nên hàng chờ gần như rỗng. Bấm <b>Gửi KEYS *</b> để thấy một lệnh chậm chặn tất cả.</p>
 </div>
 
 <div class="callout warn"><div class="icon">⚠️</div><div>
-<p><b>Hệ quả quan trọng nhất của mô hình một luồng: một lệnh chậm làm chậm tất cả.</b> Những thủ phạm hay gặp:</p>
-<ul>
-<li><code>KEYS *</code> trên production: duyệt toàn bộ key. Dùng <code>SCAN</code> để duyệt từng phần.</li>
-<li>Thao tác trên <b>big key</b>: <code>HGETALL</code>, <code>SMEMBERS</code>, <code>LRANGE 0 -1</code> trên một key chứa hàng triệu phần tử; <code>DEL</code> một key khổng lồ (dùng <code>UNLINK</code> để giải phóng ở luồng nền).</li>
-<li>Script Lua chạy lâu: trong lúc script chạy, không lệnh nào khác được phục vụ.</li>
-<li><code>FLUSHALL</code> đồng bộ, hoặc <code>SAVE</code> (khác với <code>BGSAVE</code>).</li>
-</ul>
-<p>Dùng <code>SLOWLOG GET</code> và <code>LATENCY DOCTOR</code> để tìm các lệnh này.</p>
-</div></div>
-
-<h3 id="iothreads">I/O thread và các luồng nền</h3>
-
-<p>"Một luồng" chỉ đúng với việc thực thi lệnh. Redis có các luồng nền (gọi là <code>bio</code>) để đóng file, gọi <code>fsync</code> cho AOF và giải phóng bộ nhớ của key lớn (lazy free). Từ Redis 6.0 có thêm <b>I/O thread</b>: khi có nhiều client, việc đọc socket, phân tích lệnh và ghi trả lời được chia cho vài luồng phụ, còn thực thi lệnh vẫn ở luồng chính nên mọi đảm bảo về tính nguyên tử không đổi. Tính năng này mặc định tắt (<code>io-threads 1</code>); nó chỉ có ích khi CPU của luồng chính thực sự bị bão hoà bởi phần I/O, thường là với rất nhiều kết nối hoặc trả lời lớn. Cả Valkey 8 và Redis 8 đều đã viết lại cơ chế này để tận dụng nhiều lõi tốt hơn.</p>
-
-<p>Muốn dùng nhiều lõi CPU cho cả phần thực thi, cách truyền thống là chạy <b>nhiều instance</b> Redis trên cùng máy hoặc dùng Redis Cluster (mục 8).</p>
-
-<!-- ======================================================= -->
-<h2 id="types"><span class="num">4</span>Kiểu dữ liệu và cách chúng nằm trong bộ nhớ</h2>
-
-<p>Mỗi key trong Redis trỏ tới một đối tượng có <b>kiểu</b> (type: string, list, hash, set, sorted set, stream…) và một <b>encoding</b>, tức cách nó thực sự được biểu diễn trong bộ nhớ. Cùng một kiểu có thể có vài encoding. Redis chọn encoding gọn nhất khi dữ liệu còn nhỏ và tự chuyển sang encoding nhanh hơn khi dữ liệu lớn lên. Người dùng không phải làm gì, nhưng biết điều này giúp hiểu vì sao bộ nhớ và độ trễ thay đổi khi dữ liệu tăng.</p>
-
-<table class="t">
-<tr><th>Kiểu</th><th>Encoding khi nhỏ</th><th>Encoding khi lớn</th><th>Ngưỡng chuyển (mặc định)</th></tr>
-<tr><td>String</td><td><code>int</code> (số nguyên), <code>embstr</code> (≤ 44 byte)</td><td><code>raw</code></td><td>độ dài chuỗi</td></tr>
-<tr><td>List</td><td><code>listpack</code></td><td><code>quicklist</code> (danh sách liên kết các listpack)</td><td><code>list-max-listpack-size -2</code> (mỗi nút tối đa 8 KB)</td></tr>
-<tr><td>Hash</td><td><code>listpack</code></td><td><code>hashtable</code></td><td>128 field, hoặc một giá trị dài hơn 64 byte</td></tr>
-<tr><td>Set</td><td><code>intset</code> (toàn số nguyên), <code>listpack</code></td><td><code>hashtable</code></td><td>512 số nguyên; 128 phần tử hoặc 64 byte</td></tr>
-<tr><td>Sorted set</td><td><code>listpack</code></td><td><code>skiplist</code> + dict</td><td>128 phần tử, hoặc member dài hơn 64 byte</td></tr>
-<tr><td>Stream</td><td colspan="2">radix tree (<code>rax</code>) mà mỗi nút chứa một listpack</td><td>không chuyển</td></tr>
-</table>
-
-<h3 id="sds">String: SDS</h3>
-
-<p>Redis không dùng chuỗi kết thúc bằng <code>\0</code> của C mà dùng <b>SDS</b> (Simple Dynamic String): một header nhỏ ghi độ dài và dung lượng đã cấp, theo sau là mảng byte. Nhờ vậy lấy độ dài là $O(1)$, chuỗi chứa được byte bất kỳ (kể cả <code>\0</code>, nên lưu ảnh hay dữ liệu nhị phân được), và khi nối thêm thì Redis cấp dư trước để những lần nối sau không phải cấp lại. Chuỗi biểu diễn được bằng số nguyên 64 bit thì lưu luôn dạng số (<code>int</code>), nên <code>INCR</code> không phải phân tích chuỗi mỗi lần. Chuỗi ngắn (tới 44 byte) dùng <code>embstr</code>: đối tượng và SDS nằm chung một lần cấp phát 64 byte, tiết kiệm một con trỏ và một lần gọi <code>malloc</code>.</p>
-
-<h3 id="encodings">Listpack, intset và hashtable</h3>
-
-<p><b>Listpack</b> là một khối byte liền nhau: header ghi tổng số byte và số phần tử, rồi các phần tử nối đuôi nhau (mỗi phần tử tự ghi độ dài của nó để duyệt được cả hai chiều), cuối cùng là một byte kết thúc. Tìm một field là duyệt tuần tự, $O(n)$, nhưng với $n \le 128$ và dữ liệu nằm liền trong vài dòng cache của CPU thì vẫn rất nhanh, đồng thời tiết kiệm bộ nhớ hơn hashtable nhiều lần. <b>Intset</b> là mảng số nguyên đã sắp xếp, tìm bằng nhị phân, và tự nâng cỡ phần tử từ 16 lên 32 rồi 64 bit khi cần.</p>
-
-<div class="widget" id="w-enc">
-  <div class="widget-head"><span class="widget-title">Encoding tự chuyển khi dữ liệu lớn lên</span></div>
-  <p class="widget-hint">Chọn kiểu, rồi thêm phần tử. Với hash, bấm "+100" hai lần để vượt 128 field. Hoặc thêm một giá trị dài 80 byte và thấy encoding đổi ngay. Với set, thêm số rồi thêm một chuỗi để thấy intset nhường chỗ cho listpack. Chuyển đổi chỉ đi một chiều: xoá bớt phần tử cũng không chuyển ngược lại.</p>
-  <svg class="kf" viewBox="0 0 760 260"></svg>
-  <div class="controls">
-    <div class="seg" data-k="type"><button data-v="hash" class="on">Hash</button><button data-v="set">Set</button><button data-v="zset">Sorted set</button></div>
-    <button class="btn primary" data-a="add1">+1</button>
-    <button class="btn" data-a="add10">+10</button>
-    <button class="btn" data-a="add100">+100</button>
-    <button class="btn" data-a="long">+1 giá trị 80 byte</button>
-    <button class="btn" data-a="str">+1 chuỗi "user:n"</button>
-    <button class="btn" data-a="reset">Xoá key</button>
-  </div>
-  <div class="readout"></div>
-</div>
-
-<h3 id="dict">Bảng băm và rehash từng bước</h3>
-
-<p>Mọi key của một database được giữ trong một bảng băm (dict), và các hash, set lớn cũng là dict. Bảng có số bucket là lũy thừa của 2; mỗi key được băm rồi lấy bit thấp để chọn bucket, các key trùng bucket nối thành chuỗi. Khi <b>hệ số tải</b></p>
-
-<div class="eq">$$\alpha = \frac{n}{m}$$</div>
-
-<p>(với $n$ là số phần tử, $m$ là số bucket) đạt 1, bảng cần gấp đôi. Nhưng chép một bảng chục triệu key trong một lần sẽ làm luồng chính đứng hình. Redis giải bằng <b>rehash tăng dần</b>: giữ cùng lúc bảng cũ và bảng mới, mỗi lần có lệnh chạm vào dict thì tiện tay chuyển thêm một bucket, và <code>serverCron</code> dành khoảng một mili giây mỗi lượt để chuyển tiếp. Trong lúc đó, tìm kiếm phải xem cả hai bảng, còn key mới chỉ được thêm vào bảng mới. Khi đang có tiến trình con chụp snapshot (mục 6), Redis cố hoãn việc giãn bảng để không làm hỏng lợi ích của copy-on-write, trừ khi bảng đã quá đầy.</p>
-
-<h3 id="skiplist">Skiplist của sorted set</h3>
-
-<p>Sorted set cần hai việc: tìm điểm (score) của một member, và duyệt theo thứ tự điểm (<code>ZRANGE</code>, <code>ZRANK</code>). Redis dùng đồng thời một dict (member → score, cho $O(1)$) và một <b>skiplist</b> sắp theo score.</p>
-
-<p>Skiplist là một danh sách liên kết có sắp xếp, cộng thêm các "làn cao tốc". Mỗi nút được tung đồng xu khi chèn: được thêm một tầng với xác suất $p$, rồi thêm tầng nữa với xác suất $p$, và cứ thế. Redis dùng $p = 1/4$ và tối đa 32 tầng. Xác suất một nút cao ít nhất $k$ tầng là $p^{k-1}$, nên số con trỏ trung bình mỗi nút chỉ là</p>
-
-<div class="eq">$$\mathbb{E}[\text{số tầng}] = \sum_{k\ge 1} p^{k-1} = \frac{1}{1-p} = \frac{4}{3}\quad (p = 1/4)$$</div>
-
-<p>và tìm kiếm mất trung bình $O(\log n)$: bắt đầu ở tầng cao nhất, tiến sang phải khi nút kế tiếp còn nhỏ hơn giá trị cần tìm, không thì xuống một tầng. Mỗi con trỏ còn ghi <b>span</b> (số nút nó nhảy qua), nên cộng span dọc đường đi là ra thứ hạng, đó là cách <code>ZRANK</code> chạy trong $O(\log n)$.</p>
-
-<div class="widget" id="w-skip">
-  <div class="widget-head"><span class="widget-title">Tìm kiếm trên skiplist</span></div>
-  <p class="widget-hint">Chọn giá trị rồi bấm "Tìm", hoặc "Tìm số có sẵn". So số lần so sánh với duyệt tuần tự. Bấm "Xây lại" vài lần để thấy các tầng ngẫu nhiên khác nhau mà đường đi vẫn ngắn. Mặc định dùng p = 1/2 cho dễ nhìn với ít nút; Redis dùng p = 1/4.</p>
-  <svg class="kf" viewBox="0 0 760 250"></svg>
-  <div class="controls">
-    <label class="rg">Giá trị <input type="range" min="1" max="99" value="50" data-k="tg"><output></output></label>
-    <button class="btn primary" data-a="find">🔍 Tìm</button>
-    <button class="btn" data-a="rand">Tìm số có sẵn</button>
-    <button class="btn" data-a="ins">Chèn giá trị này</button>
-    <button class="btn" data-a="rebuild">Xây lại</button>
-    <span>p</span><div class="seg" data-k="p"><button data-v="0.5" class="on">1/2</button><button data-v="0.25">1/4</button></div>
-  </div>
-  <div class="readout"></div>
-</div>
-
-<div class="callout idea"><div class="icon">🧩</div><div>
-<p><b>Vì sao không dùng cây cân bằng?</b> Antirez giải thích: skiplist dễ viết và dễ gỡ lỗi hơn cây đỏ đen hay AVL, duyệt khoảng (<code>ZRANGEBYSCORE</code>) chỉ là đi tiếp trên tầng dưới cùng, và đổi $p$ là đổi được giữa tốc độ và bộ nhớ. Hiệu năng trung bình ngang cây cân bằng.</p>
-</div></div>
-
-<h3 id="moretypes">Những kiểu khác đáng biết</h3>
-<ul>
-<li><b>Bitmap</b>: thực chất là string, thao tác từng bit (<code>SETBIT</code>, <code>BITCOUNT</code>). Đánh dấu "người dùng $i$ đã đăng nhập hôm nay" cho 100 triệu người chỉ tốn khoảng 12 MB.</li>
-<li><b>HyperLogLog</b>: đếm số phần tử khác nhau với 12 KB cố định, sai số chuẩn $1.04/\sqrt{m} \approx 0{,}81\%$ với $m = 16384$ thanh ghi.</li>
-<li><b>Geo</b>: sorted set mà score là geohash 52 bit, cho phép tìm điểm trong bán kính.</li>
-<li><b>Stream</b>: log chỉ ghi thêm có consumer group (mục 11).</li>
-<li>Từ Redis 8: JSON, Bloom/Cuckoo filter, time series, vector set nằm sẵn trong bản chính. Từ 7.4, từng field của hash có thể có TTL riêng (<code>HEXPIRE</code>).</li>
-</ul>
-
-<!-- ======================================================= -->
-<h2 id="memory"><span class="num">5</span>RAM có hạn: TTL và eviction</h2>
-
-<h3 id="expire">Key hết hạn bị xoá lúc nào?</h3>
-
-<p><code>EXPIRE key 60</code> ghi thời điểm hết hạn của key vào một dict riêng (dict <code>expires</code>). Nhưng Redis không đặt một bộ hẹn giờ cho từng key, vì hàng chục triệu bộ hẹn giờ sẽ quá đắt. Thay vào đó có hai cơ chế bổ sung nhau:</p>
-<ol class="steps">
-<li><b>Xoá lười (lazy)</b>: mỗi khi một lệnh chạm tới key, Redis kiểm tra hạn. Hết hạn thì xoá ngay và trả về như thể key không tồn tại. Nhờ đó client <b>không bao giờ</b> đọc được key đã hết hạn.</li>
-<li><b>Xoá chủ động (active)</b>: một key hết hạn mà không ai đụng tới sẽ nằm chiếm RAM mãi. Nên định kỳ (theo <code>hz</code>, mặc định 10 lần/giây), Redis lấy mẫu khoảng 20 key có TTL, xoá các key đã hết hạn, và nếu tỷ lệ hết hạn trong mẫu còn cao thì lặp lại ngay, trong một giới hạn thời gian CPU. Kết quả là phần key đã hết hạn còn sót lại trong bộ nhớ được giữ ở mức thấp (khoảng 10% với cấu hình mặc định ở các bản mới).</li>
-</ol>
-
-<p>Replica không tự xoá key hết hạn: master xoá rồi gửi lệnh <code>DEL</code> xuống, để mọi bản sao nhất quán. Khi được đọc, replica vẫn báo key hết hạn là không tồn tại.</p>
-
-<h3 id="eviction">Khi chạm maxmemory</h3>
-
-<p>Đặt <code>maxmemory</code> để Redis không ăn hết RAM của máy. Khi chạm ngưỡng, <code>maxmemory-policy</code> quyết định chuyện gì xảy ra với lệnh ghi:</p>
-
-<table class="t">
-<tr><th>Chính sách</th><th>Xoá gì</th><th>Dùng khi</th></tr>
-<tr><td><code>noeviction</code> (mặc định)</td><td>Không xoá; lệnh ghi bị lỗi <code>OOM</code></td><td>Redis là nơi lưu dữ liệu chính, không được tự mất</td></tr>
-<tr><td><code>allkeys-lru</code></td><td>Key lâu nhất chưa được dùng, trong mọi key</td><td>Cache thông thường</td></tr>
-<tr><td><code>allkeys-lfu</code></td><td>Key ít được dùng nhất</td><td>Cache có tập key nóng ổn định</td></tr>
-<tr><td><code>volatile-lru</code>, <code>volatile-lfu</code></td><td>Như trên, nhưng chỉ trong các key có TTL</td><td>Trộn cache và dữ liệu cần giữ trong một instance</td></tr>
-<tr><td><code>allkeys-random</code>, <code>volatile-random</code></td><td>Ngẫu nhiên</td><td>Truy cập đều, không có key nóng</td></tr>
-<tr><td><code>volatile-ttl</code></td><td>Key có TTL còn lại ngắn nhất</td><td>Muốn tự kiểm soát thứ tự bằng TTL</td></tr>
-</table>
-
-<p><b>LRU của Redis là xấp xỉ.</b> LRU chính xác cần một danh sách liên kết sắp theo thời gian truy cập, thêm hai con trỏ cho mỗi key và phải cập nhật ở mọi lần đọc. Redis chỉ ghi thời điểm truy cập (24 bit, độ phân giải giây) vào đối tượng. Khi cần xoá, nó lấy ngẫu nhiên <code>maxmemory-samples</code> key (mặc định 5), đưa vào một "hồ ứng viên" 16 chỗ giữ qua các lần xoá, rồi xoá ứng viên lâu nhất chưa dùng. Với 10 mẫu, kết quả đã rất sát LRU thật.</p>
-
-<p><b>LFU</b> (từ 4.0) dùng lại đúng 24 bit đó: 16 bit ghi thời điểm (phút) giảm lần gần nhất, 8 bit là một <b>bộ đếm logarit</b>. 8 bit chỉ đếm tới 255, nên bộ đếm không tăng 1 mỗi lần truy cập mà tăng với xác suất giảm dần:</p>
-
-<div class="eq">$$P(c \to c+1) = \frac{1}{(c - 5)\cdot f + 1}$$</div>
-
-<p>trong đó $f$ là <code>lfu-log-factor</code> (mặc định 10), và $c - 5$ được lấy bằng 0 nếu âm. Key mới bắt đầu với $c = 5$ để không bị xoá ngay lập tức. Với $f = 10$, phải cỡ một triệu lượt truy cập bộ đếm mới chạm 255. Để key từng nóng nhưng nay nguội không chiếm chỗ mãi, bộ đếm bị trừ 1 cho mỗi <code>lfu-decay-time</code> phút (mặc định 1) không được truy cập.</p>
-
-<div class="widget" id="w-evict">
-  <div class="widget-head"><span class="widget-title">LRU và LFU trên cùng một luồng request</span></div>
-  <p class="widget-hint">Bốn cache cùng kích thước nhận cùng một luồng request. Thử chọn "Zipf + quét định kỳ": mỗi đợt quét đẩy vào hàng loạt key chỉ đọc một lần. Với LRU, chúng đá các key nóng ra khỏi cache nên đường hit tụt sâu; LFU coi key mới là ứng viên bị xoá trước nên giữ lại được nhiều key nóng hơn. Bấm "Đổi nhóm key nóng" để thấy mặt trái: LFU cần thời gian để quên các key từng nóng. Giảm số mẫu về 1 để thấy LRU xấp xỉ kém đi.</p>
-  <svg class="kf" viewBox="0 0 760 260"></svg>
-  <div class="controls">
-    <div class="seg" data-k="wl"><button data-v="zipf" class="on">Zipf</button><button data-v="scan">Zipf + quét định kỳ</button></div>
-    <button class="btn" data-a="shift">🔀 Đổi nhóm key nóng</button>
-    <button class="btn" data-a="reset">Làm lại</button>
-  </div>
-  <div class="controls">
-    <label class="rg">Dung lượng cache <input type="range" min="2" max="40" value="10" data-k="cap"><output></output></label>
-    <label class="rg">maxmemory-samples <input type="range" min="1" max="10" value="5" data-k="samples"><output></output></label>
-  </div>
-  <div class="readout"></div>
-</div>
-
-<div class="callout tip"><div class="icon">💡</div><div>
-<p>Một mô phỏng nhỏ không chứng minh được chính sách nào luôn tốt hơn. Cách chọn thực tế: bật <code>allkeys-lru</code> làm mặc định cho cache; chuyển sang <code>allkeys-lfu</code> nếu thấy có những đợt quét hoặc truy cập một lần làm hit rate tụt. Theo dõi <code>evicted_keys</code>, <code>keyspace_hits</code> và <code>keyspace_misses</code> trong <code>INFO stats</code>.</p>
+Một luồng nghĩa là <b>một lệnh chậm chặn mọi client</b>. Tránh <code>KEYS *</code>, <code>HGETALL</code>/<code>SMEMBERS</code> trên key khổng lồ, <code>DEL</code> key triệu phần tử trên production. Dùng <code>SCAN</code>, <code>HSCAN</code>, <code>UNLINK</code> thay thế.
 </div></div>
 
 <!-- ======================================================= -->
-<h2 id="persistence"><span class="num">6</span>Bền vững: RDB, AOF và chế độ kết hợp</h2>
-
-<p>Dữ liệu trong RAM mất khi tiến trình chết. Redis có hai cách ghi xuống đĩa, dùng riêng hoặc kết hợp.</p>
-
-<h3 id="rdb">RDB: chụp ảnh nhờ fork và copy-on-write</h3>
-
-<p>RDB là một <b>ảnh chụp</b> nhị phân, gọn, của toàn bộ dữ liệu tại một thời điểm. Câu hỏi khó là: làm sao chụp hàng chục GB dữ liệu đang bị ghi liên tục mà không dừng server? Redis gọi <code>fork()</code>. Tiến trình con nhận một "bản sao" bộ nhớ của cha, nhưng hệ điều hành không chép thật: cả hai <b>dùng chung</b> các trang nhớ (thường 4 KB), được đánh dấu chỉ đọc. Chỉ khi cha ghi vào một trang, nhân hệ điều hành mới chép riêng trang đó cho cha (<b>copy-on-write</b>). Con thấy dữ liệu đông cứng tại thời điểm fork, thong thả ghi ra file <code>dump.rdb</code>, rồi thoát.</p>
-
-<div class="widget" id="w-cow">
-  <div class="widget-head"><span class="widget-title">BGSAVE: fork và copy-on-write</span></div>
-  <p class="widget-hint">Bấm BGSAVE rồi quan sát: mỗi lệnh ghi chạm vào một trang chưa bị chép sẽ buộc hệ điều hành chép trang đó (ô vàng ×2). Tăng lượng ghi để thấy RAM dùng thêm tiến về gấp đôi. Rồi bật huge page và chạy lại: mỗi lần ghi nhỏ phải chép cả một khối lớn.</p>
-  <svg class="kf" viewBox="0 0 760 260"></svg>
-  <div class="controls">
-    <button class="btn primary" data-a="save">📸 BGSAVE (fork)</button>
-    <label class="rg">Lệnh ghi <input type="range" min="0" max="40" value="3" data-k="rate"><output></output></label>
-    <label class="ck"><input type="checkbox" data-k="thp"> Transparent Huge Pages</label>
-    <button class="btn" data-a="reset">Làm lại</button>
-  </div>
-  <div class="readout"></div>
-</div>
-
-<p>Bộ nhớ đỉnh trong lúc chụp vì thế là</p>
-<div class="eq">$$M_{\max} \approx M \cdot (1 + \phi)$$</div>
-<p>với $\phi$ là tỷ lệ trang bị ghi trong lúc tiến trình con còn chạy. Tải ghi nặng thì $\phi$ tiến về 1, tức cần <b>gấp đôi RAM</b>. Đó là lý do người ta khuyên để dư RAM, tắt <b>Transparent Huge Pages</b> (một trang 2 MB bị chép chỉ vì ghi vài byte), và đặt <code>vm.overcommit_memory = 1</code> để nhân Linux không từ chối fork chỉ vì "trên giấy" con cần thêm nhiều bộ nhớ. Bản thân <code>fork()</code> cũng không miễn phí: chép bảng trang của một tiến trình vài chục GB có thể làm luồng chính đứng vài chục mili giây.</p>
-
-<p>Cấu hình kiểu <code>save 3600 1 300 100 60 10000</code> nghĩa là: chụp nếu sau 3600 giây có ít nhất 1 thay đổi, hoặc sau 300 giây có 100 thay đổi, hoặc sau 60 giây có 10.000 thay đổi. Nhược điểm của RDB: sập máy thì mất mọi thay đổi kể từ lần chụp cuối.</p>
-
-<h3 id="aof">AOF: ghi lại từng lệnh</h3>
-
-<p>AOF (append-only file) ghi mọi lệnh làm thay đổi dữ liệu vào cuối một file, giống write-ahead log của database. Khởi động lại thì phát lại file. Câu hỏi then chốt là bao lâu gọi <code>fsync()</code> một lần để dữ liệu thật sự nằm trên đĩa:</p>
-
-<table class="t">
-<tr><th><code>appendfsync</code></th><th>Hành vi</th><th>Có thể mất</th></tr>
-<tr><td><code>always</code></td><td><code>fsync</code> sau mỗi lần ghi, trước khi trả lời client</td><td>Gần như không gì, nhưng chậm, bị giới hạn bởi tốc độ fsync của đĩa</td></tr>
-<tr><td><code>everysec</code> (mặc định)</td><td>Luồng nền <code>fsync</code> mỗi giây</td><td>Khoảng 1 giây dữ liệu (tệ nhất khoảng 2 giây)</td></tr>
-<tr><td><code>no</code></td><td>Để hệ điều hành tự quyết</td><td>Tới vài chục giây</td></tr>
-</table>
-
-<p>AOF phình to mãi (một counter <code>INCR</code> một triệu lần là một triệu dòng), nên Redis định kỳ <b>viết lại</b> (<code>BGREWRITEAOF</code>, cũng nhờ fork): sinh ra một file mới chỉ chứa trạng thái hiện tại. Từ Redis 7, AOF gồm nhiều phần: một file <b>base</b>, các file <b>incr</b> ghi thêm, và một <b>manifest</b> liệt kê chúng; khi viết lại xong chỉ cần đổi manifest.</p>
-
-<h3 id="mixed">Kết hợp: RDB làm phần đầu của AOF</h3>
-
-<p>Với <code>aof-use-rdb-preamble yes</code> (mặc định), file base của AOF được ghi theo định dạng RDB, các lệnh phía sau ghi theo định dạng AOF. Khởi động nhanh như RDB, mất ít như AOF. Cấu hình hay gặp cho dữ liệu quan trọng: bật AOF với <code>everysec</code>, vẫn giữ RDB định kỳ để sao lưu ra nơi khác. Còn nếu Redis chỉ là cache có thể dựng lại từ database, tắt hết cũng là một lựa chọn hợp lý.</p>
-
-<!-- ======================================================= -->
-<h2 id="replication"><span class="num">7</span>Replication và Sentinel</h2>
-
-<p>Một replica chạy <code>REPLICAOF host port</code> sẽ nhận một bản sao đầy đủ rồi theo dõi master liên tục. Replication của Redis là <b>bất đồng bộ</b>: master trả lời client trước, rồi mới đẩy lệnh sang replica. Nhanh, nhưng nếu master chết ngay sau khi trả lời, lệnh đó có thể chưa tới replica nào.</p>
-
-<h3 id="psync">replid, offset và backlog</h3>
-
-<p>Mỗi master có một <b>replication ID</b> (chuỗi ngẫu nhiên) và một <b>offset</b>: tổng số byte của luồng lệnh nó đã phát ra. Replica nhớ cặp (replid, offset) của mình. Master còn giữ một bộ đệm vòng gọi là <b>replication backlog</b> (<code>repl-backlog-size</code>, mặc định 1 MB) chứa phần đuôi gần nhất của luồng lệnh.</p>
-
-<p>Khi kết nối lại sau một lần đứt mạng, replica gửi <code>PSYNC &lt;replid&gt; &lt;offset+1&gt;</code>. Nếu replid khớp và đoạn còn thiếu vẫn nằm trong backlog, master trả <code>+CONTINUE</code> và chỉ gửi phần thiếu. Nếu không, master trả <code>+FULLRESYNC</code>: chụp RDB mới, gửi toàn bộ sang, replica xoá dữ liệu cũ và nạp lại. Với dữ liệu vài chục GB, đồng bộ toàn phần là một sự kiện nặng nề: tốn CPU, băng thông mạng và RAM cho fork.</p>
-
-<div class="widget" id="w-repl">
-  <div class="widget-head"><span class="widget-title">Replication backlog: đồng bộ một phần hay toàn phần</span></div>
-  <p class="widget-hint">Bật "Tự ghi", bấm "Ngắt mạng", đợi vài giây rồi "Nối lại": nếu phần thiếu còn nằm trong backlog thì chỉ gửi phần thiếu. Thử lại nhưng đợi lâu hơn, cho tới khi vòng backlog bị ghi đè quá vị trí của replica: lần này phải đồng bộ toàn phần. Mỗi ô ở đây là một lệnh; Redis thật tính offset theo byte.</p>
-  <svg class="kf" viewBox="0 0 760 300"></svg>
-  <div class="controls">
-    <button class="btn primary" data-a="write">✎ Ghi 3 lệnh</button>
-    <label class="ck"><input type="checkbox" data-k="auto"> Tự ghi</label>
-    <button class="btn" data-a="cut">✂ Ngắt mạng</button>
-    <button class="btn" data-a="reconnect">↻ Nối lại</button>
-    <label class="rg">Backlog <input type="range" min="6" max="30" value="12" data-k="s"><output></output></label>
-    <button class="btn" data-a="reset">Làm lại</button>
-  </div>
-  <div class="readout"><div class="stats"></div><div class="evlog"></div></div>
-</div>
-
-<p>Muốn chịu được một lần mất kết nối dài $t_{\text{down}}$ khi master ghi $w$ byte mỗi giây, backlog cần</p>
-<div class="eq">$$B \;\ge\; w \cdot t_{\text{down}}$$</div>
-<p>Ví dụ ghi 2 MB/s, muốn chịu được một phút đứt mạng thì cần ít nhất 120 MB, lớn hơn mặc định 1 MB rất nhiều. Từ Redis 4.0 (PSYNC2), replica được nâng lên làm master vẫn nhớ replid cũ, nên các replica khác nối vào nó sau failover vẫn đồng bộ một phần được thay vì phải chép lại từ đầu.</p>
-
-<div class="callout warn"><div class="icon">⚠️</div><div>
-<p><b>Bất đồng bộ nghĩa là có thể mất lệnh đã được xác nhận.</b> Hai công cụ giảm rủi ro: <code>WAIT numreplicas timeout</code> chờ cho tới khi đủ replica nhận lệnh (vẫn không phải đảm bảo mạnh như đồng thuận), và <code>min-replicas-to-write</code> khiến master từ chối ghi khi không còn đủ replica theo kịp, để một master bị cô lập không nhận ghi rồi bị vứt bỏ sau failover.</p>
-</div></div>
-
-<h3 id="sentinel">Sentinel: tự động chuyển master</h3>
-
-<p>Replication cho bản sao, nhưng ai phát hiện master chết và nâng replica lên? Đó là việc của <b>Redis Sentinel</b>, một nhóm tiến trình (ít nhất 3, đặt trên các máy khác nhau) theo dõi master:</p>
-<ol class="steps">
-<li>Một sentinel không nhận được trả lời trong <code>down-after-milliseconds</code> thì coi master là <b>SDOWN</b> (chết theo chủ quan của nó).</li>
-<li>Khi đủ <code>quorum</code> sentinel cùng thấy vậy, master thành <b>ODOWN</b> (chết khách quan).</li>
-<li>Các sentinel bầu một leader cho lần failover này (mỗi lần bầu có một epoch tăng dần, cần đa số phiếu).</li>
-<li>Leader chọn replica tốt nhất (ưu tiên <code>replica-priority</code>, rồi offset lớn nhất), gửi <code>REPLICAOF NO ONE</code>, rồi bảo các replica khác theo master mới.</li>
-<li>Client hỏi sentinel "master của <code>mymaster</code> đang ở đâu?" thay vì ghi cứng địa chỉ.</li>
-</ol>
-
-<!-- ======================================================= -->
-<h2 id="cluster"><span class="num">8</span>Redis Cluster: 16384 hash slot</h2>
-
-<p>Khi dữ liệu vượt RAM của một máy, hoặc một luồng không còn đủ, ta chia dữ liệu ra nhiều master. Redis Cluster không dùng consistent hashing kiểu vòng tròn mà chia không gian key thành đúng <b>16384 hash slot</b>:</p>
-
-<div class="eq">$$\text{slot} = \operatorname{CRC16}(\text{key}) \bmod 16384$$</div>
-
-<p>CRC16 ở đây là biến thể XMODEM (đa thức <code>0x1021</code>, giá trị khởi đầu 0). Mỗi master giữ một tập slot, mỗi master có thể có replica riêng. Các node nói chuyện với nhau qua <b>cluster bus</b> (cổng dữ liệu cộng 10000) bằng gossip, và tự failover: khi đa số master đồng ý một master đã chết, replica của nó được nâng lên. Không cần Sentinel.</p>
-
-<p><b>Client tự định tuyến.</b> Không có proxy ở giữa: client giữ một bảng slot → node, gửi lệnh thẳng tới node đúng. Nếu bảng đã cũ, node trả lời <code>-MOVED slot host:port</code>: "slot này giờ thuộc node khác, cập nhật bảng đi". Trong lúc một slot đang được chuyển, node nguồn trả <code>-ASK slot host:port</code> cho các key đã chuyển đi: "lần này hãy hỏi node kia, nhưng đừng cập nhật bảng". Client gửi <code>ASKING</code> rồi lệnh tới node đích.</p>
-
-<div class="widget" id="w-slot">
-  <div class="widget-head"><span class="widget-title">Key → CRC16 → slot → node, cùng MOVED và ASK</span></div>
-  <p class="widget-hint">Gõ một key rồi gửi. Thử các key có hash tag để thấy chúng rơi vào cùng slot. Rồi bấm "Chuyển slot này sang D" và gửi lại vài lần trong lúc đang chuyển: đầu tiên key vẫn ở node cũ, sau đó nhận ASK, và khi chuyển xong thì nhận MOVED. CRC16 ở đây khớp với Redis thật: <code>CLUSTER KEYSLOT foo</code> cho 12182.</p>
-  <svg class="kf" viewBox="0 0 760 260"></svg>
-  <div class="controls">
-    <input type="text" value="user:1000" data-k="key" aria-label="Key">
-    <button class="btn primary" data-a="send">GET</button>
-    <button class="btn" data-a="migrate">Chuyển slot này sang D</button>
-    <button class="btn" data-a="reset">Làm lại</button>
-  </div>
-  <div class="controls">
-    <span>Ví dụ:</span>
-    <button class="btn sm" data-a="ex" data-v="foo">foo</button>
-    <button class="btn sm" data-a="ex" data-v="user:{1000}:profile">user:{1000}:profile</button>
-    <button class="btn sm" data-a="ex" data-v="user:{1000}:orders">user:{1000}:orders</button>
-    <button class="btn sm" data-a="ex" data-v="{}user:1000">{}user:1000</button>
-    <button class="btn sm" data-a="ex" data-v="123456789">123456789</button>
-  </div>
-  <div class="readout"></div>
-  <div class="evlog"></div>
-</div>
-
-<h3 id="hashtag">Hash tag và lệnh nhiều key</h3>
-
-<p>Lệnh chạm nhiều key (<code>MGET</code>, <code>MULTI</code>, script Lua, <code>SUNION</code>…) chỉ chạy được nếu mọi key nằm cùng slot, nếu không sẽ nhận lỗi <code>CROSSSLOT</code>. <b>Hash tag</b> giải quyết việc này: nếu key có <code>{...}</code> với nội dung không rỗng thì chỉ phần trong cặp ngoặc đầu tiên được băm. <code>user:{1000}:profile</code> và <code>user:{1000}:orders</code> vì thế luôn ở cùng slot. Cẩn thận đừng lạm dụng: dồn quá nhiều key vào một tag là tạo ra một slot nóng mà không chia ra được.</p>
-
+<h2 id="s2" data-toc="2. Kiểu dữ liệu & TTL"><span class="num">2</span>Kiểu dữ liệu và TTL <span class="extra-badge">Bổ sung</span></h2>
+<div class="scroll"><table class="t">
+<tr><th>Kiểu</th><th>Giống như</th><th>Dùng cho</th><th>Lệnh hay dùng</th></tr>
+<tr><td><b>String</b></td><td>Một ô giá trị</td><td>Cache JSON, bộ đếm, cờ</td><td><code>SET</code> <code>GET</code> <code>INCR</code></td></tr>
+<tr><td><b>Hash</b></td><td>Một object nhiều field</td><td>Profile, giỏ hàng</td><td><code>HSET</code> <code>HGET</code> <code>HINCRBY</code></td></tr>
+<tr><td><b>List</b></td><td>Hàng đợi hai đầu</td><td>Queue nhẹ, lịch sử gần đây</td><td><code>LPUSH</code> <code>RPOP</code> <code>LRANGE</code></td></tr>
+<tr><td><b>Set</b></td><td>Túi phần tử không trùng</td><td>Tag, danh sách đã xem</td><td><code>SADD</code> <code>SISMEMBER</code></td></tr>
+<tr><td><b>Sorted Set</b></td><td>Set có điểm số, tự sắp xếp</td><td>Leaderboard, hàng đợi theo thời gian</td><td><code>ZADD</code> <code>ZRANGE</code> <code>ZINCRBY</code></td></tr>
+</table></div>
+<pre class="code"><span class="k">SET</span>    session:abc <span class="s">'{"user":"an"}'</span> <span class="k">EX</span> <span class="n">1800</span>   <span class="c"># sống 30 phút</span>
+<span class="k">INCR</span>   rate:an:202612211030                       <span class="c"># đếm request trong phút này</span>
+<span class="k">EXPIRE</span> rate:an:202612211030 <span class="n">60</span>
+<span class="k">TTL</span>    session:abc                                <span class="c"># còn bao nhiêu giây (-1: không hạn, -2: không tồn tại)</span>
+<span class="k">ZINCRBY</span> leaderboard <span class="n">10</span> <span class="s">"binh"</span></pre>
 <div class="callout key"><div class="icon">🔑</div><div>
-<p><b>Vì sao lại là 16384?</b> Mỗi gói heartbeat giữa các node mang theo một bitmap các slot mà node đó giữ. 16384 bit là 2 KB; nếu dùng 65536 slot thì bitmap là 8 KB, gửi liên tục giữa mọi cặp node là lãng phí. Cluster được thiết kế cho tối đa khoảng 1000 master, nên 16384 slot đã đủ mịn để chia đều.</p>
-<p><b>Resharding</b> là chuyển từng slot: đánh dấu <code>IMPORTING</code> ở node đích, <code>MIGRATING</code> ở node nguồn, dùng <code>MIGRATE</code> chuyển từng lô key, cuối cùng <code>CLUSTER SETSLOT slot NODE</code> để báo chủ mới. Công cụ <code>redis-cli --cluster reshard</code> và <code>rebalance</code> làm tự động các bước này.</p>
+Ghi chú Notion: <b>luôn set TTL cho cache</b> và <b>thiết kế key cẩn thận</b>. Quy ước dễ đọc: <code>tên-module:loại:id</code>, ví dụ <code>home-api:profile:123</code>. Mẹo thêm: cộng một chút ngẫu nhiên vào TTL (jitter) để hàng loạt key không hết hạn cùng một lúc rồi cùng dội về database.
 </div></div>
 
 <!-- ======================================================= -->
-<h2 id="caching"><span class="num">9</span>Các mẫu cache và ba tai nạn kinh điển</h2>
+<h2 id="s3" data-toc="3. Persistence & eviction"><span class="num">3</span>Lưu xuống đĩa và khi RAM đầy <span class="extra-badge">Bổ sung</span></h2>
+<p>Dữ liệu ở RAM nên tắt máy là mất, trừ khi bật <b>persistence</b>. Có hai cách, thường bật cả hai:</p>
+<div class="two">
+  <div class="pc info"><b>📸 RDB (snapshot)</b><ul><li>Định kỳ chụp toàn bộ dữ liệu ra một file.</li><li>File gọn, khởi động lại nhanh.</li><li>Mất phần ghi sau lần chụp cuối.</li></ul></div>
+  <div class="pc neutral"><b>📝 AOF (append-only file)</b><ul><li>Ghi lại từng lệnh ghi vào cuối file.</li><li><code>appendfsync everysec</code>: mất tối đa ~1 giây.</li><li>File to hơn, cần rewrite định kỳ.</li></ul></div>
+</div>
+<p>Khi RAM chạm <code>maxmemory</code>, Redis làm theo <b>eviction policy</b>:</p>
+<div class="scroll"><table class="t">
+<tr><th>Policy</th><th>Làm gì</th><th>Hợp với</th></tr>
+<tr><td><code>noeviction</code></td><td>Từ chối lệnh ghi mới (lỗi OOM)</td><td>Redis dùng như kho dữ liệu, không được mất key</td></tr>
+<tr><td><code>allkeys-lru</code></td><td>Xóa key lâu nhất chưa dùng</td><td>Cache thông thường</td></tr>
+<tr><td><code>allkeys-lfu</code></td><td>Xóa key ít được dùng nhất</td><td>Cache có nhóm key "nóng" rõ ràng</td></tr>
+<tr><td><code>volatile-lru</code> / <code>volatile-ttl</code></td><td>Chỉ xóa trong các key có TTL</td><td>Trộn cache và dữ liệu cần giữ</td></tr>
+</table></div>
+<div class="callout info"><div class="icon">📈</div><div>Ghi chú Notion: <b>monitor memory và eviction policy</b>. Số <code>evicted_keys</code> tăng đều là dấu hiệu cache đang quá nhỏ so với dữ liệu nóng.</div></div>
 
-<h3 id="patterns">Cache-aside, write-through, write-behind</h3>
-
-<table class="t">
-<tr><th>Mẫu</th><th>Đọc</th><th>Ghi</th><th>Ưu và nhược</th></tr>
-<tr><td><b>Cache-aside</b> (lazy loading)</td><td>Ứng dụng đọc cache; miss thì đọc DB rồi ghi vào cache kèm TTL</td><td>Ghi DB, rồi <b>xoá</b> key trong cache</td><td>Phổ biến nhất, chỉ cache thứ được đọc. Lần đọc đầu luôn miss. Có khe hở cho dữ liệu cũ khi đọc và ghi chen nhau.</td></tr>
-<tr><td><b>Read-through</b></td><td>Cache tự đọc DB khi miss (thư viện hoặc lớp trung gian)</td><td>—</td><td>Code ứng dụng gọn hơn, logic giống cache-aside.</td></tr>
-<tr><td><b>Write-through</b></td><td>Đọc cache</td><td>Ghi cache và DB cùng lúc, đồng bộ</td><td>Cache luôn mới, nhưng mỗi lần ghi chậm hơn và cache chứa cả dữ liệu không ai đọc.</td></tr>
-<tr><td><b>Write-behind</b> (write-back)</td><td>Đọc cache</td><td>Ghi cache, một tiến trình khác ghi dồn xuống DB sau</td><td>Ghi rất nhanh, gom được nhiều lần ghi; mất dữ liệu nếu cache chết trước khi kịp ghi xuống.</td></tr>
-</table>
-
-<p>Vì sao khi ghi nên <b>xoá</b> key thay vì cập nhật cache? Vì hai request ghi chen nhau có thể cập nhật cache theo thứ tự ngược với thứ tự ghi DB, để lại giá trị sai vĩnh viễn (cho tới khi hết TTL). Xoá thì lần đọc sau sẽ nạp lại từ DB. Vẫn còn một khe hở hiếm: một request đọc giá trị cũ từ DB, request ghi cập nhật DB và xoá cache, rồi request đọc kia mới ghi giá trị cũ vào cache. TTL là lưới an toàn cuối cùng; hệ thống cần chặt hơn thì xoá cache dựa trên CDC (đọc log thay đổi của DB) hoặc xoá hai lần cách nhau một khoảng ngắn.</p>
-
-<h3 id="stampede">Cache stampede và cache avalanche</h3>
-
-<p><b>Stampede</b> (còn gọi là dogpile, thundering herd): một key rất nóng hết hạn. Trong khoảng thời gian $\Delta$ cần để tính lại giá trị, mọi request tới key đó đều thấy miss và cùng lao vào DB. Với 1000 request/s và $\Delta$ = 1 giây, một key hết hạn sinh ra cả nghìn truy vấn giống hệt nhau. <b>Avalanche</b> (tuyết lở) là phiên bản tập thể: rất nhiều key hết hạn cùng lúc (vì được nạp cùng lúc với cùng TTL), hoặc cả cụm cache sập, khiến toàn bộ tải dồn về DB.</p>
-
-<p>Ba cách chữa phổ biến:</p>
-<ul>
-<li><b>TTL ngẫu nhiên (jitter)</b>: $\text{TTL} = T_0\,(1 + U)$ với $U$ ngẫu nhiên trong khoảng, chẳng hạn $\pm 20\%$, để các key không hết hạn cùng lúc.</li>
-<li><b>Khoá khi nạp lại</b>: request miss đầu tiên giành khoá bằng <code>SET lock:k 1 NX PX 5000</code> rồi mới hỏi DB; các request khác chờ một chút rồi đọc lại cache, hoặc trả về giá trị cũ nếu còn giữ.</li>
-<li><b>Hết hạn sớm theo xác suất</b> (thuật toán XFetch của Vattani và cộng sự, 2015): mỗi request tự quyết định tính lại sớm nếu
-<div class="eq">$$t_{\text{now}} - \Delta\cdot\beta\cdot\ln U \;\ge\; t_{\text{expiry}}, \qquad U \sim \mathcal{U}(0, 1]$$</div>
-Vì $-\ln U$ có phân phối mũ, xác suất tính lại tăng dần khi gần hết hạn, và tăng sớm hơn với key tốn nhiều thời gian tính ($\Delta$ lớn). Thường chỉ một request tính lại, trước khi key kịp hết hạn, mà không cần khoá. $\beta = 1$ là mặc định; $\beta &gt; 1$ ưu tiên tính lại sớm hơn.</li>
-</ul>
-
-<div class="widget" id="w-stampede">
-  <div class="widget-head"><span class="widget-title">Stampede, avalanche và cách chữa</span></div>
-  <p class="widget-hint">20 key nóng (dải trên cùng, thanh xanh là TTL còn lại, ô vàng là đang tính lại) được nạp cùng lúc với cùng TTL 10 giây. Ở chế độ "Không bảo vệ", đợi tới lúc chúng hết hạn cùng nhau và xem số truy vấn DB vọt qua vạch đỏ. Rồi bật jitter, chuyển sang "Khoá" hoặc "XFetch", và bấm "Xoá sạch cache" để mô phỏng khởi động lạnh.</p>
-  <svg class="kf" viewBox="0 0 760 270"></svg>
-  <div class="controls">
-    <div class="seg" data-k="mode"><button data-v="none" class="on">Không bảo vệ</button><button data-v="lock">Khoá (SET NX)</button><button data-v="xfetch">XFetch</button></div>
-    <label class="ck"><input type="checkbox" data-k="jitter"> TTL jitter ±20%</label>
-    <button class="btn" data-a="flush">🧊 Xoá sạch cache</button>
-    <button class="btn" data-a="reset">Làm lại</button>
-  </div>
-  <div class="controls">
-    <label class="rg">Request <input type="range" min="100" max="2000" step="50" value="600" data-k="lam"><output></output></label>
-    <label class="rg">Thời gian tính lại Δ <input type="range" min="0.2" max="3" step="0.1" value="1" data-k="r"><output></output></label>
-  </div>
-  <div class="readout"></div>
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Các kiến trúc"><span class="num">4</span>Các kiến trúc Redis</h2>
+<p>Cùng là Redis nhưng có năm cách triển khai phổ biến, khác nhau ở hai câu hỏi: <b>master chết thì sao?</b> và <b>dữ liệu lớn hơn một máy thì sao?</b></p>
+<div class="cards">
+  <div class="card"><div class="ic">🔴</div><b>Standalone</b><span class="muted">1 instance, không bản sao, không failover. Setup cực nhanh, dễ debug. Hợp dev/local, cache không quan trọng.</span></div>
+  <div class="card"><div class="ic">🔁</div><b>Master–Slave</b><span class="muted">1 master ghi, nhiều slave đọc, replication async. Giảm tải đọc, nhưng master chết thì ops phải can thiệp tay.</span></div>
+  <div class="card"><div class="ic">🟡</div><b>Sentinel</b><span class="muted">3+ Sentinel giám sát, vote để promote slave khi master chết. Có HA, nhưng vẫn 1 master, không sharding.</span></div>
+  <div class="card"><div class="ic">🧩</div><b>Cluster</b><span class="muted">Chia dữ liệu theo 16384 hash slot cho nhiều master, mỗi master có replica. Vừa scale vừa HA, nhưng phức tạp hơn.</span></div>
+  <div class="card"><div class="ic">☁️</div><b>Managed</b><span class="muted">Cloud provider chạy sẵn HA + cluster + backup + monitoring. Không cần vận hành, đổi lại chi phí cao hơn.</span></div>
 </div>
 
-<h3 id="penetration">Cache penetration: hỏi thứ không tồn tại</h3>
+<div class="widget" id="w_arch">
+  <div class="widget-head"><span class="widget-title">Năm kiến trúc, và khi master chết</span></div>
+  <p class="widget-hint">Chọn kiến trúc, quan sát request (xanh = thành công, đỏ = lỗi), rồi bấm <b>💀 Giết master</b>. So sánh: ai tự hồi phục, ai phải chờ người, và bao nhiêu request bị ảnh hưởng.</p>
+</div>
 
-<p>Cache chỉ giữ thứ tồn tại. Một request hỏi <code>user:99999999</code> (không có thật) luôn miss, luôn đi tới DB. Một kẻ tấn công cứ hỏi các id ngẫu nhiên là cache vô dụng. Hai cách chữa: <b>cache cả kết quả rỗng</b> với TTL ngắn, và đặt một <b>Bloom filter</b> chứa mọi id hợp lệ phía trước. Bloom filter có thể báo nhầm "có" nhưng không bao giờ báo nhầm "không". Với $m$ bit, $n$ phần tử và $k$ hàm băm, tỷ lệ báo nhầm xấp xỉ</p>
-<div class="eq">$$p \approx \left(1 - e^{-kn/m}\right)^{k}, \qquad k^{*} = \frac{m}{n}\ln 2$$</div>
-<p>Khoảng 10 bit cho mỗi phần tử cho tỷ lệ báo nhầm cỡ 1%. Redis 8 có sẵn <code>BF.ADD</code> và <code>BF.EXISTS</code>; các bản cũ hơn cần module RedisBloom.</p>
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Hash slot & CRC16"><span class="num">5</span>Redis Cluster: 16384 hash slot</h2>
+<p>Redis Cluster không băm thẳng <code>key → node</code>. Nó băm key ra một trong <b>16384 slot</b> (0 → 16383), rồi mỗi master <b>giữ một nhóm slot</b>:</p>
+<div class="formula"><span class="a">slot</span> = <span class="b">CRC16(key)</span> % <span class="c">16384</span></div>
+<p>Ví dụ 3 master: A giữ slot <code>0–5460</code>, B giữ <code>5461–10922</code>, C giữ <code>10923–16383</code>. Thực tế slot không bắt buộc chia đều thành dải liền, nhưng hình dung như vậy cho dễ.</p>
+<p>Trong config client, <code>Addrs</code> chỉ là vài <b>seed node</b> để client kết nối lần đầu và <b>khám phá topology</b>: node nào là master, node nào là replica, master nào giữ slot nào. Client giữ một <b>slot map</b> trong bộ nhớ, nên code app chỉ cần:</p>
+<pre class="code">client.Get(ctx, <span class="s">"profile:123"</span>)   <span class="c">// client tự: key → slot → tra slot map → gửi tới đúng master</span></pre>
+
+<div class="widget" id="w_slot">
+  <div class="widget-head"><span class="widget-title">Key → CRC16 → slot → master</span></div>
+  <p class="widget-hint">Gõ một key hoặc bấm các key mẫu. CRC16 ở đây tính đúng như Redis thật (<code>CLUSTER KEYSLOT foo</code> = 12182).</p>
+</div>
+
+<div class="callout info"><div class="icon">💡</div><div>
+Khi slot đổi chủ (thêm node, resharding, failover), node cũ trả lời <code>MOVED 8000 10.0.0.5:6379</code>. Client cluster-aware hiểu lời nhắn này, cập nhật slot map và gửi lại. Client "thường" không hiểu nên không dùng được với Cluster. <span class="extra-badge">Bổ sung</span>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Hash tag & hot slot"><span class="num">6</span>Hash tag <code>{...}</code> và hot slot</h2>
+<p>Ba key cùng của user 123: <code>profile:123</code>, <code>history:123</code>, <code>recommendation:123</code>. Redis băm <b>cả key</b>, nên chúng rơi vào ba slot khác nhau. Khi đó lệnh nhiều key báo lỗi:</p>
+<pre class="code"><span class="k">MGET</span> profile:123 history:123 recommendation:123
+<span class="c">(error) CROSSSLOT Keys in request don't hash to the same slot</span></pre>
+<p>Nếu key có cặp ngoặc <code>{...}</code>, Redis <b>chỉ băm phần bên trong ngoặc</b>. Đặt <code>profile:{123}</code>, <code>history:{123}</code>, <code>recommendation:{123}</code> thì cả ba đều băm <code>"123"</code> → cùng slot → <code>MGET</code> chạy được. Hash tag quan trọng với <code>MGET</code>, <code>MSET</code>, transaction, Lua script và mọi thao tác nhiều key cần nguyên tử.</p>
+
+<div class="widget" id="w_tag">
+  <div class="widget-head"><span class="widget-title">Không tag, tag theo user, tag cả module</span></div>
+  <p class="widget-hint">Bên trái: 3 key của user 123 và kết quả <code>MGET</code>. Bên phải: tải của 3 master khi có 3.000 user (9.000 key). Đổi cách đặt tên key để thấy đánh đổi.</p>
+</div>
 
 <div class="callout warn"><div class="icon">🔥</div><div>
-<p><b>Hot key và big key</b> là hai vấn đề vận hành hay gặp nhất. Một hot key (ví dụ trang chủ, một sản phẩm đang flash sale) dồn mọi request vào một node dù cluster có bao nhiêu node: chữa bằng cache cục bộ trong tiến trình ứng dụng (client-side caching) hoặc nhân bản key thành nhiều bản có hậu tố. Một big key làm chậm mọi lệnh chạm vào nó, làm lệch bộ nhớ giữa các node và làm việc chuyển slot bị kẹt: tìm bằng <code>redis-cli --bigkeys</code> hoặc <code>--memkeys</code>, rồi chia nhỏ.</p>
+<b>Đừng lạm dụng hash tag.</b> Đặt <code>{homepage}:profile:1</code>, <code>{homepage}:profile:2</code>… thì 10 triệu key cùng băm <code>"homepage"</code> → cùng một slot → cùng một master: <b>hot slot / hot node</b>. Cluster có nhiều master nhưng tải vẫn dồn vào một máy. Rule: <b>hash tag theo entity cần thao tác nhiều key</b> (<code>{profile_1}</code>), không hash tag cả application hay cả module.
 </div></div>
 
 <!-- ======================================================= -->
-<h2 id="lock"><span class="num">10</span>Khoá phân tán</h2>
-
-<p>Redis thường được dùng làm khoá giữa nhiều tiến trình, ví dụ để chỉ một worker xử lý đơn hàng 42. Cách đúng tối thiểu:</p>
-
-<pre class="code"><span class="c"># lấy khoá: chỉ đặt nếu chưa có (NX), tự hết hạn sau 30 giây (PX)</span>
-SET lock:order:42 &lt;token-ngẫu-nhiên&gt; NX PX 30000
-
-<span class="c"># nhả khoá: chỉ xoá nếu khoá vẫn là của mình, làm nguyên tử bằng Lua</span>
-EVAL "if redis.call('get', KEYS[1]) == ARGV[1] then
-        return redis.call('del', KEYS[1])
-      else return 0 end" 1 lock:order:42 &lt;token-ngẫu-nhiên&gt;</pre>
-
-<p>Hai chi tiết đều quan trọng. <b>TTL</b> để khoá không bị giữ mãi khi tiến trình giữ khoá chết. <b>Token ngẫu nhiên</b> để không xoá nhầm khoá của người khác: nếu mình chạy quá 30 giây, khoá đã hết hạn và người khác đã lấy, thì một lệnh <code>DEL</code> trần trụi sẽ xoá mất khoá của họ.</p>
-
-<h3 id="redlock">Redlock và những tranh cãi</h3>
-
-<p>Một Redis duy nhất là một điểm hỏng; còn dùng master và replica thì khoá có thể mất khi failover (replication bất đồng bộ). Antirez đề xuất <b>Redlock</b>: dùng $N = 5$ master độc lập, lấy khoá trên từng cái, coi là thành công nếu lấy được ở đa số ($\ge 3$) và tổng thời gian lấy còn nhỏ hơn TTL. Năm 2016, Martin Kleppmann chỉ ra rằng Redlock dựa vào giả định về thời gian: một tiến trình bị dừng vì GC hay bị swap đủ lâu sẽ tỉnh dậy và tưởng mình vẫn giữ khoá đã hết hạn, đồng hồ của các máy có thể nhảy. Cách chữa ông đề xuất là <b>fencing token</b>: mỗi lần cấp khoá kèm một số tăng dần, và hệ lưu trữ từ chối mọi lần ghi mang số cũ hơn số đã thấy. Antirez đã phản biện, và cuộc tranh luận chưa ngã ngũ hoàn toàn.</p>
-
-<div class="callout key"><div class="icon">🔑</div><div>
-<p>Cách chọn thực tế: nếu khoá chỉ để <b>tránh làm trùng việc</b> (thỉnh thoảng hai worker cùng chạy cũng không sao), một Redis với <code>SET NX PX</code> là đủ. Nếu khoá bảo vệ <b>tính đúng</b> (hai bên cùng chạy là hỏng dữ liệu), hãy dùng hệ có đồng thuận như etcd hay ZooKeeper kèm fencing token, hoặc tốt hơn nữa là để chính database đảm bảo bằng ràng buộc unique hay transaction.</p>
-</div></div>
-
-<!-- ======================================================= -->
-<h2 id="messaging"><span class="num">11</span>Pub/Sub và Streams</h2>
-
-<p><b>Pub/Sub</b> (<code>PUBLISH</code>, <code>SUBSCRIBE</code>) là "bắn rồi quên": tin nhắn được đẩy ngay cho các subscriber đang kết nối, không lưu lại. Subscriber mất kết nối một giây là mất tin của giây đó. Subscriber đọc chậm làm bộ đệm đầu ra phình lên cho tới khi chạm <code>client-output-buffer-limit pubsub</code> thì bị ngắt. Hợp với thông báo tức thời không cần bền (vô hiệu hoá cache cục bộ, cập nhật trạng thái trực tuyến). Từ 7.0 có <b>sharded Pub/Sub</b> (<code>SPUBLISH</code>) để tin nhắn chỉ đi trong một shard của cluster thay vì phát tới mọi node.</p>
-
-<p><b>Stream</b> (từ 5.0) là một log chỉ ghi thêm, rất giống một partition của Kafka nhưng nằm trong RAM:</p>
-
-<pre class="code"><span class="c"># ghi: ID tự sinh dạng &lt;mili giây&gt;-&lt;số thứ tự&gt;, giữ khoảng 100 nghìn bản ghi gần nhất</span>
-XADD orders MAXLEN ~ 100000 * item book qty 2
-
-<span class="c"># tạo consumer group đọc từ đầu</span>
-XGROUP CREATE orders email-svc 0
-
-<span class="c"># consumer c1 trong nhóm lấy tin mới chưa giao cho ai (&gt;)</span>
-XREADGROUP GROUP email-svc c1 COUNT 10 BLOCK 5000 STREAMS orders &gt;
-
-<span class="c"># xử lý xong thì xác nhận; chưa XACK thì tin còn nằm trong pending list (PEL)</span>
-XACK orders email-svc 1734600000123-0
-
-<span class="c"># consumer chết: chuyển các tin treo quá 60 giây sang c2</span>
-XAUTOCLAIM orders email-svc c2 60000 0</pre>
-
-<table class="t">
-<tr><th></th><th>Pub/Sub</th><th>Stream</th><th>Kafka</th></tr>
-<tr><td>Lưu tin</td><td class="n">Không</td><td class="y">Có, trong RAM (+ RDB/AOF)</td><td class="y">Có, trên đĩa, giữ lâu</td></tr>
-<tr><td>Đọc lại, consumer group</td><td class="n">Không</td><td class="y">Có, kèm ACK từng tin</td><td class="y">Có, theo offset</td></tr>
-<tr><td>Quy mô</td><td>Nhỏ, tức thời</td><td>Vừa: giới hạn bởi RAM, mỗi stream nằm trên một node</td><td>Rất lớn, chia partition</td></tr>
-</table>
-
-<!-- ======================================================= -->
-<h2 id="pipeline"><span class="num">12</span>Pipelining, transaction và Lua</h2>
-
-<p>Mỗi lệnh gửi rồi chờ trả lời tốn một lượt đi về (RTT) qua mạng. Với 100 lệnh và RTT 0,5 ms, chỉ riêng việc chờ mạng đã là 50 ms, trong khi Redis chỉ cần vài trăm micro giây để chạy cả 100 lệnh. <b>Pipelining</b> gửi liền một loạt lệnh rồi mới đọc các trả lời:</p>
-
-<div class="eq">$$T_{\text{seq}} = N\,(\text{RTT} + s), \qquad T_{\text{pipe}} \approx \text{RTT} + N\,s$$</div>
-
-<p>với $s$ là thời gian xử lý một lệnh. Thực tế còn lợi hơn công thức, vì gộp lệnh còn tiết kiệm lời gọi hệ thống <code>read()</code>/<code>write()</code> ở cả client lẫn server.</p>
-
-<div class="widget" id="w-pipe">
-  <div class="widget-head"><span class="widget-title">Tuần tự và pipeline</span></div>
-  <p class="widget-hint">So hai chế độ với cùng số lệnh. Đổi khoảng cách mạng sang "khác vùng" để thấy chạy tuần tự gần như chỉ là chờ đợi. Thời gian của hoạt hình không theo tỷ lệ; con số bên dưới mới là ước tính.</p>
-  <svg class="kf" viewBox="0 0 760 260"></svg>
-  <div class="controls">
-    <div class="seg" data-k="mode"><button data-v="seq" class="on">Tuần tự</button><button data-v="pipe">Pipeline</button></div>
-    <label class="rg">Số lệnh N <input type="range" min="1" max="20" value="8" data-k="n"><output></output></label>
-    <label class="rg">RTT <select data-k="rtt"><option value="0.05">cùng máy · 0,05 ms</option><option value="0.5" selected>cùng trung tâm dữ liệu · 0,5 ms</option><option value="40">khác vùng · 40 ms</option></select></label>
-  </div>
-  <div class="readout"></div>
+<h2 id="s7" data-toc="7. Master vs Replica"><span class="num">7</span>Đọc ở master hay replica?</h2>
+<p><b>Ghi luôn đi master</b> đang giữ slot. Master sao chép sang replica theo kiểu <b>bất đồng bộ</b> (async): master trả OK cho client trước, gửi sang replica sau. Vì vậy replica luôn có thể <b>chậm hơn master</b> một chút.</p>
+<div class="two">
+  <div class="pc pro"><b>🔴 READ → Master</b><ul><li>Luôn thấy dữ liệu mới nhất.</li><li>Đúng cho read-after-write.</li><li>Kiến trúc đơn giản.</li><li>Master gánh cả đọc lẫn ghi.</li></ul></div>
+  <div class="pc info"><b>🟢 READ → Replica</b><ul><li>Giảm tải đọc cho master, scale đọc.</li><li>Có replication lag.</li><li>Có thể đọc phải giá trị cũ (<b>stale read</b>).</li></ul></div>
 </div>
 
-<h3 id="multi">MULTI/EXEC, WATCH và Lua</h3>
+<div class="widget" id="w_lag">
+  <div class="widget-head"><span class="widget-title">Stale read trên dòng thời gian</span></div>
+  <p class="widget-hint">Lúc 0 ms app <code>SET recommendation:{123} = "A"</code> vào master. Kéo thời điểm đọc và độ trễ replication, chọn đọc từ đâu.</p>
+</div>
 
-<p><b>Pipeline không phải transaction</b>: các lệnh trong pipeline vẫn có thể bị lệnh của client khác chen vào giữa. Muốn một nhóm lệnh chạy liền một mạch, dùng <code>MULTI</code> … <code>EXEC</code>: các lệnh được xếp hàng rồi thực thi một lượt, không ai chen vào. Nhưng Redis <b>không rollback</b>: nếu một lệnh lỗi lúc chạy (ví dụ <code>INCR</code> trên một list), các lệnh khác vẫn được thực hiện. Muốn "đọc rồi ghi có điều kiện", thêm <code>WATCH key</code>: nếu key bị ai đó sửa trước <code>EXEC</code>, cả transaction bị huỷ và client thử lại (khoá lạc quan).</p>
-
-<pre class="code"><span class="c"># chuyển 10 điểm từ a sang b, huỷ nếu a bị sửa giữa chừng</span>
-WATCH points:a
-GET points:a            <span class="c"># ứng dụng kiểm tra đủ điểm</span>
-MULTI
-DECRBY points:a 10
-INCRBY points:b 10
-EXEC                    <span class="c"># trả về nil nếu points:a đã đổi → thử lại</span></pre>
-
-<p>Với logic phức tạp hơn, <b>script Lua</b> (<code>EVAL</code>, <code>EVALSHA</code>) chạy nguyên tử ngay trên server: không có lệnh nào chen vào trong lúc script chạy, và không tốn lượt đi về cho mỗi bước. Từ 7.0 có <b>Functions</b> (<code>FUNCTION LOAD</code>, <code>FCALL</code>): thư viện script được lưu cùng dữ liệu và nhân bản sang replica. Cái giá: script chạy lâu sẽ chặn cả server (mục 3), và trong cluster mọi key của một script phải cùng slot.</p>
-
-<!-- ======================================================= -->
-<h2 id="ops"><span class="num">13</span>Sổ tay: cấu hình và lệnh hay dùng</h2>
-
-<h3 id="config">Cấu hình nên biết</h3>
-
-<table class="t">
-<tr><th>Cấu hình</th><th>Mặc định</th><th>Ghi chú</th></tr>
-<tr><td><code>maxmemory</code></td><td>0 (không giới hạn)</td><td>Luôn đặt, chừa RAM cho fork, bộ đệm client và hệ điều hành</td></tr>
-<tr><td><code>maxmemory-policy</code></td><td><code>noeviction</code></td><td><code>allkeys-lru</code> hoặc <code>allkeys-lfu</code> cho cache</td></tr>
-<tr><td><code>maxmemory-samples</code></td><td>5</td><td>Tăng lên 10 cho LRU/LFU chính xác hơn, tốn thêm chút CPU</td></tr>
-<tr><td><code>appendonly</code> / <code>appendfsync</code></td><td><code>no</code> / <code>everysec</code></td><td>Bật AOF nếu không chấp nhận mất vài phút dữ liệu</td></tr>
-<tr><td><code>save</code></td><td><code>3600 1 300 100 60 10000</code></td><td><code>save ""</code> để tắt RDB</td></tr>
-<tr><td><code>repl-backlog-size</code></td><td>1 MB</td><td>Tăng theo công thức $B \ge w \cdot t_{\text{down}}$</td></tr>
-<tr><td><code>min-replicas-to-write</code></td><td>0</td><td>Đặt 1 để master bị cô lập ngừng nhận ghi</td></tr>
-<tr><td><code>io-threads</code></td><td>1</td><td>Chỉ tăng khi luồng chính bão hoà vì I/O</td></tr>
-<tr><td><code>lazyfree-lazy-eviction</code> và họ <code>lazyfree-*</code></td><td>tuỳ bản</td><td>Giải phóng bộ nhớ ở luồng nền khi xoá, eviction, hết hạn</td></tr>
-<tr><td><code>timeout</code>, <code>tcp-keepalive</code></td><td>0, 300</td><td>Dọn kết nối chết</td></tr>
-</table>
-
-<p>Ở mức hệ điều hành: <code>vm.overcommit_memory = 1</code>, tắt Transparent Huge Pages, tăng <code>net.core.somaxconn</code>. Về bảo mật: không bao giờ mở cổng 6379 ra Internet, bật ACL hoặc ít nhất <code>requirepass</code>, cân nhắc TLS.</p>
-
-<h3 id="commands">Lệnh chẩn đoán</h3>
-
-<pre class="code"><span class="c"># tổng quan: bộ nhớ, hit/miss, replication, persistence</span>
-INFO memory
-INFO stats              <span class="c"># keyspace_hits, keyspace_misses, evicted_keys, expired_keys</span>
-INFO replication        <span class="c"># role, master_repl_offset, độ trễ của replica</span>
-
-<span class="c"># lệnh chậm và độ trễ</span>
-SLOWLOG GET 10
-LATENCY DOCTOR
-
-<span class="c"># một key cụ thể</span>
-TYPE user:42
-OBJECT ENCODING user:42
-MEMORY USAGE user:42
-TTL session:abc
-
-<span class="c"># duyệt key an toàn thay cho KEYS *</span>
-SCAN 0 MATCH user:* COUNT 1000
-
-<span class="c"># xoá key lớn mà không chặn luồng chính</span>
-UNLINK big:set
-
-<span class="c"># từ dòng lệnh</span>
-redis-cli --bigkeys
-redis-cli --memkeys
-redis-cli --latency -h 10.0.0.1
-redis-cli --cluster check 10.0.0.1:6379
-redis-cli CLUSTER KEYSLOT "user:{1000}:profile"</pre>
-
-<h3 id="recipes">Vài công thức hay gặp</h3>
-
-<pre class="code"><span class="c"># cache-aside với TTL có jitter (giả mã)</span>
-v = GET product:42
-if v == nil:
-    v = db.query(...)
-    SET product:42 v EX (3600 + random(0, 600))
-
-<span class="c"># giới hạn tần suất: tối đa 100 request mỗi phút cho mỗi người dùng</span>
-INCR rate:user42:202612191530       <span class="c"># key theo phút</span>
-EXPIRE rate:user42:202612191530 60 NX
-
-<span class="c"># bảng xếp hạng</span>
-ZINCRBY leaderboard 50 alice
-ZREVRANGE leaderboard 0 9 WITHSCORES
-ZREVRANK leaderboard alice
-
-<span class="c"># session</span>
-HSET session:abc user_id 42 role admin
-EXPIRE session:abc 1800</pre>
+<p><b>Read-after-write</b> là chỗ dễ dính nhất: user sửa dữ liệu, API ghi master và trả "thành công", user bấm refresh, API đọc replica chưa kịp nhận bản mới → "Tôi vừa sửa xong mà sao vẫn cũ?". Workflow nào cần <b>ghi xong đọc ngay phải thấy giá trị mới</b> thì đọc từ master.</p>
+<div class="scroll"><table class="t">
+<tr><th>Đọc từ master</th><th>Đọc từ replica có thể OK</th></tr>
+<tr><td>Session / Auth<br>User state vừa cập nhật<br>Counter quan trọng<br>Payment, trạng thái quan trọng</td><td>Homepage cache<br>Recommendation<br>Content metadata<br>Cache lớn chỉ đọc</td></tr>
+</table></div>
+<pre class="code"><span class="c">// go-redis: cho phép route lệnh đọc sang replica (mặc định: mọi thứ đi master)</span>
+redis.NewClusterClient(&amp;redis.ClusterOptions{
+    Addrs:          []<span class="k">string</span>{<span class="s">"redis-1:6379"</span>, <span class="s">"redis-2:6379"</span>, <span class="s">"redis-3:6379"</span>},
+    ReadOnly:       <span class="k">true</span>,  <span class="c">// cho đọc từ replica</span>
+    RouteByLatency: <span class="k">true</span>,  <span class="c">// chọn node (master/replica) có độ trễ thấp nhất</span>
+})</pre>
+<p class="small muted">Hai tùy chọn <code>ReadOnly</code>/<code>RouteByLatency</code> là <span class="extra-badge" style="margin:0">Bổ sung</span>. Chúng áp cho cả client; data cần nhất quán thì dùng một client riêng chỉ đọc master.</p>
 
 <!-- ======================================================= -->
-<h2 id="whennot"><span class="num">14</span>Khi nào không nên dùng Redis</h2>
+<h2 id="s8" data-toc="8. Failover"><span class="num">8</span>Failover: khi master chết</h2>
+<p>Master B (slot 5461–10922) chết. Cluster <b>promote</b> replica B1 lên làm master mới. Điểm quan trọng: <b>slot vẫn còn nguyên, chỉ đổi chủ</b> từ B sang B1. Client cập nhật slot map rồi route tiếp tới master mới.</p>
 
-<ul>
-<li><b>Dữ liệu lớn hơn RAM nhiều lần</b> và phần lớn là dữ liệu nguội. Trả tiền RAM cho dữ liệu hiếm khi đọc là lãng phí; database trên đĩa với cache trang của nó làm việc này rẻ hơn.</li>
-<li><b>Cần độ bền và transaction ACID thật sự</b>: tiền, đơn hàng, sổ sách. Replication bất đồng bộ và <code>everysec</code> nghĩa là có thể mất các lần ghi đã xác nhận. Để Redis làm cache hoặc bộ đệm, còn nguồn sự thật nằm ở database.</li>
-<li><b>Truy vấn phức tạp</b>: join, lọc theo nhiều điều kiện, tổng hợp trên hàng triệu dòng. Redis chỉ tra theo key (chức năng tìm kiếm của Redis 8 giúp được một phần, nhưng không thay được SQL). Phân tích dữ liệu lớn thì dùng kho cột như ClickHouse.</li>
-<li><b>Giá trị rất lớn</b> (file, ảnh, video vài MB): làm nghẽn mạng và luồng chính. Để chúng ở object storage, Redis chỉ giữ đường dẫn.</li>
-<li><b>Hàng đợi bền khối lượng lớn, giữ lâu</b>: Kafka hợp hơn Stream của Redis.</li>
-<li><b>Khoá đảm bảo tính đúng</b>: xem mục 10.</li>
-<li><b>Hệ thống nhỏ, database còn thừa sức</b>: thêm cache là thêm một nơi để dữ liệu lệch nhau. Hãy đo trước, thêm cache sau.</li>
-</ul>
+<div class="widget" id="w_fail">
+  <div class="widget-head"><span class="widget-title">Failover từng bước</span></div>
+  <p class="widget-hint">Theo dõi request tới key ở slot 8000 và bảng slot map của client ở góc trái dưới.</p>
+</div>
 
-<div class="callout ok"><div class="icon">✅</div><div>
-<p><b>Tóm lại</b>, Redis nhanh vì bốn lựa chọn thiết kế: dữ liệu nằm trong RAM, một luồng thực thi với I/O multiplexing, cấu trúc dữ liệu tự đổi encoding theo kích thước, và những thuật toán xấp xỉ đủ tốt (LRU lấy mẫu, bộ đếm LFU logarit, xoá key hết hạn bằng lấy mẫu) thay cho những thuật toán chính xác nhưng đắt. Các tính năng còn lại, RDB/AOF, replication, Sentinel, Cluster, đều được thiết kế quanh việc giữ nguyên bốn điều đó.</p>
+<div class="callout warn"><div class="icon">⚠️</div><div>
+Vì replication là async, lệnh ghi master B đã trả OK nhưng <b>chưa kịp sang B1</b> sẽ mất sau failover. Trong lúc chờ phát hiện và bầu chọn (cỡ vài giây, tùy <code>cluster-node-timeout</code>), các key của shard đó lỗi. API nên chịu được khoảng gián đoạn ngắn này: timeout nhỏ, retry ít, có fallback về database. <span class="extra-badge">Bổ sung</span>
 </div></div>
 
 <!-- ======================================================= -->
-<h2 id="references">Tài liệu tham khảo</h2>
-<ol class="refs">
-<li>Redis Documentation: redis.io/docs, các phần <em>Data types</em>, <em>Persistence</em>, <em>Replication</em>, <em>Sentinel</em>, <em>Cluster specification</em>, <em>Key eviction</em>, <em>Pipelining</em>, <em>Transactions</em>, <em>Distributed locks</em>. (Mục 3–12.)</li>
-<li>File cấu hình mẫu <code>redis.conf</code> trong mã nguồn Redis, các ghi chú về <code>maxmemory-policy</code>, <code>lfu-log-factor</code>, <code>appendfsync</code>, <code>io-threads</code>. (Mục 3, 5, 6, 13.)</li>
-<li>Mã nguồn Redis: <code>ae.c</code>, <code>dict.c</code>, <code>t_zset.c</code>, <code>listpack.c</code>, <code>evict.c</code>, <code>expire.c</code>, <code>replication.c</code>, <code>cluster.c</code>, <code>crc16.c</code>. (Mục 3–8.)</li>
-<li>S. Sanfilippo, các bài viết trên blog antirez.com về lịch sử Redis, LRU xấp xỉ và LFU, và “Is Redlock safe?”, 2016. (Mục 1, 5, 10.)</li>
-<li>W. Pugh, “Skip Lists: A Probabilistic Alternative to Balanced Trees”, <em>Communications of the ACM</em>, 1990. (Mục 4.)</li>
-<li>P. Flajolet, É. Fusy, O. Gandouet, F. Meunier, “HyperLogLog: the analysis of a near-optimal cardinality estimation algorithm”, 2007. (Mục 4.)</li>
-<li>A. Vattani, F. Chierichetti, K. Lowenstein, “Optimal Probabilistic Cache Stampede Prevention”, <em>VLDB</em>, 2015. (Mục 9.)</li>
-<li>B. H. Bloom, “Space/Time Trade-offs in Hash Coding with Allowable Errors”, <em>Communications of the ACM</em>, 1970. (Mục 9.)</li>
-<li>M. Kleppmann, “How to do distributed locking”, 2016. (Mục 10.)</li>
-<li>Valkey Project (Linux Foundation): valkey.io. Thông báo giấy phép của Redis năm 2024 và bản phát hành Redis 8.0 năm 2025. (Mục 1.)</li>
+<h2 id="s9" data-toc="9. Connection pool"><span class="num">9</span>Connection pool</h2>
+<p>Config mẫu của một Go API dùng Redis Cluster (baseline tham khảo, giá trị thật phải tune theo QPS, latency, số pod và workload):</p>
+<pre class="code">redis.NewClusterClient(&amp;redis.ClusterOptions{
+    Addrs: []<span class="k">string</span>{<span class="s">"redis-1:6379"</span>, <span class="s">"redis-2:6379"</span>, <span class="s">"redis-3:6379"</span>},
+
+    <span class="c">// Connection Pool</span>
+    PoolSize:     <span class="n">100</span>,
+    MinIdleConns: <span class="n">10</span>,
+    PoolTimeout:  <span class="n">1</span> * time.Second,
+
+    <span class="c">// Timeout</span>
+    DialTimeout:  <span class="n">1</span> * time.Second,
+    ReadTimeout:  <span class="n">500</span> * time.Millisecond,
+    WriteTimeout: <span class="n">500</span> * time.Millisecond,
+
+    <span class="c">// Retry</span>
+    MaxRetries:      <span class="n">2</span>,
+    MinRetryBackoff: <span class="n">50</span> * time.Millisecond,
+    MaxRetryBackoff: <span class="n">300</span> * time.Millisecond,
+
+    <span class="c">// Connection lifecycle</span>
+    ConnMaxIdleTime: <span class="n">5</span> * time.Minute,
+})</pre>
+<div class="scroll"><table class="t">
+<tr><th>Config</th><th>Nghĩa</th></tr>
+<tr><td><code>PoolSize</code></td><td>Số connection tối đa trong pool, tính <b>trên từng process/pod</b>, không phải toàn hệ thống.</td></tr>
+<tr><td><code>MinIdleConns</code></td><td>Giữ sẵn vài connection rảnh để request không phải tạo connection mới (giảm latency).</td></tr>
+<tr><td><code>PoolTimeout</code></td><td>Mọi connection đều bận thì request <b>chờ</b> tối đa bấy lâu; hết giờ mà vẫn không có → lỗi.</td></tr>
+</table></div>
+<div class="formula"><span class="a">Tổng connection</span> ≈ <span class="b">số pod</span> × <span class="c">PoolSize</span> &nbsp;·&nbsp; 20 pod × 100 = 2000</div>
+
+<div class="widget" id="w_pool">
+  <div class="widget-head"><span class="widget-title">Pool của một pod, và tổng cả hệ thống</span></div>
+  <p class="widget-hint">Mỗi ô là một connection trong pool của <b>một pod</b> (cam = đang bận). Tăng latency của Redis để thấy connection bị giữ lâu hơn, pool cạn và request phải chờ tới <code>PoolTimeout</code>. Tăng số pod để xem tổng connection dồn lên Redis.</p>
+</div>
+
+<div class="callout idea"><div class="icon">🧠</div><div>
+Số connection cần dùng ≈ <b>số request/giây × thời gian mỗi lệnh giữ connection</b> (định luật Little). 5.000 lệnh/s × 2 ms = 10 connection. Redis chậm lên 30 ms thì cần 150: pool 100 cạn ngay. Vì vậy <b>PoolTimeout liên tục</b> có thể là do PoolSize quá nhỏ, <b>hoặc do Redis chậm</b> làm connection bị giữ lâu. Đừng tăng PoolSize một cách mù quáng. <span class="extra-badge">Bổ sung</span>
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s10" data-toc="10. Timeout & retry"><span class="num">10</span>Timeout, retry và retry storm</h2>
+<div class="scroll"><table class="t">
+<tr><th>Config</th><th>Giới hạn thời gian cho</th></tr>
+<tr><td><code>DialTimeout</code></td><td>Thiết lập connection mới. Network/DNS/node lỗi thì đừng chờ lâu.</td></tr>
+<tr><td><code>ReadTimeout</code></td><td>Chờ Redis trả lời sau khi gửi lệnh. API realtime nên đặt thấp để <b>fail fast</b>.</td></tr>
+<tr><td><code>WriteTimeout</code></td><td>Ghi lệnh vào connection. Network có vấn đề thì không treo vô hạn.</td></tr>
+<tr><td><code>MaxRetries</code> + backoff</td><td>Lỗi thoáng qua (transient) → đợi 50 ms… rồi thử lại, tối đa vài lần.</td></tr>
+</table></div>
+<p>Retry hữu ích với lỗi thoáng qua, nhưng khi Redis <b>đang quá tải</b> thì mỗi lần retry lại đổ thêm traffic vào: timeout → retry → Redis càng tải → càng timeout → càng retry… Đó là <b>retry storm</b>. Ví dụ <code>MaxRetries = 10</code>, <code>ReadTimeout = 2s</code>: một request có thể treo tới 22 giây mà vẫn lỗi.</p>
+
+<div class="widget" id="w_retry">
+  <div class="widget-head"><span class="widget-title">Retry storm</span></div>
+  <p class="widget-hint">Traffic thật cố định 1.000 lệnh/s. Chuyển Redis sang <b>Chậm</b> (năng lực giảm còn 900 lệnh/s), rồi thử MaxRetries = 0, 2, 10. Đường xanh = tải thực tế Redis phải nhận, vạch đỏ = năng lực.</p>
+</div>
+
+<div class="callout key"><div class="icon">⏱️</div><div>
+API latency-sensitive nên chọn <b>timeout nhỏ + ít retry</b> thay vì timeout lớn + nhiều retry. Thời gian chờ xấu nhất của một request ≈ <code>(MaxRetries + 1) × ReadTimeout + tổng backoff</code>. Với config mẫu: 3 × 500 ms + ~0,6 s ≈ 2,1 s.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s11" data-toc="11. Chọn kiến trúc & rule"><span class="num">11</span>Chọn kiến trúc và các rule cần nhớ</h2>
+<div class="widget" id="w_choose">
+  <div class="widget-head"><span class="widget-title">Mình nên dùng kiến trúc nào?</span></div>
+  <p class="widget-hint">Chọn nhu cầu gần nhất với hệ thống của bạn (theo rule of thumb trong ghi chú Notion).</p>
+</div>
+
+<h3 id="rules" data-toc="10 rule">10 rule khi API dùng Redis Cluster</h3>
+<ol class="steps">
+<li><b>16384 slot:</b> key → CRC16 → % 16384 → slot → master.</li>
+<li><b>Hash tag</b> quyết định phần nào của key được băm.</li>
+<li>Các key <b>cùng hash tag → cùng slot</b>: dùng được MGET, MSET, transaction, Lua.</li>
+<li><b>Không lạm dụng hash tag</b>: <code>{homepage}:user1</code>… dồn hết vào một hot node.</li>
+<li><b>Write → Master.</b></li>
+<li><b>Read Master</b> khi cần nhất quán, nhất là read-after-write.</li>
+<li><b>Read Replica</b> khi chấp nhận stale data để giảm tải master.</li>
+<li><b>PoolSize tính theo pod:</b> tổng ≈ số pod × PoolSize.</li>
+<li><b>API realtime fail fast:</b> timeout nhỏ + retry giới hạn.</li>
+<li>Redis có vấn đề thì <b>kiểm tra cả client lẫn cluster</b>.</li>
 </ol>
+<div class="two">
+  <div class="pc info"><b>🔌 Phía client</b><ul><li>PoolSize, MinIdleConns, PoolTimeout</li><li>DialTimeout, ReadTimeout, WriteTimeout</li><li>MaxRetries, RetryBackoff</li></ul></div>
+  <div class="pc cause"><b>🧩 Phía cluster</b><ul><li>Phân bố slot, hot slot, hot key</li><li>Tải master, replica lag</li><li>Failover, network, topology</li></ul></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="12. Tự kiểm tra"><span class="num">12</span>Tự kiểm tra</h2>
+<details><summary>Redis chạy lệnh trên một luồng. Vì sao vẫn nhanh, và điều gì làm nó chậm?</summary><p>Dữ liệu trong RAM nên mỗi lệnh chỉ tốn micro giây, không khóa, một vòng lặp sự kiện phục vụ nhiều kết nối. Nhưng <b>một lệnh chậm</b> (<code>KEYS *</code>, thao tác trên key khổng lồ) chặn tất cả client khác.</p></details>
+<details><summary>Cần HA tự động, dữ liệu vừa một máy, dùng cho session. Chọn kiến trúc nào?</summary><p><b>Sentinel</b> (hoặc Managed nếu không muốn vận hành). Master–Slave thì failover phải làm tay; Cluster thì chưa cần sharding.</p></details>
+<details><summary><code>MGET profile:123 history:123</code> trên Cluster báo <code>CROSSSLOT</code>. Sửa thế nào?</summary><p>Đặt hash tag theo entity: <code>profile:{123}</code>, <code>history:{123}</code>. Cả hai băm <code>"123"</code> nên vào cùng slot.</p></details>
+<details><summary>Hai key rơi vào hai slot khác nhau nhưng cùng một master. MGET có chạy không?</summary><p><b>Không.</b> Điều kiện là <b>cùng slot</b>, không phải cùng node. Slot có thể bị chuyển sang node khác bất cứ lúc nào.</p></details>
+<details><summary>User đổi avatar xong refresh vẫn thấy avatar cũ, dù API báo thành công. Nghi ngờ gì?</summary><p><b>Stale read</b>: API ghi master nhưng đọc replica, replica chưa nhận bản mới (replication async). Case read-after-write này nên đọc từ master.</p></details>
+<details><summary>30 pod, PoolSize = 200. Redis có thể phải giữ bao nhiêu connection?</summary><p>Tối đa ≈ 30 × 200 = <b>6.000</b> connection, chưa tính các service khác. Scale pod thì tổng connection tăng theo.</p></details>
+<details><summary>Redis đang quá tải. Tăng <code>MaxRetries</code> từ 2 lên 10 có giúp không?</summary><p><b>Không</b>, thường còn tệ hơn: mỗi retry là thêm traffic vào một Redis đang quá tải → <b>retry storm</b>, và request của user chờ lâu hơn rồi vẫn lỗi.</p></details>
+
+<!-- ======================================================= -->
+<h2 id="s13" data-toc="13. Tóm tắt"><span class="num">13</span>Tóm tắt</h2>
+<div class="summary">
+<h3>8 điều cần nhớ</h3>
+<ol style="margin:0;padding-left:20px">
+<li>Redis = key–value <b>trong RAM</b>, chạy lệnh trên <b>một luồng</b>: rất nhanh, nhưng sợ lệnh chậm.</li>
+<li>Cache thì <b>luôn có TTL</b>, đặt tên key có quy ước, theo dõi memory và eviction.</li>
+<li>Standalone → Master–Slave → <b>Sentinel</b> (HA) → <b>Cluster</b> (HA + sharding) → Managed (không phải vận hành).</li>
+<li>Cluster: <code>CRC16(key) % 16384</code> → slot → master; client giữ slot map.</li>
+<li><b>Hash tag</b> <code>{...}</code> gom key của <b>một entity</b> vào cùng slot; tag cả module → hot node.</li>
+<li><b>Write → master</b>; read master khi cần nhất quán, read replica khi chấp nhận stale.</li>
+<li>Failover: replica được promote, <b>slot giữ nguyên, chỉ đổi chủ</b>; có thể mất vài lệnh ghi cuối.</li>
+<li>Tổng connection ≈ <b>pod × PoolSize</b>; API realtime: <b>timeout nhỏ + ít retry</b> để tránh retry storm.</li>
+</ol>
+</div>
+<div class="callout ok"><div class="icon">🎯</div><div>
+<b>Nếu chỉ nhớ một câu:</b> Redis Cluster dùng 16384 hash slot để chia dữ liệu; hash tag <code>{...}</code> gom các key cần thao tác chung vào một slot; ghi đi master, còn đọc thì đi master để ưu tiên nhất quán hoặc replica để ưu tiên scale đọc và chấp nhận dữ liệu cũ.
+</div></div>
 
 <footer class="page">
-Hàm CRC16 và quy tắc hash tag trong mô phỏng cluster đã được đối chiếu với giá trị kiểm thử của Redis (CRC16 của "123456789" là 0x31C3, slot của "foo" là 12182). Các mô phỏng khác là mô hình đơn giản hoá để nhìn thấy cơ chế, thời gian được thu nhỏ, không phải số đo hiệu năng.
+Nguồn: ghi chú Notion <b>Technical / Database / Redis</b> (Overview, Config Redis Client) ·
+<a href="https://redis.io/docs/latest/">Redis Documentation</a> ·
+<a href="https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/">Redis Cluster specification</a> ·
+<a href="https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/">Redis Sentinel</a> ·
+<a href="https://redis.uptrace.dev/guide/go-redis-cluster.html">go-redis Cluster</a>.
+Hình và widget được vẽ bằng code; số liệu trong mô phỏng là minh họa.
 </footer>
 
 </div></main>

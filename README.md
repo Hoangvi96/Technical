@@ -38,7 +38,7 @@ assets/
         notes.css              style chung cho bài kiểu ghi chú
   js/   theme.js               chọn giao diện, watermark công thức theo từng bài (data-wm)
         catalog.js             danh sách bài: nguồn dữ liệu duy nhất cho trang mục lục
-        notes.js               tiện ích canvas + dòng thời gian cho bài kiểu ghi chú (Kafka, ClickHouse, Trino)
+        notes.js               tiện ích canvas + dòng thời gian cho bài kiểu ghi chú (các bài trong Database)
         home.js                dựng trang mục lục, tìm kiếm, lọc tag
         mml.js                 mục lục tự động, KaTeX, thanh tiến độ
         kit.js                 tiện ích SVG dùng chung (E, A, Pool, loop, Flyers, ctl, …) → window.Kit
