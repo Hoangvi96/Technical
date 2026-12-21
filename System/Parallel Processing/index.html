@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="parallel" data-page="parallel">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Parallel Processing · Tuần tự, Async, Thread, Process</title>
+<meta name="description" content="Parallel processing trong Python: lịch sử, concurrency và parallelism, I/O-bound và CPU-bound, async và event loop, thread, process, GIL, định luật Amdahl, race condition, mẫu code hay dùng. Có mô phỏng tương tác.">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=41">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=40"></script>
+<script defer src="parallel.js?v=1"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>Parallel Processing</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · System · Concurrency</p>
+  <h1>Parallel Processing: tuần tự, async, thread hay process?</h1>
+  <p class="lead">Cùng là "làm nhiều việc một lúc" nhưng có bốn cách rất khác nhau. Chọn đúng thì chương trình nhanh gấp nhiều lần; chọn sai thì chậm như cũ, thậm chí chậm hơn. Bài này giúp bạn biết <b>khi nào dùng cách nào</b> và <b>vì sao</b>, với ví dụ bằng Python.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">⏳ Chờ I/O → async / thread</span> · <span class="b">🔥 Tính toán nặng → process</span> · <span class="c">🐍 Nhớ GIL</span></div>
+  <div class="flow">
+    <span class="box">🐢 Tuần tự</span><span class="arr anim">→</span>
+    <span class="box">🔀 Async (1 thread, xen kẽ khi chờ)</span><span class="arr anim">→</span>
+    <span class="box">🧵 Thread (nhiều luồng, chung bộ nhớ)</span><span class="arr anim">→</span>
+    <span class="box k">🏭 Process (nhiều tiến trình, nhiều core)</span>
+  </div>
+</div>
+
+<div class="callout tip"><div class="icon">🕹️</div><div>
+<b>Cách học:</b> bài có nhiều widget. Widget động thì cứ để chạy và đổi tham số; widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì nên bấm từng bước và đọc dòng giải thích ngay bên dưới hình. Phần có nhãn <span class="extra-badge" style="margin:0">Bổ sung</span> là kiến thức thêm ngoài ghi chú Notion gốc (<i>Parallel processing</i>, <i>Async</i>). Thời gian trong mọi mô phỏng là minh họa.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="history" data-toc="0. Lịch sử"><span class="num">0</span>Lịch sử: từ một CPU chia thời gian tới Python không GIL <span class="extra-badge">Bổ sung</span></h2>
+<p>Ý tưởng "làm nhiều việc cùng lúc" có trước cả máy tính cá nhân. Những năm 1960, một chiếc máy tính lớn phục vụ nhiều người bằng cách <b>chuyển qua lại thật nhanh</b> giữa các chương trình: đó là concurrency trên một CPU. Các nhà khoa học như Dijkstra và Hoare sớm nhận ra cái giá của việc nhiều chương trình dùng chung dữ liệu, và đặt ra semaphore, monitor, CSP.</p>
+<p>Suốt hàng chục năm sau đó, CPU nhanh lên mỗi năm nên phần mềm tuần tự cứ thế nhanh theo. Python chọn một khoá toàn cục (<b>GIL</b>) cho trình thông dịch đơn giản, gần như miễn phí vì máy chỉ có một CPU. Khoảng năm 2005, xung nhịp ngừng tăng và CPU bắt đầu có nhiều nhân. Muốn nhanh hơn thì phải chạy song song, và GIL trở thành vấn đề Python mất gần 20 năm để gỡ.</p>
+<div class="widget" id="w-history">
+  <div class="widget-head"><span class="widget-title">Dòng thời gian: concurrency, parallelism và Python</span></div>
+  <p class="widget-hint">Bấm vào từng mốc, hoặc bấm ▶ để tự chạy. Màu cho biết dòng: tím là phần cứng và hệ điều hành, xanh dương là lý thuyết và các ngôn ngữ khác, cam là Python.</p>
+  <svg class="kf" viewBox="0 0 760 210"></svg>
+  <div class="controls">
+    <button class="btn primary" data-a="play">▶ Tự chạy</button>
+    <button class="btn" data-a="prev">← Trước</button>
+    <button class="btn" data-a="next">Sau →</button>
+  </div>
+  <div class="readout"></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Concurrency vs Parallelism"><span class="num">1</span>Concurrency và Parallelism khác nhau thế nào?</h2>
+<p>Hai từ này hay bị dùng lẫn, nhưng nghĩa khác nhau:</p>
+<div class="two">
+  <div class="pc info"><b>🔀 Concurrency (đồng thời)</b><ul><li><b>Xử lý</b> nhiều việc trong cùng một khoảng thời gian</li><li>Có thể chỉ có <b>1 người làm</b>, nhưng xen kẽ: việc A đang chờ thì làm việc B</li><li>Là chuyện <b>cấu trúc chương trình</b></li></ul></div>
+  <div class="pc pro"><b>⚡ Parallelism (song song)</b><ul><li><b>Thực thi</b> nhiều việc tại <b>cùng một thời điểm</b></li><li>Cần <b>nhiều người làm</b> thật sự (nhiều CPU core)</li><li>Là chuyện <b>phần cứng chạy</b></li></ul></div>
+</div>
+<div class="widget">
+  <div class="widget-head"><span class="widget-title">Một đầu bếp xen kẽ vs ba đầu bếp cùng nấu</span></div>
+  <p class="widget-hint">Ba món A, B, C. Mỗi món có lúc <b>phải làm tay</b> (ô xanh) và lúc <b>chỉ chờ</b> (ô cam: chờ nước sôi, chờ lò). Đổi chế độ và để ý tổng thời gian.</p>
+  <div id="a_cp"></div>
+</div>
+<div class="callout key"><div class="icon">🔑</div><div>
+<b>Câu nhớ:</b> Concurrency là <b>nhiều việc đang dở dang cùng lúc</b>; Parallelism là <b>nhiều việc đang được làm cùng lúc</b>. Có thể concurrent mà không parallel (async trên 1 thread), có thể parallel mà ít concurrent (4 core cùng tính 4 khối ma trận). Async giúp khi việc <b>chủ yếu là chờ</b>; parallel giúp khi việc <b>chủ yếu là làm</b>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. CPU-bound vs I/O-bound"><span class="num">2</span>Câu hỏi đầu tiên: việc của bạn đang <i>chờ</i> hay đang <i>làm</i>? <span class="extra-badge">Bổ sung</span></h2>
+<div class="cards">
+  <div class="card"><div class="ic">⏳</div><b>I/O-bound</b><span class="muted">Thời gian đi vào chờ mạng, đĩa, database, API trả lời. CPU gần như rảnh.</span></div>
+  <div class="card"><div class="ic">🔥</div><b>CPU-bound</b><span class="muted">CPU tính toán liên tục: xử lý ảnh, nén, mã hoá, vòng lặp Python nặng.</span></div>
+</div>
+<div class="scroll"><table class="t">
+<tr><th></th><th>⏳ I/O-bound</th><th>🔥 CPU-bound</th></tr>
+<tr><td>Thời gian đi đâu</td><td>Chờ mạng, đĩa, database, API trả lời</td><td>CPU tính toán liên tục</td></tr>
+<tr><td>Ví dụ</td><td>Gọi 1000 API, đọc file, query DB, crawl web, gửi Kafka</td><td>Xử lý ảnh, nén, mã hoá, parse JSON khổng lồ, train/infer model trên CPU, vòng lặp Python nặng</td></tr>
+<tr><td>Dấu hiệu</td><td>CPU gần như rảnh (<code>top</code> thấy 5%) mà chương trình vẫn chậm</td><td>Một core chạy 100%, các core khác rảnh</td></tr>
+<tr><td>Thuốc</td><td><b>async</b> hoặc <b>thread</b>: tận dụng lúc chờ</td><td><b>process</b> (hoặc thư viện C/NumPy, hoặc Python 3.14t): dùng nhiều core</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Bốn cách"><span class="num">3</span>Bốn cách "làm nhiều việc"</h2>
+
+<h3 id="seq" data-toc="🐢 Tuần tự">🐢 Tuần tự</h3>
+<p>Hàm bình thường: làm xong việc này mới làm việc kia. 1 thread, 1 core. Dễ hiểu nhất, dễ debug nhất, và là mốc để so sánh.</p>
+<pre class="code"><span class="k">for</span> url <span class="k">in</span> urls:
+    data = download(url)      <span class="c"># chờ 1 giây, CPU ngồi chơi</span>
+    save(data)</pre>
+
+<h3 id="async" data-toc="🔀 Async & event loop">🔀 Async: <code>async</code> / <code>await</code> và event loop</h3>
+<p>Một thread duy nhất, nhưng khi một coroutine gặp <code>await</code> (đang chờ I/O) nó <b>nhường</b> cho coroutine khác chạy. Người điều phối là <b>event loop</b>: bộ điều phối trung tâm, liên tục <b>lắng nghe, sắp xếp, thực thi</b> các tác vụ bất đồng bộ (coroutine, I/O, timer…).</p>
+<div class="callout idea"><div class="icon">🍽️</div><div>
+<b>Nhân hoá:</b> bạn là <b>quản lý nhà hàng</b>, có 10 đầu bếp (coroutine). Mỗi đầu bếp nấu món của mình nhưng thỉnh thoảng phải <b>chờ nước sôi, chờ lò nướng, chờ nguyên liệu</b> (I/O wait). Khi một đầu bếp đang chờ, bạn <b>giao việc khác</b>, không để ai rảnh. Bạn xoay vòng qua từng người: ai xong, ai rảnh, ai đang chờ. 👉 Bạn chính là <b>event loop</b>.
+</div></div>
+<ol class="steps">
+<li>▶ Event loop <b>chạy</b> một coroutine (<code>async def</code>).</li>
+<li>⏸ Coroutine gặp <code>await</code> → <b>tạm dừng</b>, trả quyền cho event loop.</li>
+<li>🔀 Event loop <b>chuyển</b> sang coroutine khác đang sẵn sàng.</li>
+<li>📬 Dữ liệu I/O về → event loop <b>quay lại</b> chạy tiếp coroutine kia đúng chỗ đã dừng.</li>
+</ol>
+<p>Nhờ vậy một thread duy nhất có thể xử lý <b>hàng nghìn</b> tác vụ chờ I/O cùng lúc mà không cần nhiều thread.</p>
+<div class="widget">
+  <div class="widget-head"><span class="widget-title">Event loop điều phối 3 coroutine</span></div>
+  <p class="widget-hint">Mỗi coroutine: làm 0.5s → <b>chờ I/O 2s</b> → làm 0.5s. Sau đó đổi sang <code>time.sleep(2)</code> (gọi hàm <b>blocking</b> bên trong <code>async def</code>) để thấy event loop bị "đóng băng".</p>
+  <div id="a_loop"></div>
+</div>
+<pre class="code"><span class="k">import</span> asyncio
+
+<span class="k">async def</span> fetch(i):
+    <span class="k">await</span> asyncio.sleep(<span class="n">2</span>)          <span class="c"># ✅ nhường event loop trong lúc chờ</span>
+    <span class="k">return</span> i
+
+<span class="k">async def</span> main():
+    results = <span class="k">await</span> asyncio.gather(*(fetch(i) <span class="k">for</span> i <span class="k">in</span> range(<span class="n">100</span>)))
+    print(len(results))                <span class="c"># 100 việc, ~2 giây chứ không phải 200 giây</span>
+
+asyncio.run(main())</pre>
+<div class="callout warn"><div class="icon">🧊</div><div>
+<b>Bẫy lớn nhất của async:</b> gọi hàm <b>blocking</b> (<code>time.sleep</code>, <code>requests.get</code>, driver DB đồng bộ, vòng lặp tính toán dài) bên trong <code>async def</code>. Hàm đó không có <code>await</code> nên không nhường, <b>cả event loop đứng im</b>, mọi coroutine khác phải chờ. Cách sửa: dùng thư viện async (<code>aiohttp</code>, <code>httpx.AsyncClient</code>, <code>asyncpg</code>…), hoặc đẩy hàm blocking ra thread bằng <code>await asyncio.to_thread(f, x)</code> / <code>loop.run_in_executor(...)</code>.
+</div></div>
+
+<h3 id="thread" data-toc="🧵 Thread">🧵 Thread: <code>ThreadPoolExecutor</code></h3>
+<p>Nhiều luồng trong <b>cùng một tiến trình</b>, dùng <b>chung bộ nhớ</b>. Hệ điều hành tự chia thời gian cho các luồng (không cần <code>await</code>), nên dùng được với thư viện đồng bộ bình thường như <code>requests</code>.</p>
+<pre class="code"><span class="k">from</span> concurrent.futures <span class="k">import</span> ThreadPoolExecutor
+<span class="k">import</span> requests
+
+<span class="k">with</span> ThreadPoolExecutor(max_workers=<span class="n">16</span>) <span class="k">as</span> ex:
+    pages = list(ex.map(<span class="k">lambda</span> u: requests.get(u, timeout=<span class="n">10</span>).text, urls))</pre>
+
+<h3 id="process" data-toc="🏭 Process">🏭 Process: <code>ProcessPoolExecutor</code></h3>
+<p>Nhiều <b>tiến trình độc lập</b>, mỗi tiến trình có trình thông dịch Python và bộ nhớ riêng, chạy trên <b>nhiều CPU core thật sự</b>. Đây là cách chắc chắn để tính toán song song bằng Python thuần.</p>
+<pre class="code"><span class="k">from</span> concurrent.futures <span class="k">import</span> ProcessPoolExecutor
+
+<span class="k">def</span> heavy(n):                       <span class="c"># phải là hàm top-level để pickle được</span>
+    <span class="k">return</span> sum(i * i <span class="k">for</span> i <span class="k">in</span> range(n))
+
+<span class="k">if</span> __name__ == <span class="s">"__main__"</span>:           <span class="c"># bắt buộc trên macOS/Windows (start method "spawn")</span>
+    <span class="k">with</span> ProcessPoolExecutor() <span class="k">as</span> ex:  <span class="c"># mặc định = số core</span>
+        results = list(ex.map(heavy, [<span class="n">10</span>**<span class="n">7</span>] * <span class="n">8</span>, chunksize=<span class="n">1</span>))</pre>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. GIL"><span class="num">4</span>GIL: vì sao thread Python không tính song song được? <span class="extra-badge">Bổ sung</span></h2>
+<p>CPython (bản Python thường dùng) có <b>GIL – Global Interpreter Lock</b>: một khoá đảm bảo <b>tại mỗi thời điểm chỉ một thread được chạy bytecode Python</b>. Các thread vẫn thay nhau chạy (mỗi lượt vài mili giây), nhưng không bao giờ hai thread cùng tính toán Python trên hai core.</p>
+<div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Thread có nhanh hơn tuần tự không?</th></tr>
+<tr><td>Chờ I/O (mạng, đĩa, <code>time.sleep</code>)</td><td>✅ <b>Có</b>. Thread đang chờ I/O <b>nhả GIL</b>, thread khác chạy.</td></tr>
+<tr><td>Gọi thư viện C nhả GIL (NumPy, hashlib, zlib, Pillow…)</td><td>✅ <b>Thường có</b>: phần chạy trong C không cần GIL.</td></tr>
+<tr><td>Vòng lặp Python thuần tính toán</td><td>❌ <b>Không</b>, thậm chí hơi chậm hơn vì tốn công chuyển qua lại.</td></tr>
+<tr><td>Python <b>3.14t</b> (bản free-threaded, không GIL)</td><td>✅ <b>Có</b>, thread tính song song thật trên nhiều core.</td></tr>
+</table></div>
+<div class="callout info"><div class="icon">🆕</div><div>
+<b>Python 3.14 (10/2025):</b> bản <b>free-threaded</b> (không GIL) đã được hỗ trợ chính thức theo PEP 779, nhưng <b>chưa phải mặc định</b>: phải cài riêng và chạy bằng <code>python3.14t</code>. Không phải thư viện C nào cũng đã tương thích. Python 3.14 cũng thêm <code>concurrent.futures.InterpreterPoolExecutor</code>: nhiều trình thông dịch con trong cùng một tiến trình, mỗi cái có GIL riêng, nhẹ hơn process.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Ví dụ f(x) + g(x)"><span class="num">5</span>Ví dụ trong ghi chú: <code>f(x) + g(x)</code> chạy song song</h2>
+<pre class="code"><span class="k">import</span> asyncio
+<span class="k">import</span> time
+
+<span class="k">def</span> f(x):
+    time.sleep(<span class="n">2</span>)
+    <span class="k">return</span> x**<span class="n">2</span>
+
+<span class="k">def</span> g(x):
+    time.sleep(<span class="n">3</span>)
+    <span class="k">return</span> x**<span class="n">3</span>
+
+<span class="k">async def</span> h(x):
+    loop = asyncio.get_running_loop()
+    <span class="c"># Chạy f(x) và g(x) song song trong thread pool</span>
+    f_task = loop.run_in_executor(<span class="k">None</span>, f, x)
+    g_task = loop.run_in_executor(<span class="k">None</span>, g, x)
+
+    f_val, g_val = <span class="k">await</span> asyncio.gather(f_task, g_task)
+    <span class="k">return</span> f_val + g_val
+
+<span class="k">if</span> __name__ == <span class="s">"__main__"</span>:
+    <span class="k">async def</span> main():
+        start = time.perf_counter()
+        result = <span class="k">await</span> h(<span class="n">2</span>)
+        elapsed = time.perf_counter() - start
+        print(f<span class="s">"Kết quả: {result}"</span>)
+        print(f<span class="s">"Thời gian chạy: {elapsed:.2f} giây"</span>)
+
+    asyncio.run(main())
+
+<span class="c"># Kết quả: 12</span>
+<span class="c"># Thời gian chạy: 3.01 giây</span></pre>
+<ul>
+<li><code>run_in_executor(None, f, x)</code> chạy <code>f(x)</code> trong <b>thread pool mặc định</b>, không chặn event loop.</li>
+<li><code>asyncio.gather()</code> chờ cả hai cùng lúc.</li>
+<li><code>f</code> ngủ 2 giây, <code>g</code> ngủ 3 giây → tổng ≈ <b>3 giây</b> (lấy cái lâu nhất), không phải 5.</li>
+</ul>
+<div class="formula">T(gather) ≈ <span class="b">max</span>(t<sub>f</sub>, t<sub>g</sub>) &nbsp; chứ không phải &nbsp; t<sub>f</sub> + t<sub>g</sub></div>
+<div class="widget">
+  <div class="widget-head"><span class="widget-title">Nếu f và g không ngủ mà tính toán thật thì sao?</span></div>
+  <p class="widget-hint">Ví dụ gốc dùng <code>time.sleep</code> (chờ, nhả GIL). Đổi sang phiên bản <b>CPU-bound</b> (vòng lặp tính toán 2s và 3s) để thấy thread pool không còn cứu được nữa.</p>
+  <div id="a_fg"></div>
+</div>
+<div class="callout tip"><div class="icon">✍️</div><div>
+Từ Python 3.9 có cách viết gọn hơn cho cùng ý tưởng: <code>f_val, g_val = await asyncio.gather(asyncio.to_thread(f, x), asyncio.to_thread(g, x))</code> <span class="extra-badge">Bổ sung</span>. Muốn chạy bằng process: tạo <code>ProcessPoolExecutor()</code> rồi truyền vào <code>loop.run_in_executor(pool, f, x)</code> thay cho <code>None</code>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. So sánh các kiểu"><span class="num">6</span>So sánh các kiểu</h2>
+
+<h3 id="table" data-toc="Bảng so sánh">Bảng so sánh</h3>
+<p>Bảng trong ghi chú Notion, chỉnh lại dòng Thread cho chính xác với CPython:</p>
+<div class="scroll"><table class="t">
+<tr><th>Mức độ</th><th>Cách làm</th><th>Cơ chế</th><th>Số thread / core</th><th>Song song thật sự?</th></tr>
+<tr><td>🐢 Tuần tự</td><td>Hàm bình thường</td><td>Chạy liên tục</td><td>1</td><td>❌</td></tr>
+<tr><td>🔀 Async</td><td><code>async/await</code></td><td>Xen kẽ khi chờ I/O</td><td>1</td><td>⚠️ Song song về logic, CPU thì không</td></tr>
+<tr><td>🧵 Thread</td><td><code>ThreadPoolExecutor</code></td><td>Nhiều luồng chung bộ nhớ</td><td>Nhiều thread, <b>1 GIL</b></td><td>⚠️ Có khi chờ I/O hoặc chạy C nhả GIL; <b>không</b> với code Python tính toán (trừ Python 3.14t)</td></tr>
+<tr><td>🏭 Process</td><td><code>ProcessPoolExecutor</code></td><td>Nhiều tiến trình độc lập</td><td>Nhiều process, nhiều core</td><td>✅</td></tr>
+</table></div>
+
+<h3 id="race" data-toc="Đua thử 4 kiểu">Đua thử 4 kiểu trên cùng một bài toán</h3>
+<div class="widget">
+  <div class="widget-head"><span class="widget-title">8 tác vụ, 4 cách chạy</span></div>
+  <p class="widget-hint">Chọn loại tác vụ, số core máy và số worker. Mỗi hàng ngang là <b>một tác vụ</b>; vạch xám mảnh = đang xếp hàng chờ worker rảnh. <span style="color:var(--k0)">■</span> CPU đang chạy · <span style="color:var(--orange)">■</span> chờ I/O · <span style="color:var(--red)">■</span> chờ GIL/CPU (sọc xanh-đỏ = các thread thay nhau giữ GIL) · <span style="color:var(--purple)">■</span> khởi động process.</p>
+  <div id="a_race"></div>
+</div>
+
+<h3 id="detail" data-toc="So sánh chi tiết">So sánh chi tiết</h3>
+<div class="scroll"><table class="t">
+<tr><th></th><th>🔀 Async</th><th>🧵 Thread</th><th>🏭 Process</th></tr>
+<tr><td>Hợp nhất với</td><td>Rất nhiều I/O (hàng nghìn kết nối)</td><td>I/O vừa phải, thư viện đồng bộ</td><td>Tính toán nặng</td></tr>
+<tr><td>Chi phí tạo</td><td>Rất rẻ (vài KB / coroutine)</td><td>Vừa (stack ~ vài MB/thread)</td><td>Đắt (cả trình thông dịch, chục MB, khởi động chậm)</td></tr>
+<tr><td>Số lượng hợp lý</td><td>Hàng nghìn → chục nghìn</td><td>Hàng chục → vài trăm</td><td>≈ số core</td></tr>
+<tr><td>Chia sẻ dữ liệu</td><td>Dễ, 1 thread nên ít race condition</td><td>Chung bộ nhớ: tiện nhưng <b>phải khoá</b> (Lock)</td><td>Không chung: dữ liệu phải <b>pickle</b> qua lại (tốn thời gian)</td></tr>
+<tr><td>Ai quyết định chuyển việc</td><td>Code (tại <code>await</code>)</td><td>Hệ điều hành (bất kỳ lúc nào)</td><td>Hệ điều hành</td></tr>
+<tr><td>Một cái lỗi/treo</td><td>Code blocking làm treo cả loop</td><td>Có thể làm hỏng dữ liệu chung</td><td>Cô lập, process khác không sao</td></tr>
+<tr><td>Đòi hỏi thư viện</td><td>Phải là thư viện async</td><td>Thư viện bình thường</td><td>Hàm và dữ liệu phải pickle được</td></tr>
+</table></div>
+
+<h3 id="amdahl" data-toc="Thêm core có nhanh mãi?">Thêm core có nhanh mãi không? Định luật Amdahl <span class="extra-badge">Bổ sung</span></h3>
+<p>Gần như chương trình nào cũng có một phần <b>bắt buộc chạy tuần tự</b>: đọc input, khởi động process, gộp kết quả. Gọi <b>p</b> là tỷ lệ thời gian chia được cho nhiều core. Với <b>n</b> core, phần song song co lại còn p/n, còn phần tuần tự (1 − p) giữ nguyên:</p>
+<div class="formula">Nhanh hơn S(n) = 1 / ( <span class="a">(1 − p)</span> + <span class="b">p / n</span> ) &nbsp; → &nbsp; trần = 1 / (1 − p)</div>
+<div class="widget">
+  <div class="widget-head"><span class="widget-title">Đường cong Amdahl</span></div>
+  <p class="widget-hint">Kéo <b>p</b> và <b>n</b>. Đường đứt là tăng tốc lý tưởng (×n); các đường mờ là p = 50%, 90%, 95%, 99% để so sánh. Thanh bên phải cho thấy phần tuần tự (đỏ) không hề co lại.</p>
+  <div id="a_amdahl"></div>
+</div>
+<div class="callout idea"><div class="icon">🎯</div><div>
+Chỉ cần 10% chương trình là tuần tự thì có 1000 core cũng không nhanh quá <b>10 lần</b>. Vì vậy trước khi thêm worker, hãy tìm và cắt phần tuần tự: gửi đường dẫn thay vì dữ liệu lớn, tái sử dụng pool thay vì tạo mới mỗi lần, gộp kết quả theo lô.
+</div></div>
+
+<h3 id="choose" data-toc="Chọn cái nào?">Chọn cái nào?</h3>
+<div class="widget">
+  <div class="widget-head"><span class="widget-title">Trả lời 3 câu hỏi</span></div>
+  <p class="widget-hint">Bấm câu trả lời phù hợp với bài toán của bạn.</p>
+  <div id="a_choose"></div>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Race condition"><span class="num">7</span>Cái giá của chia sẻ bộ nhớ: race condition <span class="extra-badge">Bổ sung</span></h2>
+<p><code>counter += 1</code> nhìn như một lệnh nhưng thực ra là ba bước: <b>đọc</b> giá trị → <b>cộng</b> 1 → <b>ghi</b> lại. Hai thread chen nhau giữa các bước là mất một lần cộng. GIL <b>không</b> bảo vệ bạn khỏi chuyện này (GIL có thể chuyển thread giữa các bước).</p>
+<div class="widget">
+  <div class="widget-head"><span class="widget-title">Hai thread cùng cộng counter</span></div>
+  <p class="widget-hint">Bấm từng bước. Rồi bật <code>with lock:</code> để thấy khoá giữ ba bước liền nhau.</p>
+  <div id="a_lock"></div>
+</div>
+<pre class="code"><span class="k">import</span> threading
+counter = <span class="n">0</span>
+lock = threading.Lock()
+
+<span class="k">def</span> work():
+    <span class="k">global</span> counter
+    <span class="k">for</span> _ <span class="k">in</span> range(<span class="n">100_000</span>):
+        <span class="k">with</span> lock:            <span class="c"># bỏ dòng này đi, kết quả có thể &lt; 200 000</span>
+            counter += <span class="n">1</span></pre>
+<div class="callout ok"><div class="icon">🛡️</div><div>
+<b>Cách tránh tốt nhất: đừng chia sẻ.</b> Mỗi worker trả kết quả riêng qua <code>executor.map</code> / <code>Future</code>, hoặc gửi qua <code>queue.Queue</code>, rồi gộp ở thread chính. Async ít gặp chuyện này hơn vì chỉ chuyển việc tại <code>await</code>, nhưng một chuỗi "đọc → <code>await</code> → ghi" vẫn có thể bị chen (dùng <code>asyncio.Lock</code>).
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Mẫu code hay dùng"><span class="num">8</span>Mẫu code hay dùng <span class="extra-badge">Bổ sung</span></h2>
+
+<h3 id="sem" data-toc="Giới hạn số request async">Async: giới hạn số request cùng lúc</h3>
+<pre class="code"><span class="k">import</span> asyncio, httpx
+
+<span class="k">async def</span> fetch(client, sem, url):
+    <span class="k">async with</span> sem:                              <span class="c"># tối đa 20 request cùng lúc</span>
+        r = <span class="k">await</span> client.get(url, timeout=<span class="n">10</span>)
+        <span class="k">return</span> r.status_code
+
+<span class="k">async def</span> main(urls):
+    sem = asyncio.Semaphore(<span class="n">20</span>)
+    <span class="k">async with</span> httpx.AsyncClient() <span class="k">as</span> client:
+        <span class="k">return await</span> asyncio.gather(*(fetch(client, sem, u) <span class="k">for</span> u <span class="k">in</span> urls),
+                                    return_exceptions=<span class="k">True</span>)   <span class="c"># 1 URL lỗi không làm hỏng cả mẻ</span></pre>
+
+<h3 id="ascompleted" data-toc="Lấy kết quả ngay khi xong">Thread/Process: lấy kết quả ngay khi từng việc xong</h3>
+<pre class="code"><span class="k">from</span> concurrent.futures <span class="k">import</span> ProcessPoolExecutor, as_completed
+
+<span class="k">with</span> ProcessPoolExecutor(max_workers=<span class="n">8</span>) <span class="k">as</span> ex:
+    futures = {ex.submit(heavy, n): n <span class="k">for</span> n <span class="k">in</span> jobs}
+    <span class="k">for</span> fut <span class="k">in</span> as_completed(futures):           <span class="c"># việc nào xong trước trả trước</span>
+        n = futures[fut]
+        <span class="k">try</span>:
+            print(n, fut.result())
+        <span class="k">except</span> Exception <span class="k">as</span> e:
+            print(<span class="s">"lỗi"</span>, n, e)</pre>
+
+<h3 id="mix" data-toc="Kết hợp async + process">Kết hợp: async điều phối, process tính toán</h3>
+<pre class="code"><span class="k">import</span> asyncio
+<span class="k">from</span> concurrent.futures <span class="k">import</span> ProcessPoolExecutor
+
+<span class="k">async def</span> pipeline(urls):
+    loop = asyncio.get_running_loop()
+    <span class="k">with</span> ProcessPoolExecutor() <span class="k">as</span> pool:
+        raws = <span class="k">await</span> asyncio.gather(*(download(u) <span class="k">for</span> u <span class="k">in</span> urls))       <span class="c"># I/O: async</span>
+        <span class="k">return await</span> asyncio.gather(*(loop.run_in_executor(pool, parse, r)    <span class="c"># CPU: process</span>
+                                      <span class="k">for</span> r <span class="k">in</span> raws))</pre>
+<div class="flow"><span class="box">🌐 URLs</span><span class="arr anim">→</span><span class="box">🔀 asyncio: tải song song (I/O)</span><span class="arr anim">→</span><span class="box k">🏭 Process pool: parse (CPU)</span><span class="arr anim">→</span><span class="box">📦 Kết quả</span></div>
+<div class="callout warn"><div class="icon">📦</div><div>
+<b>Lưu ý với process:</b> mọi tham số và kết quả đều phải <b>pickle</b> rồi gửi qua tiến trình khác. Gửi DataFrame 2 GB cho mỗi worker thì thời gian copy có thể lớn hơn thời gian tính. Hãy gửi <b>đường dẫn file / khoảng chỉ số</b> để worker tự đọc, gộp việc nhỏ bằng <code>chunksize</code>, và không dùng <code>lambda</code> hay hàm lồng trong hàm (không pickle được).
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ngoài Python"><span class="num">9</span>Ngoài Python thì sao? <span class="extra-badge">Bổ sung</span></h2>
+<div class="scroll"><table class="t">
+<tr><th>Ngôn ngữ</th><th>Mô hình</th><th>Ghi chú</th></tr>
+<tr><td>🐹 Go</td><td><b>Goroutine</b> + channel</td><td>Viết như code tuần tự, runtime tự xen kẽ khi chờ I/O <b>và</b> chạy song song trên nhiều core (không có GIL). Một chương trình có thể chạy hàng trăm nghìn goroutine. Xem bài <a href="../../Golang/">Golang</a>.</td></tr>
+<tr><td>🟨 Node.js</td><td>Event loop 1 thread (giống asyncio)</td><td>Rất mạnh cho I/O; tính toán nặng thì dùng <code>worker_threads</code>.</td></tr>
+<tr><td>☕ Java / C#</td><td>Thread thật, không có GIL</td><td>Java 21 có <b>virtual thread</b>: nhẹ như coroutine mà viết như code đồng bộ.</td></tr>
+<tr><td>🦀 Rust</td><td>Thread + <code>async</code> (tokio)</td><td>Compiler chặn race condition ngay lúc biên dịch.</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>1 đầu bếp nấu 3 món, món A đang chờ nước sôi thì chuyển sang thái rau cho món B. Đó là concurrency hay parallelism?</summary><p><b>Concurrency</b>: nhiều việc dở dang, nhưng chỉ có một người làm tại mỗi thời điểm.</p></details>
+<details><summary>Cần gọi 5.000 API, mỗi cái mất 300 ms chờ server. Chọn gì?</summary><p><b>Async</b> (kèm <code>Semaphore</code> giới hạn số kết nối) hoặc thread pool. Việc chủ yếu là chờ, CPU rảnh.</p></details>
+<details><summary>Cần resize 10.000 ảnh bằng code Python thuần trên máy 8 core. Thread pool 8 worker có nhanh gấp ~8 lần không?</summary><p><b>Không</b> với CPython thường: GIL chỉ cho một thread chạy Python tại một thời điểm. Dùng <b>ProcessPoolExecutor</b> (≈ 8 lần, trừ chi phí khởi động và pickle). Nếu thư viện resize viết bằng C và nhả GIL (như Pillow ở nhiều thao tác) thì thread vẫn có thể giúp.</p></details>
+<details><summary>Trong <code>async def</code> gọi <code>time.sleep(2)</code>. Chuyện gì xảy ra với 99 coroutine khác?</summary><p>Tất cả <b>đứng chờ</b> 2 giây: <code>time.sleep</code> chặn cả thread, mà event loop chỉ có một thread. Phải dùng <code>await asyncio.sleep(2)</code>.</p></details>
+<details><summary>Ví dụ Notion: f ngủ 2s, g ngủ 3s, chạy bằng <code>run_in_executor</code> + <code>gather</code>. Bao lâu? Nếu f, g là vòng lặp tính toán thì sao?</summary><p>Ngủ: ≈ <b>3 giây</b> (cái lâu nhất). Tính toán trong thread pool: ≈ <b>5 giây</b> vì GIL. Đổi sang process pool: lại ≈ 3 giây (cộng chút chi phí khởi động).</p></details>
+<details><summary>Chương trình có 20% phần tuần tự. Chạy trên 16 core thì nhanh hơn bao nhiêu? Tối đa bao nhiêu?</summary><p>S = 1 / (0,2 + 0,8/16) = 1 / 0,25 = <b>×4</b>. Tối đa 1 / 0,2 = <b>×5</b>, dù có bao nhiêu core.</p></details>
+<details><summary>Hai thread cùng chạy <code>counter += 1</code> 100.000 lần. Kết quả luôn là 200.000?</summary><p><b>Không chắc.</b> Đọc–cộng–ghi có thể bị chen giữa chừng → mất lần cộng. Dùng <code>threading.Lock</code>, hoặc tốt hơn là không chia sẻ biến.</p></details>
+<details><summary>Vì sao code dùng ProcessPoolExecutor trên Mac phải đặt trong <code>if __name__ == "__main__":</code>?</summary><p>macOS dùng cách khởi động <b>spawn</b>: mỗi process con <b>import lại</b> file chính. Không có điều kiện đó thì process con lại tạo pool mới → lặp vô hạn / lỗi.</p></details>
+
+<div class="summary">
+<h3>8 điều cần nhớ</h3>
+<ol style="margin:0;padding-left:20px">
+<li><b>Concurrency</b> = nhiều việc dở dang cùng lúc; <b>parallelism</b> = nhiều việc được làm cùng lúc (cần nhiều core).</li>
+<li>Hỏi trước: việc của mình đang <b>chờ</b> (I/O-bound) hay đang <b>làm</b> (CPU-bound)?</li>
+<li><b>Async</b>: 1 thread, event loop xen kẽ tại <code>await</code>; tuyệt đối không gọi hàm blocking bên trong.</li>
+<li><b>Thread</b>: dễ dùng với thư viện đồng bộ, tốt cho I/O; bị <b>GIL</b> chặn với tính toán Python thuần (trừ 3.14t).</li>
+<li><b>Process</b>: song song thật trên nhiều core, đổi lại tốn khởi động và phải pickle dữ liệu.</li>
+<li><code>gather</code> nhiều việc chờ → tổng thời gian ≈ việc <b>lâu nhất</b>, không phải tổng.</li>
+<li><b>Amdahl</b>: phần tuần tự quyết định trần tăng tốc; cắt nó trước khi thêm core.</li>
+<li>Chia sẻ bộ nhớ giữa thread → nguy cơ <b>race condition</b>; ưu tiên trả kết quả thay vì sửa biến chung.</li>
+</ol>
+</div>
+
+<footer class="page">
+Nguồn: ghi chú Notion <i>Technical / System / Parallel processing</i> (Parallel processing, Async) ·
+<a href="https://docs.python.org/3/library/asyncio.html">asyncio</a> ·
+<a href="https://docs.python.org/3/library/concurrent.futures.html">concurrent.futures</a> ·
+<a href="https://docs.python.org/3/whatsnew/3.14.html">What's new in Python 3.14</a> ·
+<a href="https://peps.python.org/pep-0779/">PEP 779</a> ·
+<a href="https://peps.python.org/pep-0703/">PEP 703</a>.
+Hình và widget được vẽ bằng code; thời gian trong mô phỏng là minh họa.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>

@@ -32,6 +32,7 @@
     clickhouse: ["ENGINE = MergeTree", "index_granularity = 8192", "ORDER BY (CounterID, EventDate)", "CODEC(DoubleDelta, ZSTD)", "σ ≈ 1.04 / √m", "uniqCombined(UserID)", "avgState → avgMerge", "PARTITION BY toYYYYMM(d)", "SELECT count() FROM hits", "Δ²t = 0"],
     scylla: ["token = murmur3(pk)", "R + W > RF", "QUORUM = ⌊RF/2⌋ + 1", "p = (1 − e^{−kn/m})^{k}", "PRIMARY KEY ((pk), ck)", "1 shard = 1 core", "gc_grace_seconds = 864000", "CONSISTENCY LOCAL_QUORUM", "commitlog → memtable → SSTable", "RF = 3"],
     postgres: ["xmin < xid < xmax", "VACUUM (VERBOSE)", "USING gin (doc jsonb_path_ops)", "EXPLAIN (ANALYZE, BUFFERS)", "WAL → standby", "shared_buffers", "page = 8 KB", "doc @> '{\"a\":1}'", "PARTITION BY RANGE", "n_dead_tup"],
+    elastic: ["score = Σ IDF · tf·(k₁+1) / (tf + k₁·(…))", "IDF = ln(1 + (N − n + 0.5)/(n + 0.5))", "running → run", "run → [1, 2]", "\"type\": \"keyword\"", "refresh_interval: 1s", "number_of_shards: 3", "_score", "GET /_analyze", "bool { must, filter }"],
     mysql: ["ENGINE=InnoDB", "PRIMARY KEY (id)", "EXPLAIN SELECT …", "REPEATABLE READ", "binlog → relay log", "innodb_buffer_pool_size", "page = 16 KB", "next-key lock", "GTID", "utf8mb4"],
     mssql: ["CREATE CLUSTERED INDEX", "INCLUDE (cols)", "page = 8 KB", "BACKUP LOG … ", "RESTORE … STOPAT", "READ_COMMITTED_SNAPSHOT", "Index Seek vs Scan", "LSN", "Always On AG", "BEGIN TRAN … COMMIT"],
     mongo: ["{ _id: ObjectId(…) }", "ESR: Equality → Sort → Range", "w: \"majority\"", "match → group → sort", "majority = ⌊n/2⌋ + 1", "BSON ≤ 16 MB", "IXSCAN ≫ COLLSCAN", "shardKey: { userId: \"hashed\" }", "oplog: { op: \"u\", ts, t, o2: { _id } }", "checkpoint mỗi 60 s"],
@@ -40,6 +41,8 @@
       "cos θ = a·b / ‖a‖‖b‖", "granule = 8192 rows", "go f()", "ch <- v", "lag = LEO − committed"],
     trino: ["SELECT … FROM mongodb.shop.orders", "JOIN postgresql.public.users", "EXPLAIN (TYPE DISTRIBUTED)", "coordinator → workers", "split → task → stage", "nextUri", "dynamic filtering", "BROADCAST vs PARTITIONED", "hash(key) mod N", "catalog.schema.table"],
     complexity: ["f(n) ≤ c·g(n), ∀n ≥ n₀", "T(n) = 2T(n/2) + n", "O(n log n)", "log₂ 10⁶ ≈ 20", "1 + 2 + 4 + … + n < 2n", "Θ(n^{log_b a})", "O(1) < O(log n) < O(n)", "n! ≈ √(2πn)(n/e)^{n}", "10^{8} ops/s", "φ^{n}, φ ≈ 1,618"],
+    parallel: ["S(n) = 1 / ((1 − p) + p/n)", "await asyncio.gather(*tasks)", "ProcessPoolExecutor()", "T ≈ max(t_f, t_g)", "with lock: counter += 1", "python3.14t", "asyncio.to_thread(f, x)", "I/O-bound vs CPU-bound", "if __name__ == \"__main__\":", "GIL"],
+    harness: ["agent = model + harness", "while stop_reason == \"tool_use\"", "context ≤ window", "tool_use → tool_result", "think → act → observe", "max_steps = 20", "allow · ask · deny", "history → summary", "{\"name\": \"read_file\"}", "MCP · hooks · skills"],
     golang: ["go f()", "ch <- v", "v := <-ch", "G · M · P", "GOMAXPROCS = NumCPU", "select { case <-ctx.Done() }", "wg.Wait()", "go mod tidy", "stack ≈ 2 KB → grows", "make(chan T, n)"],
   };
   const SLOTS = [[110, 150, -6, 36], [1080, 120, 4, 44], [960, 430, -3, 32], [150, 640, 3, 34], [1080, 790, -5, 34],

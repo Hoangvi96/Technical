@@ -16,6 +16,8 @@ Các bài giải thích kỹ thuật bằng tiếng Việt, mỗi bài là một
 | [MongoDB](Database/MongoDB/) | mô hình document, WiredTiger, index và quy tắc ESR, aggregation, replica set, sharding |
 | [Milvus](Database/Milvus/) | embedding, độ đo, IVF, PQ, HNSW, hybrid search, kiến trúc, mức nhất quán |
 | [Độ phức tạp thuật toán](Algorithm/Complexity/) | đếm bước, Big-O/Ω/Θ, các lớp tăng trưởng, đọc từ code, đệ quy và định lý Master, amortized, bộ nhớ, chọn thuật toán từ n |
+| [Parallel Processing](System/Parallel%20Processing/) | concurrency vs parallelism, I/O-bound và CPU-bound, async/event loop, thread, process, GIL, Amdahl, race condition |
+| [Agent Harness](GenAI/Harness/) | vòng lặp agent, gọi công cụ, context window, trí nhớ, quyền hạn và sandbox, prompt injection, sub-agent, hooks, skills, MCP |
 | [Golang](Golang/) | goroutine, channel, bộ lập lịch, đồng thời vs song song, go mod |
 
 ## Xem trên máy
@@ -48,6 +50,7 @@ index.html                     trang mục lục
 Database/<Tên>/                index.html + <tên>.css + <tên>.js của từng bài
 Algorithm/<Tên>/               các bài thuật toán, cùng cấu trúc
 Golang/
+GenAI/<Tên>/                  các bài về AI tạo sinh, cùng cấu trúc
 ```
 
 ## Thêm một bài mới

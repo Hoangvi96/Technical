@@ -2,7 +2,7 @@
    Danh sách bài — nguồn dữ liệu duy nhất cho trang mục lục (index.html).
    Thêm bài mới: thêm một mục vào đúng nhóm bên dưới.
      path   : đường dẫn thư mục bài, tính từ gốc repo, kết thúc bằng "/"
-     thumb  : kiểu hình nhỏ trên thẻ (log, loop, columns, ring, doc, vector, fanin, btree, table, versions, lanes, curves)
+     thumb  : kiểu hình nhỏ trên thẻ (log, loop, columns, ring, doc, vector, fanin, btree, table, versions, magnify, lanes, curves)
      color  : biến màu CSS làm điểm nhấn của thẻ
      added  : ngày đưa bài lên (YYYY-MM-DD)
    ========================================================== */
@@ -67,6 +67,12 @@ window.CATALOG = [
         tags: ["document", "NoSQL", "sharding"], sections: 13, sims: 10, added: "2026-12-19",
       },
       {
+        path: "Database/Elasticsearch/", name: "Elasticsearch", thumb: "magnify", color: "var(--gold)",
+        title: "Tìm chữ trong hàng triệu tài liệu, xếp theo độ liên quan",
+        desc: "Lịch sử từ Lucene, pipeline full-text search, text analysis, inverted index, BM25, mapping, shard và replica, refresh và segment.",
+        tags: ["search", "full-text", "Lucene"], sections: 13, sims: 10, added: "2026-12-22",
+      },
+      {
         path: "Database/Milvus/", name: "Milvus", thumb: "vector", color: "var(--c1)",
         title: "Tìm theo ý nghĩa trong hàng tỷ vector",
         desc: "Lịch sử, embedding và độ đo, ANN, index IVF và HNSW, kiến trúc, segment và flush, consistency level, tune recall và latency.",
@@ -84,6 +90,32 @@ window.CATALOG = [
         title: "Dữ liệu gấp đôi thì chương trình chậm đi bao nhiêu?",
         desc: "Đếm bước thay vì bấm giờ, Big-O, Ω, Θ, các lớp từ O(1) tới O(n!), đọc độ phức tạp từ code, cây đệ quy và định lý Master, tốt nhất và xấu nhất, amortized, bộ nhớ, chọn thuật toán từ n.",
         tags: ["Big-O", "algorithm", "complexity"], sections: 12, sims: 10, added: "2026-12-21",
+      },
+    ],
+  },
+  {
+    id: "system",
+    title: "Hệ thống",
+    desc: "Cách chương trình dùng CPU, bộ nhớ và thời gian chờ: bắt đầu từ ví dụ đời thường, rồi tới mô phỏng và code chạy được.",
+    items: [
+      {
+        path: "System/Parallel Processing/", name: "Parallel Processing", thumb: "lanes", color: "var(--c2)",
+        title: "Tuần tự, async, thread hay process?",
+        desc: "Lịch sử, concurrency và parallelism, I/O-bound và CPU-bound, event loop, GIL, ví dụ f(x) + g(x), đua 4 kiểu, định luật Amdahl, race condition, mẫu code Python.",
+        tags: ["concurrency", "asyncio", "GIL"], sections: 11, sims: 8, added: "2026-12-21",
+      },
+    ],
+  },
+  {
+    id: "genai",
+    title: "AI tạo sinh (GenAI)",
+    desc: "Mô hình ngôn ngữ và những gì bao quanh nó, giải thích từ hình ảnh đời thường, đủ dễ cho học sinh cấp 3.",
+    items: [
+      {
+        path: "GenAI/Harness/", name: "Agent Harness", thumb: "loop", color: "var(--c4)",
+        title: "Bộ yên cương biến bộ não AI thành người làm việc",
+        desc: "Lịch sử, model trần thiếu gì, vòng lặp agent, gọi công cụ, context window và context engineering, trí nhớ, quyền hạn và sandbox, prompt injection, sub-agent, hooks, skills, MCP, harness mini bằng Python.",
+        tags: ["agent", "LLM", "tool use"], sections: 17, sims: 8, added: "2026-12-21",
       },
     ],
   },

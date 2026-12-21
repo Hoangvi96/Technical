@@ -50,6 +50,9 @@
     versions: () => [0, 1, 2].map(i => `<rect x="${18 + i * 14}" y="${16 + i * 22}" width="76" height="18" rx="4" fill="var(--k)" opacity="${[.25, .5, 1][i]}"/>` +
       (i < 2 ? `<path d="M${56 + i * 14} ${34 + i * 22}v4" stroke="var(--k)" stroke-width="2" opacity=".6"/>` : "")).join("") +
       `<text x="66" y="94" text-anchor="middle" font-family="var(--mono)" font-size="9" fill="var(--muted)">xmin · xmax</text>`,
+    // kính lúp trên các dòng chữ (inverted index)
+    magnify: () => [0, 1, 2, 3, 4].map(r => `<rect x="14" y="${14 + r * 15}" width="${[70, 52, 78, 44, 64][r]}" height="7" rx="3" fill="var(--muted)" opacity=".3"/>`).join("") +
+      `<rect x="34" y="29" width="30" height="7" rx="3" fill="var(--k)"/><circle cx="84" cy="54" r="20" fill="none" stroke="var(--k)" stroke-width="5"/><path d="M98 68L118 88" stroke="var(--k)" stroke-width="7" stroke-linecap="round"/>`,
     // cây B-tree: gốc, nhánh, lá
     btree: () => `<rect x="50" y="10" width="32" height="16" rx="4" fill="var(--k)"/>` +
       [22, 66, 110].map(x => `<path d="M66 26L${x} 46" stroke="var(--k)" stroke-width="2" opacity=".6"/><rect x="${x - 16}" y="46" width="32" height="14" rx="4" fill="var(--k)" opacity=".55"/>`).join("") +
