@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="docker" data-page="docker">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Docker · Image, container, Dockerfile, volume, mạng</title>
+<meta name="description" content="Docker: image, container, kiến trúc dockerd/containerd/runc, Dockerfile và build cache, volume, mạng, Compose, lệnh và lỗi hay gặp. Có mô phỏng tương tác.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="docker.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>Docker</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · System · Infrastructure</p>
+  <h1>Docker: đóng gói một lần, chạy ở đâu cũng giống nhau</h1>
+  <p class="lead">"Máy em chạy được mà!" là câu nói Docker sinh ra để xoá bỏ. Bài này đi từ <b>nỗi khổ trước khi có Docker</b>, tới <b>bên trong Docker có gì</b>, cách viết <b>Dockerfile</b> cho nhanh, và những bẫy hay gặp về <b>dữ liệu</b> và <b>mạng</b>.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">📝 Dockerfile</span> &nbsp;→ build →&nbsp; <span class="b">📀 Image</span> &nbsp;→ run →&nbsp; <span class="c">📦 Container</span></div>
+  <div class="flow">
+    <span class="box">📝 Dockerfile (công thức)</span><span class="arr anim">→</span>
+    <span class="box">📀 Image (gói đã đóng, chỉ đọc)</span><span class="arr anim">→</span>
+    <span class="box">🏪 Registry (kho chứa image)</span><span class="arr anim">→</span>
+    <span class="box k">📦 Container (image đang chạy)</span>
+  </div>
+</div>
+
+<div class="callout tip"><div class="icon">🕹️</div><div>
+<b>Cách học:</b> giống bài Parallel Processing và <a href="../K8s/">bài Kubernetes</a>. Widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nên học bài này <b>trước</b> bài K8s. Nếu chỉ có 10 phút: đọc mục 2, mục 5 và phần tóm tắt cuối bài.
+</div></div>
+
+<div class="callout info"><div class="icon">🧭</div><div>
+<b>Mới bắt đầu?</b> Nếu chưa rõ server, IP, cổng, request là gì thì đọc <a href="../Bai_0_Nen_tang/"><b>bài số 0</b></a> trước (khoảng 10 phút, không có dòng lệnh).  Mục có nhãn <span class="note-badge" style="margin:0">Nâng cao</span> thì lần đầu cứ bỏ qua. Gặp từ lạ, tra ở <a href="../Bai_0_Nen_tang/#s6">từ điển bỏ túi</a>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Trước khi có Docker"><span class="num">1</span>Trước khi có Docker: "máy em chạy được mà"</h2>
+<p>Ứng dụng không chỉ có code. Nó cần đúng phiên bản Python, đúng thư viện <span class="muted small">(đoạn chương trình người khác viết sẵn)</span>, đúng gói hệ thống, đúng biến môi trường <span class="muted small">(các thông số cài đặt đưa cho chương trình lúc chạy)</span>. Thiếu một thứ là hỏng. Ví dụ: một máy chủ phải chạy cùng lúc hai ứng dụng cần <b>hai phiên bản thư viện khác nhau</b>.</p>
+<div class="widget" id="w_dep">
+  <div class="widget-head"><span class="widget-title">Hai ứng dụng, một máy chủ</span></div>
+  <p class="widget-hint">Bấm từng bước để xem chuyện gì xảy ra khi cài thẳng lên máy, rồi đổi sang dùng Docker.</p>
+</div>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Trước: cài thẳng lên máy</th><th>🐳 Sau: dùng Docker</th></tr>
+<tr><td><b>Người mới vào nhóm</b></td><td>Làm theo file hướng dẫn 20 bước, kẹt ở bước 13 vì khác phiên bản</td><td><code>docker compose up</code>, cả ứng dụng và database cùng chạy</td></tr>
+<tr><td><b>Đưa lên server</b></td><td>Cài lại mọi thứ trên server, cầu cho giống máy mình</td><td>Mang đúng cái image đã test lên chạy</td></tr>
+<tr><td><b>Hai app xung đột thư viện</b></td><td>Tách máy, hoặc tự tìm cách tách riêng cho từng ngôn ngữ lập trình</td><td>Mỗi app một container, không thấy nhau</td></tr>
+<tr><td><b>Quay về bản cũ</b></td><td>Gỡ bản mới, cài lại bản cũ, mong là không sót file</td><td>Chạy lại image có tag <span class="muted small">(nhãn phiên bản, ví dụ 1.0)</span> cũ</td></tr>
+<tr><td><b>Gỡ sạch</b></td><td>File rác nằm rải rác khắp máy</td><td>Xoá container và image là hết (trừ volume)</td></tr>
+</table></div>
+<div class="callout info"><div class="icon">⚖️</div><div>
+<b>Nói cho công bằng:</b> Docker (ra mắt 2013) không phát minh ra container. Linux đã có sẵn các mảnh ghép, và LXC đã chạy container từ trước. Python cũng có <code>venv</code>, nhưng <code>venv</code> chỉ tách <b>thư viện Python</b>, không tách bản Python, gói hệ thống hay hệ điều hành. Đóng góp lớn của Docker là làm mọi thứ <b>dễ dùng</b>: một file công thức, một định dạng gói, một kho để chia sẻ.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Bốn khái niệm cốt lõi"><span class="num">2</span>Bốn khái niệm phải phân biệt được</h2>
+<div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">
+<div class="card"><div class="ic">📝</div><b>Dockerfile</b><span class="muted">File chữ ghi từng bước tạo image. <b style="display:inline;font-size:inherit">Công thức nấu ăn.</b></span></div>
+<div class="card"><div class="ic">📀</div><b>Image</b><span class="muted">Gói đóng sẵn: code, thư viện, công cụ. Chỉ đọc, không đổi. <b style="display:inline;font-size:inherit">Món đông lạnh đóng hộp.</b></span></div>
+<div class="card"><div class="ic">📦</div><b>Container</b><span class="muted">Image đang chạy. Một image chạy được nhiều container. <b style="display:inline;font-size:inherit">Phần ăn đã hâm nóng, dọn ra bàn.</b></span></div>
+<div class="card"><div class="ic">🏪</div><b>Registry</b><span class="muted">Kho chứa image để tải về và đẩy lên: Docker Hub, GitLab Registry. <b style="display:inline;font-size:inherit">Siêu thị đồ đông lạnh.</b></span></div>
+</div>
+<div class="callout key"><div class="icon">🔑</div><div>
+<b>Câu nhớ:</b> image giống <b>khuôn bánh</b>, container giống <b>cái bánh</b> đúc ra từ khuôn. Cắn một cái bánh thì khuôn không hỏng, bánh khác cũng không sao. (Ai biết lập trình: giống <b>class</b> và <b>object</b>.) Sửa file trong một container không làm đổi image, cũng không ảnh hưởng container khác tạo từ cùng image đó.
+</div></div>
+
+<h3 id="iso" data-toc="Container không phải máy ảo">Container không phải là máy ảo nhỏ</h3>
+<p>Container thật ra là <b>một tiến trình bình thường</b> <span class="muted small">(chương trình đang chạy)</span> trên Linux, nhưng bị "bịt mắt" và "giới hạn khẩu phần" bằng hai tính năng của nhân <span class="muted small">(phần lõi của hệ điều hành)</span> Linux:</p>
+<div class="two">
+  <div class="pc info"><b>🙈 Namespace: nhìn thấy gì</b><ul><li>Danh sách tiến trình riêng (thấy mình là số 1)</li><li>Mạng, IP, cổng riêng</li><li>Hệ thống file riêng, tên máy riêng</li></ul></div>
+  <div class="pc pro"><b>🍽️ Cgroup: được dùng bao nhiêu</b><ul><li>Tối đa bao nhiêu RAM: <code>--memory 512m</code></li><li>Tối đa bao nhiêu CPU: <code>--cpus 1.5</code></li><li>Không khai báo thì <b>mặc định không giới hạn</b></li></ul></div>
+</div>
+<div class="scroll"><table class="t">
+<tr><th></th><th>💻 Máy ảo</th><th>📦 Container</th></tr>
+<tr><td>Nhân hệ điều hành</td><td>Mỗi máy ảo một nhân riêng</td><td>Dùng chung nhân của máy chủ</td></tr>
+<tr><td>Dung lượng</td><td>Thường hàng GB</td><td>Thường vài chục đến vài trăm MB</td></tr>
+<tr><td>Khởi động</td><td>Thường tính bằng phút hoặc chục giây</td><td>Thường dưới một giây tới vài giây (chưa tính lúc app nạp dữ liệu)</td></tr>
+<tr><td>Mức cách ly</td><td>Mạnh hơn</td><td>Yếu hơn, vì chung nhân</td></tr>
+</table></div>
+<div class="callout info"><div class="icon">🍎</div><div>
+<b>Trên máy Mac thì sao?</b> macOS không có nhân Linux, nên Docker Desktop lặng lẽ chạy <b>một máy ảo Linux</b> bên dưới, mọi container nằm trong đó. Vì vậy bạn thấy Docker Desktop có mục chỉnh RAM và CPU riêng, và đọc ghi file của Mac từ trong container có thể chậm hơn trên Linux.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Kiến trúc & component"><span class="num">3</span>Kiến trúc: gõ <code>docker</code> thì ai làm việc?</h2>
+<p>Docker theo mô hình <b>client – server</b>. <b>Client</b> là bên yêu cầu, <b>server</b> là bên làm. Lệnh <code>docker</code> bạn gõ chỉ là người đưa tin; việc thật do một chương trình chạy nền làm. Hình có 10 ô, lần đầu chỉ cần nhớ ba ô: <b>dockerd</b>, <b>images</b>, <b>container</b>.</p>
+<div class="widget" id="w_arch">
+  <div class="widget-head"><span class="widget-title">Bản đồ các component</span></div>
+  <p class="widget-hint">Bấm vào từng ô trong hình (hoặc nút bên dưới) để xem nó làm gì.</p>
+</div>
+<div class="callout idea"><div class="icon">🍜</div><div>
+<b>Nhân hoá:</b> một quán ăn. <b>docker CLI</b> là khách gọi món. <b>dockerd</b> là quản lý nhận đơn. <b>containerd</b> là bếp trưởng, lo lấy hộp đồ đông lạnh và trông món đang nấu. <b>runc</b> là người bật bếp, bật xong thì đi. <b>Registry</b> là siêu thị. <b>Volume</b> là tủ lạnh của quán: món dọn đi rồi thì đồ trong tủ vẫn còn.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Một lệnh run đi đâu?"><span class="num">4</span>Ghép lại: <code>docker run</code> làm những gì?</h2>
+<pre class="code">docker run -d --name web -p <span class="n">8080</span>:<span class="n">80</span> nginx:<span class="n">1.27</span>
+<span class="c"># -d            chạy nền, trả lại terminal</span>
+<span class="c"># --name web    đặt tên cho dễ gọi</span>
+<span class="c"># -p 8080:80    cổng 8080 của máy mình → cổng 80 trong container</span>
+<span class="c"># nginx:1.27    image : tag</span></pre>
+<div class="widget" id="w_run">
+  <div class="widget-head"><span class="widget-title">Hành trình của docker run</span></div>
+  <p class="widget-hint">Bấm từng bước. Ô viền cam là component đang làm việc.</p>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Dockerfile & layer"><span class="num">5</span>Dockerfile, layer, và vì sao build lúc nhanh lúc chậm</h2>
+<pre class="code"><span class="k">FROM</span> python:<span class="n">3.13</span>-slim                      <span class="c"># bắt đầu từ image có sẵn Python</span>
+<span class="k">WORKDIR</span> /app                               <span class="c"># thư mục làm việc trong image</span>
+<span class="k">COPY</span> requirements.txt .                    <span class="c"># chép danh sách thư viện TRƯỚC</span>
+<span class="k">RUN</span> pip install --no-cache-dir -r requirements.txt
+<span class="k">COPY</span> . .                                   <span class="c"># chép code SAU</span>
+<span class="k">USER</span> <span class="n">1000</span>                                  <span class="c"># không chạy bằng root</span>
+<span class="k">CMD</span> [<span class="s">"python"</span>, <span class="s">"app.py"</span>]                   <span class="c"># lệnh chạy khi container khởi động</span></pre>
+<p>Image được xếp bằng nhiều <b>layer</b> (lớp). Các lệnh như <code>RUN</code> và <code>COPY</code> tạo ra lớp mới. Docker nhớ kết quả từng bước (<b>build cache</b>): bước nào không đổi thì dùng lại. Nhưng <b>một bước đổi thì mọi bước phía sau phải làm lại</b>.</p>
+<div class="widget" id="w_layer">
+  <div class="widget-head"><span class="widget-title">Thứ tự lệnh quyết định tốc độ build</span></div>
+  <p class="widget-hint">Chọn cách viết Dockerfile, rồi chọn thứ bạn vừa sửa. Để ý bước <code>pip install</code> có phải chạy lại không. Số giây là <b>minh hoạ</b>.</p>
+</div>
+<div class="callout key"><div class="icon">🔑</div><div>
+<b>Quy tắc:</b> thứ <b>ít đổi</b> để trên, thứ <b>hay đổi</b> để dưới. Code đổi mỗi ngày, danh sách thư viện vài tuần mới đổi, nên chép <code>requirements.txt</code> và cài thư viện trước, chép code sau.
+</div></div>
+
+<h3 id="multi" data-toc="Multi-stage build">Làm image nhỏ lại: multi-stage build <span class="note-badge">Nâng cao</span></h3>
+<p>Để <b>biên dịch</b> <span class="muted small">(đổi mã nguồn thành chương trình chạy được)</span> thì cần nhiều công cụ, nhưng để <b>chạy</b> thì chỉ cần kết quả. Multi-stage dùng một image to để build, rồi chỉ chép kết quả sang image nhỏ:</p>
+<pre class="code"><span class="k">FROM</span> golang:<span class="n">1.25</span> <span class="k">AS</span> build          <span class="c"># giai đoạn 1: đủ đồ nghề, nặng</span>
+<span class="k">WORKDIR</span> /src
+<span class="k">COPY</span> . .
+<span class="k">RUN</span> CGO_ENABLED=<span class="n">0</span> go build -o /server .
+
+<span class="k">FROM</span> alpine:<span class="n">3.22</span>                   <span class="c"># giai đoạn 2: chỉ có thứ cần để chạy</span>
+<span class="k">COPY</span> --from=build /server /server
+<span class="k">CMD</span> [<span class="s">"/server"</span>]</pre>
+<p>Image cuối không có trình biên dịch và mã nguồn: tải nhanh hơn, và ít thứ để kẻ xấu lợi dụng hơn.</p>
+<div class="callout warn"><div class="icon">🔐</div><div>
+<b>Đừng để lộ bí mật trong image.</b> Lỡ <code>COPY</code> file <code>.env</code> rồi <code>RUN rm .env</code> ở bước sau thì file <b>vẫn còn trong layer cũ</b>, ai có image đều lấy ra được. Tạo file <code>.dockerignore</code> chứa <code>.env</code>, <code>.git</code>, <code>.venv</code>, <code>node_modules</code>; mật khẩu thì truyền lúc chạy, hoặc dùng <code>RUN --mount=type=secret</code> nếu cần lúc build.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Dữ liệu & volume"><span class="num">6</span>Dữ liệu: xoá container là mất, trừ khi có volume</h2>
+<p>Mỗi container có một <b>lớp ghi</b> mỏng đặt trên image. File container tạo ra nằm ở đó. <b>Xoá container thì lớp ghi mất theo</b>. Muốn giữ dữ liệu, phải để nó ở ngoài container.</p>
+<div class="widget" id="w_vol">
+  <div class="widget-head"><span class="widget-title">Thử làm mất dữ liệu</span></div>
+  <p class="widget-hint">Ghi vài đơn hàng → <b>xoá container</b> → tạo container mới. Làm một lần không có volume, một lần có volume.</p>
+</div>
+<div class="scroll"><table class="t">
+<tr><th>Cách để dữ liệu ngoài container</th><th>Là gì</th><th>Dùng khi</th></tr>
+<tr><td><b>Volume</b><br><code>-v pgdata:/var/lib/…</code></td><td>Kho do Docker quản lý, có tên</td><td>Database, dữ liệu cần giữ</td></tr>
+<tr><td><b>Bind mount</b><br><code>-v "$PWD":/app</code></td><td>Nối thẳng một thư mục của máy bạn vào container</td><td>Lúc phát triển: sửa code là container thấy ngay</td></tr>
+<tr><td><b>tmpfs</b><br><code>--tmpfs /tmp</code></td><td>Nằm trong RAM, dừng container là mất</td><td>File tạm</td></tr>
+</table></div>
+<div class="callout warn"><div class="icon">🗑️</div><div>
+<b>Dừng khác với xoá.</b> <code>docker stop</code> rồi <code>docker start</code>: dữ liệu trong lớp ghi <b>vẫn còn</b>. <code>docker rm</code>: <b>mất</b>. <code>docker compose down</code> giữ lại volume có tên, nhưng <code>docker compose down -v</code> thì <b>xoá luôn volume</b>: rất nhiều người mất database vì chữ <code>-v</code> này. Volume cũng không phải là bản sao lưu.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Mạng & cổng"><span class="num">7</span>Mạng: vì sao "không kết nối được"?</h2>
+<p>Nhắc lại từ bài số 0: <b>IP</b> là địa chỉ toà nhà, <b>cổng</b> là số căn hộ, <code>localhost</code> là "nhà mình". Mỗi container là một <b>toà nhà riêng</b>, có mạng riêng. Đa số lỗi kết nối rơi vào bốn tình huống sau:</p>
+<div class="widget" id="w_net">
+  <div class="widget-head"><span class="widget-title">Bốn tình huống kết nối</span></div>
+  <p class="widget-hint">Bấm từng tình huống. Mũi tên xanh là tới nơi, mũi tên đỏ là hỏng.</p>
+</div>
+<div class="callout key"><div class="icon">🔑</div><div>
+<b>Câu nhớ:</b> bên trong container, <code>localhost</code> là <b>chính container đó</b>, không phải máy của bạn. Gọi container khác thì dùng <b>tên</b> của nó (phải cùng một network tự tạo; network mặc định <code>bridge</code> không có tính năng gọi bằng tên). Từ container gọi ngược ra máy bạn, trên Docker Desktop dùng <code>host.docker.internal</code>.
+</div></div>
+<div class="callout warn"><div class="icon">🌐</div><div>
+<b><code>-p 8080:80</code> mở cổng cho cả bên ngoài</b>, không chỉ cho máy bạn. Với database chạy thử, hãy viết <code>-p 127.0.0.1:5432:5432</code> để chỉ máy mình vào được.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Docker Compose"><span class="num">8</span>Nhiều container cùng lúc: Docker Compose <span class="note-badge">Nâng cao</span></h2>
+<p>Ứng dụng thật thường có web, database, cache. Thay vì nhớ ba lệnh <code>docker run</code> dài, bạn khai hết vào một file <code>compose.yaml</code>:</p>
+<pre class="code"><span class="k">services</span>:
+  <span class="k">web</span>:
+    <span class="k">build</span>: .                          <span class="c"># build từ Dockerfile ở thư mục này</span>
+    <span class="k">ports</span>: [<span class="s">"127.0.0.1:8080:8000"</span>]
+    <span class="k">environment</span>:
+      <span class="k">DB_HOST</span>: db                     <span class="c"># gọi bằng TÊN service, không phải localhost</span>
+    <span class="k">depends_on</span>:
+      <span class="k">db</span>: { <span class="k">condition</span>: service_healthy }   <span class="c"># chờ database sẵn sàng thật</span>
+
+  <span class="k">db</span>:
+    <span class="k">image</span>: postgres:<span class="n">17</span>
+    <span class="k">environment</span>:
+      <span class="k">POSTGRES_PASSWORD</span>: ${DB_PASSWORD}   <span class="c"># đọc từ file .env, không ghi cứng</span>
+    <span class="k">volumes</span>: [<span class="s">"pgdata:/var/lib/postgresql/data"</span>]
+    <span class="k">healthcheck</span>:
+      <span class="k">test</span>: [<span class="s">"CMD-SHELL"</span>, <span class="s">"pg_isready -U postgres"</span>]
+      <span class="k">interval</span>: 5s
+
+<span class="k">volumes</span>:
+  <span class="k">pgdata</span>:</pre>
+<p><code>docker compose up -d</code> là chạy hết. Compose tự tạo một network chung nên các service gọi nhau bằng tên được ngay.</p>
+
+<h3 id="vsk8s" data-toc="Docker, Compose hay K8s?">Docker, Compose hay K8s?</h3>
+<div class="scroll"><table class="t">
+<tr><th></th><th>🐳 Docker</th><th>🧩 Compose</th><th>☸️ K8s</th></tr>
+<tr><td>Quản lý</td><td>Từng container</td><td>Một nhóm container</td><td>Rất nhiều container</td></tr>
+<tr><td>Số máy</td><td>1</td><td>1</td><td>Nhiều</td></tr>
+<tr><td>Container chết</td><td>Tự bật lại nếu có <code>--restart</code></td><td>Tự bật lại nếu có <code>restart:</code></td><td>Tự bật lại</td></tr>
+<tr><td>Cả máy chết</td><td>❌ Dừng hết</td><td>❌ Dừng hết</td><td>✅ Dựng lại ở máy khác</td></tr>
+<tr><td>Hợp với</td><td>Học, chạy thử một món</td><td>Máy phát triển, hệ thống nhỏ</td><td>Hệ thống lớn, cần chạy liên tục</td></tr>
+</table></div>
+<p>Ba thứ này không loại trừ nhau: image build bằng Docker đem chạy trên K8s bình thường. Xem tiếp <a href="../K8s/">bài Kubernetes</a>.</p>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Được gì, mất gì"><span class="num">9</span>Sau khi có Docker: được gì, mất gì?</h2>
+<div class="two">
+  <div class="pc pro"><b>✅ Được</b><ul><li>Môi trường giống nhau từ laptop tới server</li><li>Dựng và gỡ nhanh, không để lại rác trên máy</li><li>Nhiều app chung một máy mà không giẫm chân nhau</li><li>Quay về bản cũ bằng cách đổi tag</li><li>Là nền để dùng K8s và CI/CD</li></ul></div>
+  <div class="pc con"><b>⚠️ Mất</b><ul><li>Thêm một tầng phải hiểu: mạng, volume, quyền file</li><li>Tốn ổ đĩa nếu không dọn image cũ</li><li>Cách ly yếu hơn máy ảo</li><li>Trên Mac/Windows phải chạy kèm một máy ảo Linux</li><li>Image cũ không tự vá lỗi bảo mật, phải build lại</li></ul></div>
+</div>
+<div class="callout warn"><div class="icon">💻</div><div>
+<b>"Chạy đâu cũng giống" có một ngoại lệ: loại CPU.</b> Mac chip M là <code>arm64</code>, nhiều server là <code>amd64</code>. Image build trên Mac đem lên server có thể báo <code>exec format error</code>. Khi đó build bằng <code>docker build --platform linux/amd64 …</code>, hoặc để CI build.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s10" data-toc="10. Lệnh & lỗi hay gặp"><span class="num">10</span>Lệnh hay dùng và lỗi hay gặp <span class="note-badge">Nâng cao</span></h2>
+<pre class="code"><span class="c"># Build và chạy</span>
+docker build -t myapp:<span class="n">1.0</span> .
+docker run --rm -p <span class="n">8080</span>:<span class="n">8000</span> myapp:<span class="n">1.0</span>     <span class="c"># --rm: dừng là tự xoá container</span>
+
+<span class="c"># Xem</span>
+docker ps -a                              <span class="c"># mọi container, kể cả đã dừng</span>
+docker logs -f web                        <span class="c"># theo dõi log</span>
+docker exec -it web sh                    <span class="c"># mở shell bên trong container đang chạy</span>
+docker stats                              <span class="c"># CPU, RAM từng container</span>
+
+<span class="c"># Dọn</span>
+docker system df                          <span class="c"># Docker đang chiếm bao nhiêu ổ đĩa</span>
+docker image prune                        <span class="c"># xoá image không còn tag nào trỏ tới</span></pre>
+<div class="scroll"><table class="t">
+<tr><th>Hiện tượng</th><th>Nguyên nhân hay gặp</th><th>Cách xử lý</th></tr>
+<tr><td>Container chạy rồi tắt ngay</td><td>Tiến trình chính kết thúc hoặc lỗi. Container chỉ sống khi tiến trình chính còn sống</td><td><code>docker logs &lt;tên&gt;</code></td></tr>
+<tr><td><code>port is already allocated</code></td><td>Cổng trên máy bạn đang có thứ khác dùng</td><td>Đổi số bên trái: <code>-p 8081:80</code></td></tr>
+<tr><td>Có <code>-p</code> mà vẫn không vào được</td><td>App chỉ nghe <code>127.0.0.1</code> bên trong container</td><td>Cho app nghe <code>0.0.0.0</code></td></tr>
+<tr><td>Thoát với mã <code>137</code></td><td>Bị buộc tắt (SIGKILL), hay gặp nhất là hết RAM</td><td>Xem <code>OOMKilled</code> trong <code>docker inspect</code></td></tr>
+<tr><td><code>docker stop</code> lúc nào cũng chờ vài giây</td><td>App không xử lý tín hiệu dừng (SIGTERM), Docker chờ hết hạn rồi buộc tắt (mã <code>137</code>). Tài liệu ghi mặc định 10 giây; đo trên Docker Desktop 4.99 ngày 22/12/2026 là khoảng 3 giây</td><td>Viết <code>CMD</code> dạng <code>["python","app.py"]</code>, xử lý SIGTERM trong app. Cần thêm thời gian thì <code>docker stop -t 30</code></td></tr>
+<tr><td>Hôm qua chạy, hôm nay build lại thì hỏng</td><td>Dùng tag <code>latest</code>, image gốc đã đổi</td><td>Ghi rõ phiên bản: <code>python:3.13-slim</code></td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="11. Tự kiểm tra"><span class="num">11</span>Tự kiểm tra</h2>
+<details><summary>Image và container khác nhau thế nào?</summary><p>Image là gói đóng sẵn, chỉ đọc. Container là image <b>đang chạy</b>, có thêm một lớp ghi riêng. Một image tạo được nhiều container.</p></details>
+<details><summary>Vì sao container nhẹ hơn máy ảo?</summary><p>Container <b>dùng chung nhân</b> hệ điều hành với máy chủ, chỉ mang theo app và thư viện. Máy ảo mang cả một hệ điều hành riêng.</p></details>
+<details><summary>Sửa một dòng code mà mỗi lần build lại cài thư viện từ đầu. Sửa thế nào?</summary><p>Chép <code>requirements.txt</code> và chạy <code>pip install</code> <b>trước</b>, <code>COPY . .</code> <b>sau</b>. Khi đó sửa code chỉ làm lại các bước cuối.</p></details>
+<details><summary>Chạy Postgres không có volume, sau đó <code>docker rm -f</code>. Dữ liệu còn không?</summary><p>Coi như <b>mất</b>. Image Postgres có tự tạo một volume không tên nên file có thể còn sót lại trên máy, nhưng container mới <b>không tự dùng lại</b> nó. Luôn đặt volume có tên.</p></details>
+<details><summary>App trong container gọi database ở <code>localhost:5432</code> và báo lỗi, dù database đang chạy ở container bên cạnh. Vì sao?</summary><p><code>localhost</code> là chính container của app. Cho hai container vào cùng network và gọi bằng tên: <code>db:5432</code>.</p></details>
+<details><summary><code>-p 8080:80</code>: số nào là của máy mình?</summary><p>Số <b>bên trái</b> (8080) là của máy mình, bên phải (80) là trong container. Nhớ: <b>ngoài : trong</b>.</p></details>
+<details><summary>Đã <code>RUN rm .env</code> trong Dockerfile. Image gửi cho người khác có an toàn không?</summary><p><b>Không.</b> File vẫn nằm trong layer của bước <code>COPY</code>. Dùng <code>.dockerignore</code> để nó không bao giờ vào image, và đổi mật khẩu đã lộ.</p></details>
+
+<div class="summary">
+<h3>7 điều cần nhớ</h3>
+<ol style="margin:0;padding-left:20px">
+<li><b>Dockerfile</b> (công thức) → <b>image</b> (gói chỉ đọc) → <b>container</b> (đang chạy). <b>Registry</b> là kho chứa image.</li>
+<li>Container là <b>tiến trình được cách ly</b> (namespace) và <b>giới hạn</b> (cgroup), không phải máy ảo.</li>
+<li>Lệnh <code>docker</code> chỉ đưa tin; <b>dockerd → containerd → runc</b> mới là chuỗi làm việc.</li>
+<li>Dockerfile: thứ <b>ít đổi để trên</b>, hay đổi để dưới, để tận dụng cache.</li>
+<li>Xoá container là mất dữ liệu bên trong. Cần giữ thì dùng <b>volume có tên</b>.</li>
+<li>Trong container, <code>localhost</code> là <b>chính nó</b>. Gọi container khác bằng <b>tên</b>. Cổng: <b>ngoài : trong</b>.</li>
+<li>Docker lo <b>một máy</b>. Nhiều máy thì cần <b>K8s</b>.</li>
+</ol>
+</div>
+
+<footer class="page">
+Nguồn: tài liệu chính thức của Docker, đối chiếu ngày 22/12/2026:
+<a href="https://docs.docker.com/get-started/docker-overview/">Overview</a> ·
+<a href="https://docs.docker.com/build/cache/">Build cache</a> ·
+<a href="https://docs.docker.com/build/building/multi-stage/">Multi-stage</a> ·
+<a href="https://docs.docker.com/engine/storage/">Storage</a> ·
+<a href="https://docs.docker.com/engine/network/drivers/bridge/">Bridge network</a> ·
+<a href="https://docs.docker.com/engine/network/port-publishing/">Port publishing</a> ·
+<a href="https://docs.docker.com/engine/containers/resource_constraints/">Resource constraints</a> ·
+<a href="https://docs.docker.com/engine/security/">Security</a>.
+Phần lịch sử, so sánh dung lượng và tốc độ với máy ảo là kiến thức chung, không trích từ các trang trên. Hình và widget được vẽ bằng code; thời gian trong mô phỏng là minh hoạ.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>

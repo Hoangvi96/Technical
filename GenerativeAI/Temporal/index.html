@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="temporal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Temporal · quy trình dài không quên mình đang ở đâu</title>
+<meta name="description" content="Trừ tiền xong, máy chủ sập, chưa kịp giao hàng. Bật lại thì làm gì: trừ tiền lần nữa hay bỏ qua? Temporal ghi nhớ từng bước, để quy trình chạy tiếp đúng chỗ dở dang.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="temporal.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>Temporal</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>Temporal: quy trình dài không bao giờ quên mình đang làm tới đâu</h1>
+  <p class="lead">Trừ tiền xong, máy chủ sập, chưa kịp giao hàng. Bật lại thì làm gì: trừ tiền lần nữa hay bỏ qua? Temporal ghi nhớ từng bước, để quy trình chạy tiếp đúng chỗ dở dang.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">📜 Viết các bước như code thường</span> &nbsp;→&nbsp; <span class="b">📒 Temporal ghi sổ từng bước</span> &nbsp;→&nbsp; <span class="c">▶️ Sập thì chạy tiếp</span></div>
+  <div class="flow"><span class="box">💳 Trừ tiền</span><span class="arr anim">→</span><span class="box">📦 Giữ hàng</span><span class="arr anim">→</span><span class="box k">💥 Máy sập</span><span class="arr anim">→</span><span class="box">📒 Đọc sổ</span><span class="arr anim">→</span><span class="box">🚚 Giao hàng</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>Temporal là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Bếp trưởng nấu một món cầu kỳ <b>10 bước, mất cả ngày</b>. Tới bước 6 thì bếp trưởng bị ngất. Người khác vào thay, nhìn nồi súp và đứng hình: <i>đã nêm muối chưa?</i> Nêm thêm thì có thể mặn chát. Không nêm thì có thể nhạt. Đổ đi nấu lại thì phí cả ngày.</p><p>Tiệm chị Mai gặp đúng chuyện đó. Khách đặt áo, máy tính làm lần lượt: <b>trừ tiền → báo kho → gọi giao hàng → 7 ngày sau hỏi thăm</b>. Một hôm vừa trừ tiền xong thì máy sập. Bật lại, máy không nhớ gì. Chạy lại từ đầu thì <b>trừ tiền khách hai lần</b>. Bỏ qua thì khách <b>mất tiền mà không có áo</b>.</p><p>Cách chữa của căn bếp rất đơn giản: treo một <b>cuốn sổ</b> trên tường. Trước mỗi bước, nhìn sổ. Xong bước nào, ghi ngay: “10:05, đã nêm muối”. Ai ngất cũng không sao: người mới đọc từ dòng đầu, bước nào có ghi rồi thì <b>bỏ qua</b>, làm tiếp từ dòng trống đầu tiên.</p><p>Có thêm một <b>quản bếp</b> giữ cuốn sổ. Quản bếp không nấu, chỉ giao việc: “bước 7, ai rảnh?”. Gọi nhà cung cấp không ai nghe máy thì quản bếp nhắc gọi lại sau 1 giây, 2 giây, 4 giây. Món cần ủ 7 ngày thì quản bếp đặt báo thức, không bắt ai đứng canh nồi.</p><p><b>Temporal là quản bếp và cuốn sổ đó</b>, dành cho phần mềm.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Công thức 10 bước</b></td><td>Workflow</td><td>Kế hoạch: làm gì trước, làm gì sau</td></tr>
+<tr><td><b>Từng bước nấu</b></td><td>Activity</td><td>Một việc thật: trừ tiền, gọi giao hàng, hỏi AI</td></tr>
+<tr><td><b>Đầu bếp</b></td><td>Worker</td><td>Chương trình của bạn, thật sự làm việc</td></tr>
+<tr><td><b>Quản bếp</b></td><td>Temporal Service</td><td>Giao việc, nhắc giờ, giữ sổ</td></tr>
+<tr><td><b>Cuốn sổ</b></td><td>Event History</td><td>Danh sách những gì đã xảy ra</td></tr>
+<tr><td><b>Người mới đọc sổ, bỏ qua bước đã xong</b></td><td>Replay</td><td>Chạy lại kế hoạch, lấy kết quả cũ từ sổ</td></tr>
+<tr><td><b>Gọi lại sau 1, 2, 4 giây</b></td><td>Retry</td><td>Tự thử lại khi lỗi</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>Sập (crash)</b></td><td>Chương trình hoặc máy tắt đột ngột</td><td>Mất điện, hết bộ nhớ</td></tr>
+<tr><td><b>Bộ nhớ RAM</b></td><td>Chỗ nhớ tạm của máy, tắt là mất</td><td>Vì vậy phải ghi ra sổ</td></tr>
+<tr><td><b>Quy trình</b></td><td>Nhiều bước theo thứ tự</td><td>Trừ tiền → giao hàng</td></tr>
+<tr><td><b>Mã chống trùng</b></td><td>Mã gửi kèm để bên kia nhận ra “yêu cầu này làm rồi”</td><td>Trừ tiền đơn 123 lần hai thì ngân hàng bỏ qua</td></tr>
+<tr><td><b>Durable execution</b></td><td>Chạy bền: tắt máy rồi vẫn làm tiếp được</td><td>Ý chính của Temporal</td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: Temporal là gì?</h3><p><b>Temporal</b> là phần mềm mã nguồn mở giúp các quy trình nhiều bước <b>không bị đứt giữa chừng</b>. Máy sập, mạng rớt, phần mềm được cập nhật: quy trình vẫn tiếp tục từ chỗ dở.</p><p>Temporal có trước làn sóng AI và dùng cho đủ thứ việc: đặt hàng, thanh toán. Nó hợp với AI agent vì agent cũng làm <b>nhiều bước, lâu, hay gặp lỗi</b>. Hãy tưởng tượng agent đã làm 40 phút, tốn tiền gọi AI 30 lần, rồi máy sập. Không ai muốn làm lại từ đầu.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: cuốn sổ cứu đơn hàng thế nào?</h3><ol class="steps"><li><b>10:00:01</b> Sổ ghi: <code>bắt đầu đơn 123</code>. Worker 1 nhận việc “trừ tiền”.</li><li><b>10:00:03</b> Trừ xong. Sổ ghi: <code>trừ tiền: xong, mã giao dịch GD-123</code>.</li><li><b>10:00:04</b> Worker 1 sập trước khi kịp gọi giao hàng.</li><li><b>10:00:20</b> Worker 2 nhận tiếp và chạy kế hoạch từ dòng đầu. Tới lệnh “trừ tiền”, nó thấy sổ đã có, nên <b>không trừ nữa</b>, lấy luôn kết quả <code>GD-123</code>.</li><li><b>10:00:21</b> Tới lệnh “giao hàng”, sổ chưa có, nên làm thật. Mốc giờ ở đây là ví dụ.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Có một khe hở nhỏ: đầu bếp nêm muối xong nhưng <b>ngất trước khi kịp ghi sổ</b>. Người mới sẽ nêm lần nữa. Temporal cũng vậy: một activity <b>có thể chạy hai lần</b>. Vì thế những việc như trừ tiền phải gửi kèm <b>mã chống trùng</b>.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> Temporal <b>không chạy code của bạn</b>. Nó giữ sổ và giao việc; worker của bạn mới chạy.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Khách đặt áo: trừ tiền → giữ hàng → gọi AI viết lời cảm ơn → giao hàng → 7 ngày sau hỏi đánh giá. Bước nào cũng có thể lỗi, và cả quy trình kéo dài một tuần. Trong tuần đó máy chủ chắc chắn khởi động lại vài lần.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có Temporal</th></tr>
+<tr><td><b>Sập giữa chừng</b></td><td>Không rõ đã làm tới đâu</td><td>Chạy tiếp từ bước dở</td></tr>
+<tr><td><b>API lỗi tạm thời</b></td><td>Tự viết vòng thử lại</td><td>Tự thử lại, mặc định chờ lâu dần</td></tr>
+<tr><td><b>Chờ 7 ngày</b></td><td>Ghi database + cron quét</td><td>Một dòng <code>sleep</code></td></tr>
+<tr><td><b>Chờ người duyệt</b></td><td>Tự làm bảng trạng thái</td><td>Chờ <b>signal</b> <span class="muted small">(tín hiệu gửi vào workflow)</span></td></tr>
+<tr><td><b>Biết đơn kẹt ở đâu</b></td><td>Dò log nhiều máy</td><td>Mở giao diện, xem lịch sử</td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Bạn rải cột <code>trang_thai</code> khắp database, viết cron đi quét đơn kẹt, viết code “nếu đã trừ tiền rồi thì…”. Mỗi quy trình viết lại một lần, và lỗi hiếm gặp nhất lại liên quan tới tiền.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Máy chủ sập ngay sau khi trừ tiền.</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì agent AI ngày càng <b>chạy lâu, nhiều bước, hay lỗi</b>: API quá tải, chờ người duyệt, gọi hàng chục công cụ. Làm lại từ đầu vừa tốn tiền token vừa có thể lặp hành động. Temporal cho agent một trí nhớ bền.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>Nằm <b>dưới agent, trong tầng độ bền</b>. Workflow gọi agent hoặc LLM như một activity. Nó điều phối cả phần không phải AI: thanh toán, kho, email.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Lệnh khởi động</b></td><td>“Chạy workflow DonHang với đơn 123”</td></tr>
+<tr><td><b>Signal</b></td><td>“Quản lý đã duyệt”</td></tr>
+<tr><td><b>Kết quả activity</b></td><td>Mã giao dịch, câu trả lời của LLM</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Kết quả workflow</b></td><td>“Đã giao, đã hỏi đánh giá”</td></tr>
+<tr><td><b>Trạng thái bất cứ lúc nào</b></td><td>Đang chờ bước nào</td></tr>
+<tr><td><b>Event History</b></td><td>Lịch sử đầy đủ để kiểm tra lại</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>📒 Temporal Service</b></td><td>Giữ sổ, giao việc, đếm giờ</td><td>Tự cài hoặc Temporal Cloud</td><td>Không ai nhớ tiến độ</td></tr>
+<tr><td><b>📜 Workflow</b></td><td>Kế hoạch các bước</td><td><code>DonHangWorkflow</code></td><td>Không có trình tự</td></tr>
+<tr><td><b>🔧 Activity</b></td><td>Việc chạm thế giới ngoài</td><td>Trừ tiền, gọi LLM</td><td>Workflow không làm được gì</td></tr>
+<tr><td><b>👷 Worker</b></td><td>Chạy code của bạn</td><td>Chạy 3 bản trên K8s</td><td>Việc nằm chờ trong hàng</td></tr>
+<tr><td><b>📬 Task Queue</b></td><td>Hàng đợi việc</td><td><code>don-hang</code></td><td>Worker không biết lấy việc ở đâu</td></tr>
+<tr><td><b>🔁 Retry Policy</b></td><td>Luật thử lại</td><td>Chờ 1s, 2s, 4s… tối đa 100s mỗi lần</td><td>Lỗi một lần là hỏng</td></tr>
+<tr><td><b>📨 Signal</b></td><td>Gửi tin vào workflow đang chạy</td><td>“Đã duyệt”</td><td>Không chờ người được</td></tr>
+</table></div>
+<div class="callout warn"><div class="icon">🧠</div><div><p><b>Hai luật quan trọng.</b> (1) Code workflow phải <b>cho kết quả như nhau mỗi lần chạy lại</b>: không lấy giờ hệ thống, không random, không gọi mạng; những việc đó đặt trong activity. (2) Activity <b>có thể chạy hơn một lần</b>: worker sập sau khi trừ tiền nhưng trước khi báo xong thì sẽ bị gọi lại. Vì vậy phải gửi kèm <b>mã chống trùng</b> cho bên thanh toán.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b>Ứng dụng, API</b></td><td>Khởi động, gửi signal</td><td>Mã đơn, tín hiệu duyệt</td></tr>
+<tr><td><b>Worker</b></td><td>Nhận việc, báo kết quả</td><td>Lấy từ Task Queue</td></tr>
+<tr><td><b>LLM, agent</b></td><td>Gọi trong activity</td><td>Prompt → câu trả lời, lỗi thì tự thử lại</td></tr>
+<tr><td><b><a href="../LangGraph/">LangGraph</a>, <a href="../OpenAI_Agents_SDK/">OpenAI Agents SDK</a></b></td><td>Chạy bên trong hoặc bên cạnh</td><td>Agent lo suy luận, Temporal lo độ bền</td></tr>
+<tr><td><b>Thanh toán, kho, email</b></td><td>Gọi trong activity</td><td>Các hành động thật</td></tr>
+<tr><td><b>Database của Temporal</b></td><td>Lưu trữ</td><td>Event History</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># pip install temporalio</span>
+<span class="k">from</span> datetime <span class="k">import</span> timedelta
+<span class="k">from</span> temporalio <span class="k">import</span> activity, workflow
+<span class="k">from</span> temporalio.common <span class="k">import</span> RetryPolicy
+
+@activity.defn
+<span class="k">async</span> <span class="k">def</span> tru_tien(ma_don: str) -&gt; str:
+    <span class="c"># gọi cổng thanh toán, gửi kèm ma_don làm mã chống trùng</span>
+    <span class="k">return</span> f<span class="s">"GD-{ma_don}"</span>
+
+@activity.defn
+<span class="k">async</span> <span class="k">def</span> giao_hang(ma_don: str) -&gt; str:
+    <span class="k">return</span> <span class="s">"đã bàn giao cho đơn vị vận chuyển"</span>
+
+@workflow.defn
+<span class="k">class</span> DonHangWorkflow:
+    @workflow.run
+    <span class="k">async</span> <span class="k">def</span> run(self, ma_don: str) -&gt; str:
+        <span class="k">await</span> workflow.execute_activity(
+            tru_tien, ma_don,
+            start_to_close_timeout=timedelta(seconds=<span class="n">30</span>),        <span class="c"># mỗi lần chạy tối đa 30 giây</span>
+            retry_policy=RetryPolicy(maximum_attempts=<span class="n">5</span>),        <span class="c"># thử tối đa 5 lần</span>
+        )
+        kq = <span class="k">await</span> workflow.execute_activity(
+            giao_hang, ma_don,
+            start_to_close_timeout=timedelta(minutes=<span class="n">1</span>),
+        )
+        <span class="k">await</span> workflow.sleep(timedelta(days=<span class="n">7</span>))                  <span class="c"># chờ 7 ngày, không tốn máy</span>
+        <span class="k">return</span> kq                                                <span class="c"># rồi hỏi khách đánh giá</span></pre>
+<p>Trông như code thường, nhưng máy sập ở dòng nào thì lần sau chạy tiếp ở đó. Nếu không khai retry, activity được thử lại <b>không giới hạn số lần</b>. Còn cần thêm một đoạn chạy worker và một đoạn khởi động workflow, đã lược bớt cho gọn.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>LangGraph</b></td><td>Cũng lưu và chạy tiếp</td><td>Chỉ cần độ bền <b>bên trong agent</b></td></tr>
+<tr><td><b>Airflow</b></td><td>Cũng chạy nhiều bước</td><td>Dây chuyền dữ liệu theo lịch</td></tr>
+<tr><td><b>AWS Step Functions</b></td><td>Cũng giữ trạng thái</td><td>Đã ở trên AWS, khai bằng JSON</td></tr>
+<tr><td><b>Restate, DBOS, Inngest</b></td><td>Cũng là durable execution</td><td>Nhẹ hơn, so thêm khi chọn</td></tr>
+<tr><td><b>n8n</b></td><td>Cũng chạy quy trình</td><td>Kéo thả, việc nhẹ</td></tr>
+<tr><td><b>Hàng đợi <span class="muted small">(Kafka, RabbitMQ, Celery)</span></b></td><td>Cũng chạy việc nền</td><td>Từng việc rời, không nhớ cả quy trình</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Sập, mất mạng vẫn chạy tiếp</li><li>Thử lại, hẹn giờ, chờ người có sẵn</li><li>Viết bằng ngôn ngữ quen: Python, Go, Java, TypeScript…</li><li>Xem được lịch sử từng quy trình</li><li>Giấy phép MIT</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Phải hiểu luật “chạy lại ra kết quả như nhau”</li><li>Thêm một hệ thống phải nuôi, hoặc trả tiền bản cloud</li><li>Sửa code khi còn quy trình đang chạy cần cẩn thận</li><li>Lịch sử mỗi lần chạy có trần: 51.200 sự kiện hoặc 50 MB</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">🛒</div><b>Xử lý đơn hàng</b><span class="muted">Tiền, kho, giao, chăm sóc sau bán</span></div>
+<div class="card"><div class="ic">🤖</div><b>Agent chạy lâu</b><span class="muted">Nhiều công cụ, chờ duyệt</span></div>
+<div class="card"><div class="ic">📚</div><b>Nạp tài liệu cho RAG</b><span class="muted">Hàng nghìn file, lỗi file nào thử lại file đó</span></div>
+<div class="card"><div class="ic">💳</div><b>Thanh toán, hoàn tiền</b><span class="muted">Không được sót, phải lần lại được</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Quy trình nhiều bước, dính tới tiền</td><td>✅ <b>Rất hợp</b></td></tr>
+<tr><td>Agent chạy vài phút tới vài ngày</td><td>✅ <b>Hợp</b></td></tr>
+<tr><td>Hỏi đáp một lượt, vài giây</td><td>❌ <b>Chưa cần</b></td></tr>
+<tr><td>Việc nền đơn giản, làm lại từ đầu cũng được</td><td>⚠️ Hàng đợi thường là đủ</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>Code của bạn chạy ở đâu?</summary><p>Trên <b>worker của bạn</b>. Temporal Service chỉ giữ sổ và giao việc.</p></details>
+<details><summary>Vì sao không được lấy giờ hệ thống trong workflow?</summary><p>Khi replay, giờ đã khác, code có thể rẽ sang nhánh khác và không khớp với sổ.</p></details>
+<details><summary>Có Temporal rồi, trừ tiền có chắc chắn chỉ một lần?</summary><p><b>Chưa chắc.</b> Activity có thể chạy lại, nên cần <b>mã chống trùng</b> ở bên thanh toán.</p></details>
+<details><summary>Gọi LLM nên đặt trong workflow hay activity?</summary><p><b>Activity</b>, vì nó gọi mạng và mỗi lần trả lời một khác.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>Temporal = <b>đầu bếp có sổ tay</b>.</li><li><b>Workflow</b> là kế hoạch, <b>Activity</b> là việc, <b>Worker</b> là người làm.</li><li>Sập thì <b>replay</b> theo sổ, không làm lại bước đã xong.</li><li>Activity có thể chạy hơn một lần → <b>mã chống trùng</b>.</li><li>Gọi LLM, API, random, giờ giấc: đặt trong <b>activity</b>.</li></ol></div>
+<div class="nav2"><a href="../n8n/">← n8n</a><a href="../Enterprise_AI_Platform/">Enterprise AI Platform →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://docs.temporal.io/">Temporal docs</a> ·
+<a href="https://docs.temporal.io/workflows">Workflows</a> ·
+<a href="https://docs.temporal.io/activities">Activities</a> ·
+<a href="https://docs.temporal.io/encyclopedia/retry-policies">Retry Policies</a> ·
+<a href="https://docs.temporal.io/workflow-execution/limits">Giới hạn</a> ·
+<a href="https://docs.temporal.io/develop/python/">Python SDK</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

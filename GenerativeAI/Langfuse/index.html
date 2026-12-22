@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="langfuse">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Langfuse · camera hành trình cho ứng dụng AI</title>
+<meta name="description" content="Khách chụp màn hình gửi: “AI của shop trả lời sai”. Lúc đó AI đã đọc tài liệu nào, gọi công cụ gì, prompt ra sao? Không ghi lại thì không ai biết. Langfuse ghi lại tất cả.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="langfuse.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>Langfuse</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>Langfuse: camera hành trình cho ứng dụng AI</h1>
+  <p class="lead">Khách chụp màn hình gửi: “AI của shop trả lời sai”. Lúc đó AI đã đọc tài liệu nào, gọi công cụ gì, prompt ra sao? Không ghi lại thì không ai biết. Langfuse ghi lại tất cả.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">🤖 AI chạy</span> &nbsp;→&nbsp; <span class="b">🎥 Langfuse ghi từng bước</span> &nbsp;→&nbsp; <span class="c">📈 Tìm lỗi, chấm điểm, cải thiện</span></div>
+  <div class="flow"><span class="box">👤 Câu hỏi</span><span class="arr anim">→</span><span class="box">🤖 Ứng dụng AI</span><span class="arr anim">→</span><span class="box k">🎥 Trace</span><span class="arr anim">→</span><span class="box">📊 Chấm điểm</span><span class="arr anim">→</span><span class="box">🛠️ Sửa prompt</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>Langfuse là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Một khách gửi ảnh chụp màn hình cho chị Mai, rất giận: “Hôm qua AI của tiệm bảo áo sale được đổi, giờ lại không cho!”. Chị Mai hỏi Bông: “Hôm qua em nói gì vậy?”. Bông <b>không nhớ</b>. Chị hỏi lại đúng câu đó, lần này Bông trả lời đúng. Vậy hôm qua sai ở đâu?</p><p>Với phần mềm bình thường thì dễ: bấm nút mà hỏng, máy hiện chữ đỏ báo lỗi. AI thì khác hẳn. Nó <b>sai mà vẫn trả lời trôi chảy</b>, máy vẫn ghi “thành công”. Giống một học sinh làm sai cả bài nhưng chữ rất đẹp và nộp đúng giờ.</p><p>Chị Mai lắp <b>camera trong phòng làm việc</b>. Từ nay, mỗi câu khách hỏi có một đoạn phim riêng: lúc 9:01 khách hỏi gì, thủ thư rút ra những tờ nào, Bông đọc gì, trả lời gì, mất bao lâu, tốn bao nhiêu tiền.</p><p>Tuần sau lại có khách giận. Chị mở đúng đoạn phim, tua lại, thấy ngay: Bông <b>không có lỗi</b>. Bạn thủ thư đã rút nhầm <b>bản quy định năm ngoái</b>. Chị bỏ tờ cũ đi, xong. Không có camera, chị đã đi dặn lại Bông, tức là chữa sai bệnh.</p><p>Chị còn làm thêm một việc: chép những câu từng trả lời sai thành <b>một tập đề</b>. Mỗi lần thay đổi gì, cho Bông làm lại cả tập và chấm điểm.</p><p>Camera, đồng hồ đếm tiền và tập đề đó là <b>Langfuse</b>.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Đoạn phim của một câu hỏi</b></td><td>Trace</td><td>Bản ghi trọn hành trình của một câu hỏi</td></tr>
+<tr><td><b>Từng cảnh trong phim</b></td><td>Observation</td><td>Một bước: tìm tài liệu, hoặc hỏi AI</td></tr>
+<tr><td><b>Đồng hồ đếm tiền</b></td><td>Cost tracking</td><td>Tốn bao nhiêu token, bao nhiêu tiền</td></tr>
+<tr><td><b>Khách bấm 👍 👎</b></td><td>Score</td><td>Điểm gắn vào đúng đoạn phim đó</td></tr>
+<tr><td><b>Tập đề từ câu sai</b></td><td>Dataset</td><td>Bộ câu hỏi có đáp án để kiểm tra</td></tr>
+<tr><td><b>Sổ lưu các bản lời dặn</b></td><td>Prompt management</td><td>Biết đang dùng bản nào, quay lại bản cũ được</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>Log</b></td><td>Nhật ký chương trình tự ghi</td><td>“9:01 nhận câu hỏi”</td></tr>
+<tr><td><b>Trace</b></td><td>Nhiều dòng nhật ký của cùng một câu hỏi, xếp thành chuỗi</td><td>Tìm tài liệu → hỏi AI → trả lời</td></tr>
+<tr><td><b>Prompt</b></td><td>Lời dặn và nội dung gửi cho AI</td><td>“Trả lời ngắn gọn theo tài liệu sau…”</td></tr>
+<tr><td><b>Đánh giá (evaluation)</b></td><td>Cho AI làm bộ đề rồi chấm điểm</td><td>Đúng 86 trên 100 câu</td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: Langfuse là gì?</h3><p><b>Langfuse</b> là phần mềm để <b>xem lại, chấm điểm và cải thiện</b> ứng dụng AI. Lõi của nó là mã nguồn mở: bạn có thể dùng bản trên mạng của họ, hoặc cài lên máy chủ của mình.</p><p>Nó không trả lời khách và không làm AI thông minh hơn. Nó cho bạn <b>nhìn thấy bên trong</b>, để biết nên sửa chỗ nào. Người ta gọi khả năng đó là <i>observability</i>, dịch là “khả năng quan sát”.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: một đoạn “phim” trông ra sao?</h3><ol class="steps"><li><b>Dòng đầu:</b> <code>Câu hỏi: "áo sale đổi được hông" · tổng 2,4 giây · 0,003 USD · khách bấm 👎</code>.</li><li><b>Cảnh 1, tìm tài liệu (0,3 giây):</b> tìm ra 3 đoạn. Đoạn đứng đầu lấy từ <code>chinh_sach_2025.pdf</code>. <b>Khoan, năm nay là 2026.</b></li><li><b>Cảnh 2, hỏi AI (2,1 giây):</b> AI nhận đúng đoạn cũ đó và trả lời theo nó.</li><li><b>Kết luận:</b> AI làm đúng việc, tài liệu mới là thứ sai. Gỡ file 2025 khỏi kho.</li><li><b>Phòng lần sau:</b> thêm câu này vào tập đề, kèm đáp án đúng. Các con số ở đây là ví dụ.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Camera thật tự quay mọi thứ. Langfuse <b>chỉ ghi những chỗ bạn gắn vào code</b>; bước nào quên gắn thì không có trong phim. Và camera quay cả chuyện riêng tư, nên phải <b>che số điện thoại, địa chỉ</b> của khách trước khi lưu.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> phần mềm thường lỗi thì <b>báo lỗi</b>. AI lỗi thì <b>vẫn trả lời rất tự tin</b>. Vì vậy phải ghi lại để xem.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Chatbot trả lời sai về đổi trả. Có ba nghi phạm: tìm nhầm tài liệu, prompt viết mơ hồ, hay LLM bịa. Mỗi nghi phạm có cách sửa khác nhau.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có Langfuse</th></tr>
+<tr><td><b>Tìm nguyên nhân trả lời sai</b></td><td>Đoán, chạy lại thử, chưa chắc lặp lại</td><td>Mở trace, thấy từng bước</td></tr>
+<tr><td><b>Chi phí</b></td><td>Hoá đơn tổng cuối tháng</td><td>Theo người dùng, tính năng, model</td></tr>
+<tr><td><b>Sửa prompt</b></td><td>Nằm trong code, sửa là triển khai lại</td><td>Quản lý có phiên bản, đổi trên giao diện</td></tr>
+<tr><td><b>Biết bản mới tốt hơn chưa</b></td><td>Thử vài câu, “thấy ổn”</td><td>Chạy trên bộ câu hỏi mẫu, so điểm</td></tr>
+<tr><td><b>Phản hồi của khách</b></td><td>Nằm trong email</td><td>Gắn 👍 👎 vào đúng trace</td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Đội rơi vào vòng lặp: khách phàn nàn → sửa prompt theo cảm giác → câu này đúng, câu khác hỏng → lại phàn nàn. Không ai chứng minh được hệ thống tốt lên.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Khách phàn nàn chatbot trả lời sai về đổi trả.</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì AI <b>không cho kết quả giống nhau mỗi lần</b>, và chất lượng phải đo mới biết. Đưa AI ra cho khách dùng mà không quan sát thì giống lái xe ban đêm không bật đèn.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>Đứng <b>bên cạnh</b>, không nằm giữa đường đi của request. Ứng dụng gửi bản ghi sang Langfuse ở chế độ nền. Langfuse chậm hay sập thì chatbot vẫn trả lời được.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Bản ghi từng bước</b></td><td>Prompt, câu trả lời, thời gian, token</td></tr>
+<tr><td><b>Thông tin kèm</b></td><td>Mã khách, phiên bản, tính năng</td></tr>
+<tr><td><b>Điểm số</b></td><td>👍 👎, điểm do người hoặc AI chấm</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Trace xem được</b></td><td>Cây các bước, bước nào chậm, bước nào sai</td></tr>
+<tr><td><b>Bảng số liệu</b></td><td>Chi phí, độ trễ, điểm theo ngày</td></tr>
+<tr><td><b>Prompt có phiên bản</b></td><td>Ứng dụng tải về bản đang dùng</td></tr>
+<tr><td><b>Kết quả thử nghiệm</b></td><td>Prompt B đúng 86/100, prompt A 79/100</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>🎥 Tracing</b></td><td>Ghi từng bước</td><td>Tìm 0,3s → LLM 2,1s</td><td>Mù khi có lỗi</td></tr>
+<tr><td><b>👥 Sessions, Users</b></td><td>Gom trace theo cuộc chat, theo người</td><td>Cả cuộc trò chuyện của khách A</td><td>Chỉ thấy mảnh rời</td></tr>
+<tr><td><b>📝 Prompt management</b></td><td>Lưu prompt có phiên bản</td><td>v12 đang chạy, quay lại v11</td><td>Prompt lẫn trong code</td></tr>
+<tr><td><b>⭐ Evaluation</b></td><td>Chấm điểm bằng người, code, hoặc LLM</td><td>“Có bám tài liệu không?”</td><td>Chỉ có cảm giác</td></tr>
+<tr><td><b>🗃️ Datasets, Experiments</b></td><td>Bộ câu mẫu, chạy so sánh</td><td>100 câu có đáp án</td><td>Sửa chỗ này hỏng chỗ kia</td></tr>
+<tr><td><b>📊 Dashboard</b></td><td>Chi phí, tốc độ, chất lượng</td><td>Tiền theo ngày</td><td>Không thấy xu hướng</td></tr>
+</table></div>
+<div class="callout warn"><div class="icon">🧠</div><div><p><b>Bên trong bản tự cài:</b> gồm hai chương trình (web và worker) cùng PostgreSQL, ClickHouse, Redis và kho file kiểu S3. Nghĩa là tự cài <b>không nhẹ</b>. Docker Compose hợp để thử, chạy thật nên dùng Kubernetes hoặc bản đám mây.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b>Ứng dụng AI</b></td><td>Gửi tới</td><td>Bản ghi các bước, qua SDK hoặc OpenTelemetry <span class="muted small">(chuẩn chung để ghi vết)</span></td></tr>
+<tr><td><b><a href="../LangChain/">LangChain</a>, <a href="../LlamaIndex/">LlamaIndex</a>, <a href="../OpenAI_Agents_SDK/">OpenAI Agents SDK</a></b></td><td>Có bộ nối</td><td>Tự ghi, ít phải viết code</td></tr>
+<tr><td><b><a href="../LiteLLM/">LiteLLM</a></b></td><td>Gửi tới</td><td>Mọi lần gọi model qua gateway</td></tr>
+<tr><td><b><a href="../Dify/">Dify</a></b></td><td>Bật trong cài đặt</td><td>Nhật ký ứng dụng Dify</td></tr>
+<tr><td><b>LLM chấm điểm</b></td><td>Langfuse gọi</td><td>Câu trả lời → điểm số</td></tr>
+<tr><td><b>Người chấm</b></td><td>Dùng giao diện</td><td>Gắn nhãn đúng, sai</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># pip install langfuse openai</span>
+<span class="c"># Biến môi trường: LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL, OPENAI_API_KEY</span>
+<span class="k">from</span> langfuse <span class="k">import</span> get_client, observe
+<span class="k">from</span> langfuse.openai <span class="k">import</span> openai          <span class="c"># thay cho "import openai", tự ghi mỗi lần gọi</span>
+
+@observe()                                  <span class="c"># hàm này thành một bước trong trace</span>
+<span class="k">def</span> tim_tai_lieu(cau_hoi: str) -&gt; str:
+    <span class="k">return</span> <span class="s">"Hàng giảm từ 30% không áp dụng đổi trả."</span>
+
+@observe()                                  <span class="c"># hàm ngoài cùng = cả trace</span>
+<span class="k">def</span> tra_loi(cau_hoi: str) -&gt; str:
+    tai_lieu = tim_tai_lieu(cau_hoi)
+    kq = openai.chat.completions.create(
+        model=<span class="s">"gpt-6-luna"</span>,
+        messages=[{<span class="s">"role"</span>: <span class="s">"system"</span>, <span class="s">"content"</span>: f<span class="s">"Trả lời theo: {tai_lieu}"</span>},
+                  {<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: cau_hoi}],
+    )
+    <span class="k">return</span> kq.choices[<span class="n">0</span>].message.content
+
+<span class="k">print</span>(tra_loi(<span class="s">"Áo sale đổi được không?"</span>))
+get_client().flush()                        <span class="c"># script ngắn: đợi gửi xong rồi mới thoát</span></pre>
+<p>Chỉ thêm <code>@observe()</code> và đổi một dòng import. Trace sẽ hiện thành cây: <code>tra_loi</code> → <code>tim_tai_lieu</code> → lần gọi LLM. <b>Prompt có thể chứa thông tin khách</b>, nên che trước khi gửi hoặc tự cài trong nhà.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>LangSmith</b></td><td>Rất giống về tính năng</td><td>Đội dùng LangChain, chấp nhận sản phẩm đóng</td></tr>
+<tr><td><b>Arize Phoenix</b></td><td>Mã nguồn công khai, tự cài</td><td>Thiên về phân tích, thử nghiệm</td></tr>
+<tr><td><b>Opik</b></td><td>Mã nguồn mở, cùng loại</td><td>So thêm khi chọn</td></tr>
+<tr><td><b>MLflow</b></td><td>Có theo dõi LLM</td><td>Đội ML đã dùng MLflow</td></tr>
+<tr><td><b>Datadog, Grafana</b></td><td>Giám sát hệ thống nói chung</td><td>Theo dõi máy chủ, ít hiểu về prompt</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Lõi mã nguồn mở, tự cài được, giữ dữ liệu trong nhà</li><li>Không phụ thuộc framework nào</li><li>Gộp quan sát, prompt, đánh giá một chỗ</li><li>Bắt đầu rất nhanh</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Tự cài cần nhiều thành phần</li><li>Một số tính năng cần giấy phép trả phí</li><li>Ghi đủ thứ dẫn tới lưu cả dữ liệu nhạy cảm</li><li>Có công cụ không tự nhiên có chất lượng, phải có người xem</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">🐞</div><b>Tìm lỗi trả lời sai</b><span class="muted">Mở trace, thấy bước hỏng</span></div>
+<div class="card"><div class="ic">💰</div><b>Kiểm soát chi phí</b><span class="muted">Tính năng nào tốn nhất</span></div>
+<div class="card"><div class="ic">🧪</div><b>Thử prompt mới</b><span class="muted">So điểm trước khi đổi</span></div>
+<div class="card"><div class="ic">📣</div><b>Gom phản hồi khách</b><span class="muted">Lọc các câu bị 👎</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Đang thử nghiệm một mình</td><td>⚠️ Nên bật sớm, bản miễn phí là đủ</td></tr>
+<tr><td>Có khách thật đang dùng</td><td>✅ <b>Rất nên có</b></td></tr>
+<tr><td>Dữ liệu không được ra ngoài</td><td>✅ Dùng bản tự cài</td></tr>
+<tr><td>Không gọi LLM</td><td>❌ Dùng công cụ giám sát thường</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>Trace là gì?</summary><p>Toàn bộ hành trình của <b>một câu hỏi</b>, gồm nhiều bước bên trong.</p></details>
+<details><summary>Langfuse sập thì chatbot có sập không?</summary><p>Bình thường là không: bản ghi được gửi nền, không nằm trên đường trả lời.</p></details>
+<details><summary>Vì sao log thường không đủ?</summary><p>Log thường ghi “chạy xong hay lỗi”. AI trả lời sai vẫn tính là “chạy xong”.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>Langfuse = <b>camera hành trình</b> cho AI.</li><li><b>Trace</b> là cả chuyến đi, <b>observation</b> là từng chặng.</li><li>Đừng sửa prompt theo cảm giác: dùng <b>dataset</b> và so điểm.</li><li>Đứng bên cạnh, <b>không chặn đường</b> request.</li><li>Coi chừng dữ liệu cá nhân nằm trong prompt được ghi lại.</li></ol></div>
+<div class="nav2"><a href="../LiteLLM/">← LiteLLM</a><a href="../LangSmith/">LangSmith →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://langfuse.com/docs">Langfuse docs</a> ·
+<a href="https://langfuse.com/docs/observability/get-started">Bắt đầu ghi trace</a> ·
+<a href="https://langfuse.com/self-hosting">Tự cài</a> ·
+<a href="https://langfuse.com/blog/joining-clickhouse">ClickHouse mua lại Langfuse</a> ·
+<a href="https://github.com/langfuse/langfuse/blob/main/LICENSE">Giấy phép</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

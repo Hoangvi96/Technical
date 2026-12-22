@@ -7,3 +7,6 @@
 .idea/
 .claude/
 *.swp
+
+# bản nháp gốc (đã chép sang Technical__M2)
+*_bai_hoc.html

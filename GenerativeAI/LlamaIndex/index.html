@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="llamaindex">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>LlamaIndex · nối tài liệu của bạn với AI</title>
+<meta name="description" content="Bạn có hàng trăm file PDF, Word, trang web. LLM chưa đọc cái nào. LlamaIndex lo việc đọc, sắp xếp, tìm kiếm trong đống tài liệu đó rồi đưa đúng phần cần thiết cho LLM.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="llamaindex.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>LlamaIndex</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>LlamaIndex: người thủ thư nối tài liệu của bạn với AI</h1>
+  <p class="lead">Bạn có hàng trăm file PDF, Word, trang web. LLM chưa đọc cái nào. LlamaIndex lo việc đọc, sắp xếp, tìm kiếm trong đống tài liệu đó rồi đưa đúng phần cần thiết cho LLM.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">📄 Tài liệu lộn xộn</span> &nbsp;→&nbsp; <span class="b">🗂️ LlamaIndex đọc và lập chỉ mục</span> &nbsp;→&nbsp; <span class="c">💬 Hỏi là có câu trả lời</span></div>
+  <div class="flow"><span class="box">📄 File</span><span class="arr anim">→</span><span class="box">🧾 Đọc</span><span class="arr anim">→</span><span class="box">✂️ Cắt đoạn</span><span class="arr anim">→</span><span class="box k">🗂️ Index</span><span class="arr anim">→</span><span class="box">🔎 Query engine</span><span class="arr anim">→</span><span class="box">💬 Trả lời</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>LlamaIndex là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Ở <a href="../RAG_System/">bài RAG</a>, chị Mai thuê một bạn thủ thư để tìm đúng tờ giấy cho Bông. Ý tưởng hay, nhưng <b>ngày đầu đi làm bạn thủ thư muốn khóc</b>. Tủ hồ sơ là một đống hỗn độn: file Word, file PDF, ảnh chụp tờ giấy, trang web, bảng Excel. Có file 80 trang không mục lục.</p><p>Trước khi tìm được gì, thủ thư phải làm một loạt việc chán ngắt. <b>Một:</b> mở từng file, chép nội dung ra cùng một loại giấy. <b>Hai:</b> cắt thành từng mẩu vừa đọc, cẩn thận không cắt ngang câu. <b>Ba:</b> ghi ở góc mỗi mẩu “lấy từ file nào, trang mấy”. <b>Bốn:</b> làm một cuốn <b>sổ tra cứu</b> để lần sau nhìn sổ là biết mẩu nào ở đâu.</p><p>Tự làm từ đầu thì mất cả tháng, và dễ hỏng ở những chỗ không ngờ. Ví dụ cắt đúng giữa câu: mẩu trên ghi “Hàng giảm giá từ 30%”, mẩu dưới ghi “không được đổi trả”. Bông chỉ nhận được mẩu trên thì trả lời sai.</p><p><b>LlamaIndex là cả một bộ đồ nghề thư viện bán sẵn:</b> máy đọc mọi loại file, dao cắt biết chừa câu, tem ghi nguồn, sổ tra cứu, và cả người đứng quầy nhận câu hỏi. Bạn chỉ vào thư mục tài liệu, nó làm hết bốn việc trên.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Đống hồ sơ đủ loại</b></td><td>Dữ liệu nguồn</td><td>PDF, Word, trang web</td></tr>
+<tr><td><b>Máy đọc, chép ra cùng loại giấy</b></td><td>Reader / data connector</td><td>Đổi mọi file thành chữ thường</td></tr>
+<tr><td><b>Mẩu giấy có tem ghi nguồn</b></td><td>Node</td><td>Đoạn văn ngắn kèm tên file, số trang</td></tr>
+<tr><td><b>Sổ tra cứu</b></td><td>Index</td><td>Cách sắp xếp để tìm nhanh</td></tr>
+<tr><td><b>Người đứng quầy</b></td><td>Query engine</td><td>Nhận câu hỏi, tìm mẩu, nhờ AI viết câu trả lời</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>Index (chỉ mục)</b></td><td>Danh sách giúp tìm nhanh, như mục lục cuối sách</td><td>Tìm chữ “đổi trả” → trang 12, 47</td></tr>
+<tr><td><b>RAG</b></td><td>Cách làm: tìm tài liệu trước, AI trả lời sau</td><td>Xem <a href="../RAG_System/">bài RAG</a></td></tr>
+<tr><td><b>Embedding</b></td><td>Dãy số đại diện ý nghĩa, như toạ độ trên bản đồ</td><td>“đổi hàng” ở gần “trả hàng”</td></tr>
+<tr><td><b>Top K</b></td><td>Số mẩu lấy ra mỗi lần tìm</td><td>K = 5 là lấy 5 mẩu gần nhất</td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: LlamaIndex là gì?</h3><p><b>LlamaIndex</b> là bộ code miễn phí cho ngôn ngữ Python, chuyên giúp AI <b>đọc và hỏi đáp trên tài liệu của bạn</b>. RAG là cách làm; LlamaIndex là đồ nghề để làm theo cách đó.</p><p>Nó khác <a href="../LangChain/">LangChain</a> ở trọng tâm. LangChain mạnh về <b>cho AI làm việc</b>: tra đơn, tạo phiếu. LlamaIndex mạnh về <b>cho AI đọc tài liệu</b>. Hai thứ dùng chung được: LlamaIndex làm phần tìm tài liệu, rồi agent bên LangChain nhờ nó như nhờ một công cụ.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: một file đi qua máy thì thành gì?</h3><ol class="steps"><li><b>File gốc:</b> <code>chinh_sach.pdf</code>, 12 trang.</li><li><b>Sau khi đọc:</b> một đoạn chữ dài khoảng 6.000 từ, không còn hình thức trang trí.</li><li><b>Sau khi cắt:</b> chẳng hạn 25 mẩu. Mẩu số 9 là: “Hàng giảm từ 30% không áp dụng đổi trả”, tem ghi <code>chinh_sach.pdf, trang 4</code>.</li><li><b>Sau khi lập sổ:</b> mỗi mẩu có một dãy số ý nghĩa, xếp vào Index.</li><li><b>Khách hỏi “áo sale đổi được hông”:</b> máy tìm 5 mẩu gần nghĩa nhất, có mẩu số 9, gửi cho AI. Bạn xem lại được câu trả lời dựa trên mẩu nào, trang mấy.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Thủ thư thật gặp ảnh mờ thì biết đi hỏi. Máy đọc phải ảnh chụp mờ hay bảng biểu phức tạp có thể <b>ra chữ sai mà không báo</b>. Vì vậy nên mở thử vài mẩu đã cắt ra xem, trước khi tin vào câu trả lời.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> RAG là <b>công thức nấu ăn</b>, LlamaIndex là <b>bộ nồi niêu có sẵn</b> để nấu theo công thức đó.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Cửa hàng có 300 file: chính sách, hướng dẫn chọn size, câu hỏi thường gặp. Mỗi file một định dạng. Bạn muốn chatbot trả lời từ đó, mà không phải tự viết từng công đoạn.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có LlamaIndex</th></tr>
+<tr><td><b>Đọc nhiều loại file</b></td><td>Mỗi loại một thư viện, một kiểu lỗi</td><td>Bộ đọc có sẵn, trả về cùng một dạng</td></tr>
+<tr><td><b>Cắt đoạn</b></td><td>Tự viết, dễ cắt giữa câu</td><td>Có sẵn bộ cắt, chỉnh được độ dài</td></tr>
+<tr><td><b>Nối vector DB</b></td><td>Đọc tài liệu từng hãng</td><td>Có lớp nối chung, đổi kho dễ hơn</td></tr>
+<tr><td><b>Ghép prompt và trích nguồn</b></td><td>Tự ghép chữ</td><td>Query engine làm, trả kèm đoạn nguồn</td></tr>
+<tr><td><b>PDF có bảng, ảnh scan</b></td><td>Chữ lẫn lộn, mất bảng</td><td>Có thể dùng thêm dịch vụ LlamaParse <span class="muted small">(trả phí theo mức dùng)</span></td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Bạn tự viết bộ đọc PDF, bộ cắt đoạn, phần gọi embedding, phần tìm, phần ghép prompt. Từng phần không khó, nhưng cộng lại thì lâu, và chất lượng bước tìm thường kém vì không ai có thời gian chỉnh.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Mục tiêu: hỏi đáp trên thư mục tài liệu cửa hàng.</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì tài liệu công ty vừa nhiều vừa lộn xộn, và <b>chất lượng tìm kiếm quyết định chất lượng trả lời</b>. LlamaIndex cho bạn điểm xuất phát tốt, rồi thay dần từng công đoạn khi cần.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>Ở tầng framework, đứng sát <a href="../RAG_System/">RAG System</a>: bên dưới là vector DB và model, bên trên là chatbot hoặc agent. Nó có thể làm <b>công cụ tìm kiếm</b> cho agent viết bằng <a href="../LangGraph/">LangGraph</a> hay framework khác.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Tài liệu</b></td><td>Thư mục <code>chinh_sach/</code> có PDF, Word</td></tr>
+<tr><td><b>Câu hỏi</b></td><td>“Áo sale đổi được không?”</td></tr>
+<tr><td><b>Cài đặt</b></td><td>Dùng LLM nào, embedding nào, lấy mấy đoạn</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Câu trả lời</b></td><td>“Hàng giảm từ 30% không đổi được”</td></tr>
+<tr><td><b>Đoạn nguồn</b></td><td><code>source_nodes</code>: file, đoạn văn, điểm số</td></tr>
+<tr><td><b>Index đã lưu</b></td><td>Lần sau mở lại dùng luôn, không phải tạo lại</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>📥 Data connectors</b></td><td>Đọc dữ liệu từ nhiều nơi</td><td>PDF, Notion, database</td><td>Phải tự viết bộ đọc</td></tr>
+<tr><td><b>📄 Document / Node</b></td><td>Tài liệu gốc / đoạn đã cắt</td><td>1 file → 40 node</td><td>Không có đơn vị để tìm</td></tr>
+<tr><td><b>🗂️ Index</b></td><td>Sắp xếp node để tìm nhanh</td><td><code>VectorStoreIndex</code></td><td>Phải đọc hết mỗi lần hỏi</td></tr>
+<tr><td><b>🔎 Retriever</b></td><td>Lấy node liên quan</td><td>Top 5</td><td>LLM không có tài liệu</td></tr>
+<tr><td><b>💬 Query / Chat engine</b></td><td>Tìm + ghép + trả lời; chat thì nhớ hội thoại</td><td><code>as_query_engine()</code></td><td>Tự ghép từng bước</td></tr>
+<tr><td><b>🤖 Agents, Workflows</b></td><td>Cho AI tự chọn công cụ, chia bước</td><td>Tìm ở kho A, thiếu thì tìm kho B</td><td>Chỉ hỏi đáp một lượt</td></tr>
+<tr><td><b>⚙️ Settings</b></td><td>Cài đặt chung: LLM, embedding</td><td>Đổi model một chỗ</td><td>Phải khai lại khắp nơi</td></tr>
+</table></div>
+<div class="callout warn"><div class="icon">🧠</div><div><p><b>Đang chuyển trọng tâm:</b> README của dự án nói công ty nay tập trung chính vào <b>LlamaParse</b> (dịch vụ đọc tài liệu). Bản framework mã nguồn mở vẫn dùng được. Nên cân nhắc điều này nếu chọn cho dự án dài hạn.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b>Kho tài liệu</b></td><td>Đọc vào</td><td>File, trang web, bảng dữ liệu</td></tr>
+<tr><td><b>Vector DB</b></td><td>Đọc, ghi</td><td>Dãy số và đoạn văn</td></tr>
+<tr><td><b>Embedding model</b></td><td>Gọi</td><td>Đoạn văn → dãy số. Có thể lấy từ <a href="../Hugging_Face/">Hugging Face</a></td></tr>
+<tr><td><b>LLM</b></td><td>Gọi</td><td>Câu hỏi + đoạn văn → câu trả lời</td></tr>
+<tr><td><b>Agent framework khác</b></td><td>Được gọi</td><td>Dùng query engine như một tool</td></tr>
+<tr><td><b><a href="../Langfuse/">Langfuse</a></b></td><td>Gửi nhật ký</td><td>Đoạn nào được tìm ra, trả lời gì</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># pip install llama-index       (mặc định dùng OpenAI, cần OPENAI_API_KEY)</span>
+<span class="k">from</span> llama_index.core <span class="k">import</span> SimpleDirectoryReader, VectorStoreIndex
+
+tai_lieu = SimpleDirectoryReader(<span class="s">"chinh_sach"</span>).load_data()    <span class="c"># 1. đọc cả thư mục</span>
+index = VectorStoreIndex.from_documents(tai_lieu)             <span class="c"># 2. cắt đoạn, đổi thành số, lập chỉ mục</span>
+hoi_dap = index.as_query_engine(similarity_top_k=<span class="n">5</span>)           <span class="c"># 3. máy hỏi đáp, lấy 5 đoạn</span>
+
+tra_loi = hoi_dap.query(<span class="s">"Áo sale có đổi được không?"</span>)         <span class="c"># 4. tìm + hỏi LLM</span>
+<span class="k">print</span>(tra_loi)
+<span class="k">for</span> n <span class="k">in</span> tra_loi.source_nodes:                                <span class="c"># 5. nó dựa vào đâu?</span>
+    <span class="k">print</span>(n.score, n.metadata.get(<span class="s">"file_name"</span>))</pre>
+<p>Vài dòng là có RAG chạy được. Mặc định index nằm trong RAM; chạy thật thì nối với một vector DB để khỏi tạo lại mỗi lần. Tài liệu được gửi tới OpenAI để tạo embedding, nên <b>kiểm tra quy định bảo mật</b> trước khi nạp tài liệu nội bộ.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>LangChain</b></td><td>Cũng có loader, retriever</td><td>Rộng hơn, thiên về agent và công cụ</td></tr>
+<tr><td><b>Haystack</b></td><td>Cũng chuyên tìm kiếm và RAG</td><td>Thích ghép pipeline rõ ràng</td></tr>
+<tr><td><b>Dify</b></td><td>Có kho tri thức sẵn giao diện</td><td>Ít code, làm nhanh</td></tr>
+<tr><td><b>Tự viết với pgvector</b></td><td>Cũng ra RAG</td><td>Nhu cầu đơn giản, đã có PostgreSQL</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Từ thư mục file tới hỏi đáp chỉ vài dòng</li><li>Nhiều bộ đọc dữ liệu và kho vector</li><li>Thay được từng công đoạn khi cần</li><li>Giấy phép MIT</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Cài đặt mặc định che nhiều quyết định quan trọng</li><li>Nhiều khái niệm khi muốn chỉnh sâu</li><li>Đọc tài liệu khó thường cần dịch vụ trả phí</li><li>Công ty đã dời trọng tâm sang LlamaParse</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">📚</div><b>Hỏi đáp tài liệu nội bộ</b><span class="muted">Quy trình, chính sách nhân sự</span></div>
+<div class="card"><div class="ic">🧾</div><b>Đọc hoá đơn, hợp đồng</b><span class="muted">Trích thông tin và tra cứu</span></div>
+<div class="card"><div class="ic">🎓</div><b>Trợ lý học tập</b><span class="muted">Hỏi trên giáo trình</span></div>
+<div class="card"><div class="ic">🔬</div><b>Tìm trong báo cáo</b><span class="muted">So sánh nhiều tài liệu</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Trọng tâm là hỏi đáp trên tài liệu</td><td>✅ <b>Hợp</b></td></tr>
+<tr><td>Trọng tâm là hành động: tạo đơn, gọi API</td><td>⚠️ Dùng LangChain hoặc framework agent khác</td></tr>
+<tr><td>Tài liệu ngắn, vài trang</td><td>❌ <b>Chưa cần.</b> Dán vào prompt</td></tr>
+<tr><td>Cần chạy lâu, có duyệt</td><td>⚠️ Ghép với <a href="../LangGraph/">LangGraph</a></td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>Index khác gì với tài liệu gốc?</summary><p>Tài liệu gốc là cuốn sách. Index là <b>cách sắp xếp để tìm nhanh</b>.</p></details>
+<details><summary>LlamaIndex và RAG khác nhau thế nào?</summary><p>RAG là cách làm. LlamaIndex là công cụ để làm theo cách đó.</p></details>
+<details><summary>Muốn biết câu trả lời dựa vào file nào thì xem đâu?</summary><p>Xem <code>source_nodes</code> của kết quả.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>LlamaIndex là <b>thủ thư</b>: đọc, xếp, tìm tài liệu cho LLM.</li><li>Đường đi: <b>Document → Node → Index → Query engine</b>.</li><li>Mạnh nhất khi <b>tài liệu</b> là trọng tâm.</li><li>Bắt đầu bằng mặc định, rồi đo và chỉnh cách cắt đoạn, số đoạn lấy.</li><li>Để ý hướng đi: công ty đang tập trung vào LlamaParse.</li></ol></div>
+<div class="nav2"><a href="../LangGraph/">← LangGraph</a><a href="../PydanticAI/">PydanticAI →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://developers.llamaindex.ai/python/framework/">LlamaIndex framework</a> ·
+<a href="https://github.com/run-llama/llama_index">GitHub README</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

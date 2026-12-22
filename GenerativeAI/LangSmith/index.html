@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="langsmith">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>LangSmith · đo và giám sát ứng dụng AI</title>
+<meta name="description" content="Làm chatbot chạy được thì nhanh. Biết nó trả lời đúng bao nhiêu phần trăm, và tuần này tốt hơn tuần trước không, mới khó. LangSmith của công ty LangChain lo phần khó đó.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="langsmith.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>LangSmith</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>LangSmith: phòng thí nghiệm và phòng giám sát của ứng dụng AI</h1>
+  <p class="lead">Làm chatbot chạy được thì nhanh. Biết nó trả lời đúng bao nhiêu phần trăm, và tuần này tốt hơn tuần trước không, mới khó. LangSmith của công ty LangChain lo phần khó đó.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">🔬 Ghi lại</span> &nbsp;→&nbsp; <span class="b">📏 Chấm điểm trên bộ đề</span> &nbsp;→&nbsp; <span class="c">🚀 Đưa bản tốt hơn lên</span></div>
+  <div class="flow"><span class="box">🤖 Agent</span><span class="arr anim">→</span><span class="box">🎥 Trace</span><span class="arr anim">→</span><span class="box k">📚 Bộ đề (dataset)</span><span class="arr anim">→</span><span class="box">📏 Chấm điểm</span><span class="arr anim">→</span><span class="box">✅ Ra bản mới</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>LangSmith là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Chị Mai thấy Bông trả lời dài dòng, nên dặn thêm: “Nói ngắn thôi nhé”. Chị thử 5 câu, thấy gọn hẳn, rất ưng. Hai ngày sau khách phàn nàn dồn dập: “Sao không báo phí ship trước?”. Thì ra vì “nói ngắn thôi”, Bông <b>cắt luôn phần phí ship</b>. Chị sửa một chỗ, hỏng một chỗ khác mà không biết.</p><p>Chuyện này giống lúc ôn thi. Bạn đổi cách làm bài, thử đúng 5 câu dễ rồi yên tâm đi thi thì rất liều. Người ôn thi giỏi có <b>sổ câu sai</b>: mọi câu từng làm sai đều chép vào. Đổi cách học xong thì <b>làm lại cả sổ</b>. Điểm tăng mới dùng cách mới. Chương nào tụt điểm thì biết ngay.</p><p>Chị Mai lập sổ 100 câu hỏi thật của khách, mỗi câu ghi rõ: trả lời đúng thì <b>phải có những ý gì</b>. Mỗi lần đổi lời dặn, máy cho Bông làm hết 100 câu và chấm. Lần này, bảng điểm hiện ra: <i>ngắn gọn: tăng từ 60 lên 92; báo phí ship: tụt từ 95 xuống 40</i>. Chị sửa lời dặn <b>trước khi</b> khách kịp phàn nàn.</p><p>Và khi một câu bị điểm thấp, chị bấm vào xem được <b>bài nháp</b>: Bông đã đọc gì, nhờ công cụ nào, nghĩ sai từ bước nào.</p><p>Quyển sổ câu sai, người chấm bài và tập bài nháp đó là <b>LangSmith</b>.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Bài nháp</b></td><td>Trace</td><td>Từng bước AI đã làm cho một câu hỏi</td></tr>
+<tr><td><b>Sổ câu sai 100 câu</b></td><td>Dataset</td><td>Bộ câu hỏi mẫu kèm yêu cầu đáp án</td></tr>
+<tr><td><b>Người chấm bài</b></td><td>Evaluator</td><td>Chấm bằng luật, bằng AI, hoặc bằng người thật</td></tr>
+<tr><td><b>Bảng so điểm hai cách học</b></td><td>Experiment</td><td>So bản cũ với bản mới trên cùng bộ đề</td></tr>
+<tr><td><b>Kiểm tra đột xuất trong năm</b></td><td>Monitoring</td><td>Theo dõi chất lượng khi khách đang dùng thật</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>Trace</b></td><td>Bản ghi từng bước của một câu hỏi</td><td>Hỏi → tra phí ship → trả lời</td></tr>
+<tr><td><b>Dataset</b></td><td>Bộ đề</td><td>100 câu hỏi thật của khách</td></tr>
+<tr><td><b>Evaluator</b></td><td>Người chấm hoặc máy chấm</td><td>“Có nhắc phí ship không?” có thì 1 điểm</td></tr>
+<tr><td><b>Regression</b></td><td>Sửa chỗ này làm hỏng chỗ vốn đang tốt</td><td>Ngắn hơn nhưng quên phí ship</td></tr>
+<tr><td><b>Biến môi trường</b></td><td>Chỗ ghi cài đặt và mật khẩu bên ngoài code</td><td><code>LANGSMITH_API_KEY=...</code></td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: LangSmith là gì?</h3><p><b>LangSmith</b> là dịch vụ của công ty LangChain, dùng để <b>ghi lại, chấm điểm và theo dõi</b> ứng dụng AI. Đây là sản phẩm thương mại: có gói miễn phí để bắt đầu, dùng nhiều thì trả tiền.</p><p>Tên dễ gây nhầm. <a href="../LangChain/">LangChain</a> và <a href="../LangGraph/">LangGraph</a> là đồ để <b>xây</b> ứng dụng AI. LangSmith là đồ để <b>kiểm tra</b> thứ đã xây, và kiểm tra được cả ứng dụng không xây bằng LangChain. So với <a href="../Langfuse/">Langfuse</a> thì hai bên làm việc gần giống nhau.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: chấm một câu như thế nào?</h3><ol class="steps"><li><b>Câu trong bộ đề:</b> “Ship Đà Nẵng bao nhiêu?”. Yêu cầu: có con số phí ship, không quá 30 từ.</li><li><b>Bản cũ trả lời:</b> một đoạn 80 từ, có “phí 30.000đ”. Điểm: có phí 1, ngắn gọn 0.</li><li><b>Bản mới trả lời:</b> “Dạ có ship Đà Nẵng ạ.” Điểm: có phí 0, ngắn gọn 1.</li><li><b>Làm vậy với 100 câu</b> rồi lấy trung bình từng cột, ra bảng so sánh hai bản.</li><li><b>Quyết định:</b> chưa dùng bản mới. Thêm vào lời dặn: “ngắn gọn, nhưng luôn ghi phí ship”, rồi chấm lại.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Đề toán có một đáp án. Câu trả lời của AI thì <b>có nhiều cách nói đều đúng</b>, nên người ta hay nhờ một AI khác chấm. AI chấm cũng có lúc sai. Vì vậy con người vẫn phải chấm tay một phần để xem máy chấm có công bằng không.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> LangChain, LangGraph là đồ để <b>xây</b>. LangSmith là đồ để <b>xem và chấm</b> thứ đã xây.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Bạn đổi prompt để chatbot trả lời ngắn gọn hơn. Thử 5 câu thấy hay. Đưa lên thì khách kêu: giờ nó quên báo phí ship. 5 câu thử không đủ, và không ai nhớ trước đây nó làm được gì.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có LangSmith</th></tr>
+<tr><td><b>Xem agent đã làm gì</b></td><td>In ra màn hình bằng <code>print</code></td><td>Cây các bước, bấm vào xem</td></tr>
+<tr><td><b>Kiểm tra trước khi ra bản</b></td><td>Thử vài câu bằng tay</td><td>Chạy cả bộ đề, có điểm</td></tr>
+<tr><td><b>Câu khách hỏi thật</b></td><td>Trôi mất</td><td>Gom thành đề mới</td></tr>
+<tr><td><b>Chấm câu trả lời dài</b></td><td>Đọc từng câu</td><td>Người, code hoặc LLM chấm giúp</td></tr>
+<tr><td><b>Chất lượng tụt dần</b></td><td>Khách báo mới biết</td><td>Chấm mẫu liên tục, có cảnh báo</td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Mỗi lần sửa là một lần đánh cược. Đội ngại đổi prompt, ngại đổi model, vì không biết cái gì sẽ hỏng. Model mới rẻ hơn mà không dám dùng.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Đổi prompt cho gọn hơn. Có làm hỏng gì không?</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì với AI, “chạy được” khác “chạy đúng”. Phải có <b>bộ đề</b> và <b>điểm số</b> thì cả đội mới dám thay đổi nhanh mà không làm hỏng.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>Đứng <b>bên cạnh</b> hệ thống, giống <a href="../Langfuse/">Langfuse</a>. Nó nhận bản ghi từ agent; trong lúc phát triển thì chạy bộ đề. Thường chỉ cần chọn <b>một</b> trong hai.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Trace từ ứng dụng</b></td><td>Prompt, tool đã gọi, kết quả</td></tr>
+<tr><td><b>Dataset</b></td><td>Câu hỏi + đáp án mong muốn</td></tr>
+<tr><td><b>Evaluator</b></td><td>Luật chấm: code, LLM, hoặc người</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Cây trace</b></td><td>Agent gọi tool nào, mất bao lâu</td></tr>
+<tr><td><b>Bảng so sánh thử nghiệm</b></td><td>Bản A 82 điểm, bản B 91 điểm</td></tr>
+<tr><td><b>Cảnh báo</b></td><td>Tỉ lệ lỗi tăng trong 1 giờ qua</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>🎥 Tracing</b></td><td>Ghi từng bước</td><td><code>@traceable</code></td><td>Không biết sai ở đâu</td></tr>
+<tr><td><b>📚 Datasets</b></td><td>Bộ câu mẫu</td><td>100 câu hỏi thật</td><td>Không có gì để so</td></tr>
+<tr><td><b>📏 Evaluators</b></td><td>Chấm điểm tự động</td><td>LLM chấm “có lịch sự không”</td><td>Đọc tay từng câu</td></tr>
+<tr><td><b>🧪 Experiments</b></td><td>So các phiên bản</td><td>Prompt v1 và v2</td><td>Đổi theo cảm giác</td></tr>
+<tr><td><b>🙋 Annotation</b></td><td>Người chấm, gắn nhãn</td><td>Nhân viên hỗ trợ chấm 50 câu</td><td>LLM chấm sai mà không ai biết</td></tr>
+<tr><td><b>📝 Prompt</b></td><td>Lưu và thử prompt</td><td>Thử trên web</td><td>Prompt lẫn trong code</td></tr>
+<tr><td><b>📊 Monitoring</b></td><td>Theo dõi khi chạy thật</td><td>Độ trễ, lỗi, chi phí</td><td>Khách báo mới biết</td></tr>
+</table></div>
+<div class="callout warn"><div class="icon">🧠</div><div><p><b>LLM chấm LLM cũng có thể sai.</b> Hãy để người chấm một phần nhỏ, so với điểm của máy. Lệch nhiều thì phải sửa luật chấm trước khi tin vào điểm số.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b><a href="../LangChain/">LangChain</a>, <a href="../LangGraph/">LangGraph</a></b></td><td>Gửi vết gần như tự động</td><td>Chỉ cần bật biến môi trường</td></tr>
+<tr><td><b>Code khác</b></td><td>Gửi qua SDK</td><td><code>@traceable</code>, <code>wrap_openai</code></td></tr>
+<tr><td><b>LLM</b></td><td>Dùng để chấm</td><td>Câu trả lời → điểm</td></tr>
+<tr><td><b>CI <span class="muted small">(hệ thống tự kiểm tra code)</span></b></td><td>Gọi</td><td>Chạy bộ đề trước khi ra bản mới</td></tr>
+<tr><td><b>Người trong đội</b></td><td>Dùng giao diện</td><td>Xem vết, gắn nhãn</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># pip install langsmith openai</span>
+<span class="c"># Biến môi trường: LANGSMITH_TRACING=true, LANGSMITH_API_KEY, OPENAI_API_KEY</span>
+<span class="k">from</span> langsmith <span class="k">import</span> traceable
+<span class="k">from</span> langsmith.wrappers <span class="k">import</span> wrap_openai
+<span class="k">from</span> openai <span class="k">import</span> OpenAI
+
+client = wrap_openai(OpenAI())              <span class="c"># mỗi lần gọi model đều được ghi</span>
+
+@traceable(run_type=<span class="s">"tool"</span>)                 <span class="c"># đánh dấu bước này là một công cụ</span>
+<span class="k">def</span> phi_ship(tinh: str) -&gt; str:
+    <span class="k">return</span> <span class="s">"30.000đ"</span>
+
+@traceable                                  <span class="c"># hàm ngoài cùng = cả trace</span>
+<span class="k">def</span> tra_loi(cau_hoi: str) -&gt; str:
+    phi = phi_ship(<span class="s">"Đà Nẵng"</span>)
+    kq = client.chat.completions.create(
+        model=<span class="s">"gpt-6-luna"</span>,
+        messages=[{<span class="s">"role"</span>: <span class="s">"system"</span>, <span class="s">"content"</span>: f<span class="s">"Phí ship: {phi}. Trả lời ngắn gọn."</span>},
+                  {<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: cau_hoi}],
+    )
+    <span class="k">return</span> kq.choices[<span class="n">0</span>].message.content
+
+<span class="k">print</span>(tra_loi(<span class="s">"Ship Đà Nẵng bao nhiêu?"</span>))</pre>
+<p>Ví dụ này <b>không dùng LangChain</b>. Nếu dùng LangChain hoặc LangGraph thì chỉ cần đặt biến môi trường, không phải sửa code. Bản ghi được gửi lên đám mây của LangSmith, nên cần xem quy định dữ liệu trước.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>Langfuse</b></td><td>Tính năng rất gần</td><td>Muốn mã nguồn mở, tự cài không cần gói doanh nghiệp</td></tr>
+<tr><td><b>Arize Phoenix</b></td><td>Ghi vết, đánh giá, tự cài</td><td>Thiên về phân tích</td></tr>
+<tr><td><b>Braintrust</b></td><td>Mạnh về đánh giá</td><td>Trọng tâm là chạy bộ đề</td></tr>
+<tr><td><b>MLflow</b></td><td>Theo dõi thí nghiệm</td><td>Đội ML đã dùng sẵn</td></tr>
+</table></div>
+<div class="callout info"><div class="icon">⚖️</div><div><p><b>LangSmith hay Langfuse?</b> Dùng nhiều LangChain, LangGraph và muốn khỏi vận hành: <b>LangSmith</b>. Cần tự cài, tránh phụ thuộc: <b>Langfuse</b>. Bản tự cài của LangSmith chỉ có ở gói doanh nghiệp.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Bật rất nhanh với LangChain, LangGraph</li><li>Phần đánh giá đầy đủ</li><li>Dùng được cả khi không có LangChain</li><li>Có gói miễn phí để thử</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Sản phẩm đóng, phụ thuộc nhà cung cấp</li><li>Tự cài chỉ có ở gói doanh nghiệp</li><li>Tính tiền theo người và số trace, dùng nhiều thì tăng</li><li>Dữ liệu mặc định nằm trên đám mây của họ</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">🧪</div><b>Chấm trước khi ra bản</b><span class="muted">Chạy 100 câu mỗi lần sửa prompt</span></div>
+<div class="card"><div class="ic">🔁</div><b>Đổi model</b><span class="muted">So chất lượng và giá trên cùng bộ đề</span></div>
+<div class="card"><div class="ic">🐞</div><b>Gỡ lỗi agent</b><span class="muted">Xem vì sao gọi nhầm công cụ</span></div>
+<div class="card"><div class="ic">🙋</div><b>Thu nhãn từ chuyên gia</b><span class="muted">Nhân viên chấm câu khó</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Đang dùng LangChain hoặc LangGraph</td><td>✅ <b>Hợp</b></td></tr>
+<tr><td>Bắt buộc giữ dữ liệu trong nhà, ngân sách nhỏ</td><td>⚠️ Xem <a href="../Langfuse/">Langfuse</a></td></tr>
+<tr><td>Đang làm bản thử một mình</td><td>✅ Gói miễn phí là đủ</td></tr>
+<tr><td>Đã có công cụ quan sát khác chạy tốt</td><td>❌ Đừng dùng hai cái cùng lúc</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>Không dùng LangChain thì có dùng được LangSmith không?</summary><p><b>Được.</b> Dùng SDK <code>langsmith</code> với <code>@traceable</code>.</p></details>
+<details><summary>Dataset lấy từ đâu tốt nhất?</summary><p>Từ <b>câu hỏi thật</b> của khách, nhất là những câu từng trả lời sai.</p></details>
+<details><summary>Điểm do LLM chấm có tin được không?</summary><p>Tin một phần. Phải có người chấm mẫu để đối chiếu.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>LangSmith = <b>sổ bài nháp + bộ đề + máy chấm</b>.</li><li>LangChain để <b>xây</b>, LangSmith để <b>xem và chấm</b>.</li><li><b>Dataset</b> từ câu hỏi thật là tài sản quý nhất.</li><li>Mỗi lần đổi prompt hay model, <b>chạy lại bộ đề</b>.</li><li>Sản phẩm thương mại; cần tự cài và mã nguồn mở thì xem Langfuse.</li></ol></div>
+<div class="nav2"><a href="../Langfuse/">← Langfuse</a><a href="../Dify/">Dify →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://docs.langchain.com/langsmith/observability">LangSmith Observability</a> ·
+<a href="https://docs.langchain.com/langsmith/observability-quickstart">Quickstart</a> ·
+<a href="https://docs.langchain.com/langsmith/platform-setup">Cách triển khai</a> ·
+<a href="https://www.langchain.com/pricing">Bảng giá</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="rag">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>RAG System · cho AI mở sách trước khi trả lời</title>
+<meta name="description" content="LLM (mô hình ngôn ngữ, bộ não phía sau ChatGPT, Claude) chỉ biết những gì nó đã học. Nó chưa từng đọc chính sách đổi trả của cửa hàng bạn. RAG là cách tìm đúng đoạn tài liệu rồi đưa cho nó đọc ngay lúc trả lời.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="rag.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>RAG System</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>RAG System: cho AI mở sách trước khi trả lời</h1>
+  <p class="lead">LLM (mô hình ngôn ngữ, bộ não phía sau ChatGPT, Claude) chỉ biết những gì nó đã học. Nó chưa từng đọc chính sách đổi trả của cửa hàng bạn. RAG là cách <b>tìm đúng đoạn tài liệu rồi đưa cho nó đọc</b> ngay lúc trả lời.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">❓ Câu hỏi</span> &nbsp;→&nbsp; <span class="b">🔎 Tìm đoạn tài liệu liên quan</span> &nbsp;→&nbsp; <span class="c">💬 Trả lời dựa trên đoạn đó</span></div>
+  <div class="flow"><span class="box">📄 Tài liệu</span><span class="arr anim">→</span><span class="box">✂️ Cắt đoạn</span><span class="arr anim">→</span><span class="box">🔢 Đổi thành số</span><span class="arr anim">→</span><span class="box k">🗄️ Kho tìm kiếm</span><span class="arr anim">→</span><span class="box">🧠 LLM trả lời</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>RAG System là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Chị Mai mở tiệm quần áo online và thuê một bạn trực tin nhắn tên <b>Bông</b>. Bông cực kỳ thông minh: đọc hàng triệu cuốn sách, viết văn hay, trả lời nhanh. Chỉ có một điều: Bông <b>vừa vào làm sáng nay</b> và chưa đọc quy định nào của tiệm.</p><p>Khách hỏi: “Áo giảm giá có đổi được không?”. Bông không biết. Nhưng Bông có một tật xấu: <b>không chịu nói “em không biết”</b>. Bông nhớ là nhiều tiệm khác cho đổi trong 30 ngày, nên trả lời luôn: “Dạ được, trong 30 ngày ạ”. Sai hoàn toàn: tiệm chị Mai không đổi hàng giảm từ 30%.</p><p>Chị Mai nghĩ ra cách. Chị có một tủ hồ sơ 300 trang quy định. Bắt Bông học thuộc cả tủ thì lâu, mà tuần sau quy định lại đổi. Đưa cả 300 trang cho Bông đọc mỗi khi có khách hỏi thì khách chờ tới tối.</p><p>Vậy nên chị thuê thêm một <b>bạn thủ thư</b>. Khách hỏi câu nào, thủ thư chạy tới tủ, rút ra <b>đúng 3 tờ liên quan</b>, đặt trước mặt Bông. Bông đọc 3 tờ đó rồi trả lời, và nói rõ: “theo mục 4, quy định đổi trả”. Bông không thông minh hơn hôm qua. Bông chỉ <b>được xem đúng tài liệu trước khi nói</b>.</p><p>Cả cái cách làm “thủ thư tìm trước, Bông trả lời sau” đó gọi là <b>RAG</b>.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Bông</b></td><td>LLM (mô hình AI)</td><td>Giỏi đọc và viết, nhưng không biết chuyện riêng của tiệm</td></tr>
+<tr><td><b>Trả lời bừa mà rất tự tin</b></td><td>Hallucination</td><td>AI bịa. Nó không cố nói dối, nó chỉ viết ra câu nghe hợp lý nhất</td></tr>
+<tr><td><b>Tủ hồ sơ 300 trang</b></td><td>Kho tài liệu</td><td>File quy định, hướng dẫn, câu hỏi thường gặp</td></tr>
+<tr><td><b>Cắt hồ sơ thành từng tờ</b></td><td>Chunking</td><td>Chia tài liệu dài thành đoạn ngắn để lấy cho dễ</td></tr>
+<tr><td><b>Bạn thủ thư</b></td><td>Retriever (bộ tìm kiếm)</td><td>Tìm vài đoạn liên quan nhất tới câu hỏi</td></tr>
+<tr><td><b>3 tờ đặt trước mặt Bông</b></td><td>Ngữ cảnh đưa vào prompt</td><td>Phần tài liệu gửi kèm câu hỏi</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>LLM</b></td><td>Chương trình AI đọc chữ và viết chữ, bộ não của ChatGPT</td><td>Hỏi “thủ đô nước Pháp?” → “Paris”</td></tr>
+<tr><td><b>Prompt</b></td><td>Tất cả những gì bạn gửi cho AI trong một lần hỏi</td><td>Lời dặn + tài liệu + câu hỏi</td></tr>
+<tr><td><b>Token</b></td><td>Mẩu chữ nhỏ. Gửi càng nhiều token càng tốn tiền và càng chậm</td><td>Gửi 300 trang đắt hơn gửi 3 đoạn rất nhiều</td></tr>
+<tr><td><b>Embedding</b></td><td>Đổi một câu thành dãy số, giống <b>toạ độ trên bản đồ ý nghĩa</b></td><td>“đổi hàng” và “trả hàng” nằm gần nhau, “giờ mở cửa” nằm xa</td></tr>
+<tr><td><b>Vector DB</b></td><td>Tấm bản đồ chứa toạ độ của mọi đoạn, tìm điểm gần rất nhanh</td><td>Hỏi “5 đoạn nào gần câu này nhất?”</td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: RAG System là gì?</h3><p><b>RAG</b> viết tắt của Retrieval-Augmented Generation, dịch sát là “<b>viết câu trả lời, có bổ sung thông tin tìm được</b>”. Nó không phải một phần mềm để cài. Nó là <b>một cách sắp xếp công việc</b>, gồm hai giai đoạn:</p><ul><li><b>Chuẩn bị, làm một lần:</b> cắt tài liệu thành đoạn, đổi mỗi đoạn thành toạ độ (embedding), cất vào kho.</li><li><b>Trả lời, làm mỗi khi có câu hỏi:</b> đổi câu hỏi thành toạ độ, tìm vài đoạn nằm gần nhất, gửi chúng cho AI cùng câu hỏi.</li></ul><p>Vì sao phải đổi chữ thành số? Vì khách không dùng đúng từ trong quy định. Khách viết “áo sale đổi được hông”, còn quy định viết “hàng giảm giá không áp dụng đổi trả”. So từng chữ thì gần như chẳng giống nhau. So <b>ý nghĩa</b> thì rất gần.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: máy thực sự gửi gì cho AI?</h3><ol class="steps"><li><b>Khách gõ:</b> “áo sale đổi được hông”.</li><li><b>Máy đổi câu hỏi thành toạ độ.</b> Toạ độ thật có hàng trăm con số; ta tưởng tượng chỉ có hai: (8, 3).</li><li><b>Máy so với toạ độ các đoạn trong kho.</b> “Hàng giảm từ 30% không đổi trả” ở (8, 4), rất gần. “Tiệm mở cửa lúc 8 giờ” ở (1, 9), rất xa.</li><li><b>Máy ghép thành một lời nhắn</b> gửi AI: <code>Tài liệu: [mục 4] Hàng giảm từ 30% không đổi trả. Câu hỏi: áo sale đổi được hông. Chỉ trả lời theo tài liệu, không có thì nói không biết.</code></li><li><b>AI đọc lời nhắn đó và viết:</b> “Dạ hàng giảm từ 30% thì bên em không đổi được ạ (mục 4).” Đáp án nằm sẵn trong lời nhắn, AI chỉ việc đọc hiểu và diễn đạt.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Thủ thư thật hiểu câu hỏi rồi mới tìm. Máy chỉ <b>đo khoảng cách giữa các dãy số</b>, nên có lúc rút nhầm tờ nghe na ná mà không trả lời đúng ý. Rút nhầm thì AI giỏi mấy cũng trả lời sai.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> RAG không làm LLM thông minh hơn. Nó làm LLM <b>có đúng tài liệu trước mặt</b>. Tìm sai đoạn thì trả lời vẫn sai.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Khách hỏi chatbot cửa hàng: “Áo sale có được đổi không?”. Câu trả lời nằm ở trang 4 của file chính sách, sửa tuần trước. LLM không biết file đó tồn tại.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có RAG System</th></tr>
+<tr><td><b>Kiến thức riêng của công ty</b></td><td>LLM không biết, dễ bịa</td><td>Lấy từ tài liệu thật</td></tr>
+<tr><td><b>Tài liệu vừa sửa</b></td><td>Phải chờ model mới hoặc huấn luyện lại</td><td>Cập nhật kho là dùng được</td></tr>
+<tr><td><b>Kiểm chứng</b></td><td>Không biết câu trả lời từ đâu ra</td><td>Kèm nguồn: file nào, đoạn nào</td></tr>
+<tr><td><b>Tài liệu dài hàng nghìn trang</b></td><td>Dán hết vào prompt: quá dài, tốn tiền</td><td>Chỉ đưa vài đoạn liên quan</td></tr>
+<tr><td><b>Phân quyền</b></td><td>Ai hỏi cũng như nhau</td><td>Lọc được: nhân viên chỉ tìm trong tài liệu mình có quyền xem</td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Bạn còn ba lựa chọn, cái nào cũng đau: <b>để LLM đoán</b> (rủi ro hứa sai với khách), <b>dán cả bộ tài liệu vào mỗi câu hỏi</b> (chậm và tốn token), hoặc <b>huấn luyện thêm model</b> (tốn công, và mỗi lần đổi chính sách lại phải làm lại).</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Xem hết kịch bản không có RAG, rồi đổi sang có RAG. Câu hỏi giống hệt nhau.</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì phần lớn giá trị của AI trong công ty nằm ở <b>tài liệu riêng</b>: chính sách, hướng dẫn, lịch sử hỗ trợ. RAG là cách nối hai thứ đó mà không phải động vào model. Đổi model khác, kho tài liệu vẫn dùng được.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>RAG nằm <b>giữa ứng dụng và model</b>. Agent hoặc chatbot gọi RAG để lấy tài liệu, rồi mới gọi LLM. Bạn có thể tự viết, hoặc dựng bằng <a href="../LlamaIndex/">LlamaIndex</a>, <a href="../LangChain/">LangChain</a>, <a href="../Dify/">Dify</a>.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Tài liệu nguồn (lúc chuẩn bị)</b></td><td>PDF chính sách, trang web hướng dẫn, câu hỏi thường gặp</td></tr>
+<tr><td><b>Câu hỏi (lúc chạy)</b></td><td>“Áo sale có đổi được không?”</td></tr>
+<tr><td><b>Bộ lọc</b></td><td>Chỉ tìm trong tài liệu còn hiệu lực, đúng quyền người hỏi</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Câu trả lời</b></td><td>“Hàng giảm từ 30% không đổi được ạ”</td></tr>
+<tr><td><b>Nguồn trích dẫn</b></td><td>Chính sách đổi trả, mục 4</td></tr>
+<tr><td><b>Trường hợp không tìm thấy</b></td><td>“Em chưa có thông tin này, để em chuyển nhân viên”</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>📥 Loader</b></td><td>Đọc file, web, database thành chữ</td><td>PDF → văn bản</td><td>Tài liệu nằm ngoài, AI không thấy</td></tr>
+<tr><td><b>✂️ Chunker</b></td><td>Cắt tài liệu dài thành đoạn vừa phải</td><td>Mỗi điều khoản một đoạn</td><td>Đoạn quá dài thì loãng, quá ngắn thì mất ý</td></tr>
+<tr><td><b>🔢 Embedding model</b></td><td>Đổi đoạn văn thành dãy số mang nghĩa</td><td>“đổi hàng” gần “trả hàng”</td><td>Chỉ tìm được theo đúng mặt chữ</td></tr>
+<tr><td><b>🗄️ Vector DB</b></td><td>Cất và tìm dãy số gần nhau thật nhanh</td><td>pgvector, Qdrant, Milvus</td><td>Phải so từng đoạn một, chậm dần</td></tr>
+<tr><td><b>🔎 Retriever</b></td><td>Lấy ra top K đoạn liên quan</td><td>K = 5</td><td>Không có gì để đưa cho LLM</td></tr>
+<tr><td><b>🥇 Reranker <span class="muted small">(tuỳ chọn)</span></b></td><td>Chấm lại, xếp đoạn sát nhất lên đầu</td><td>Từ 50 đoạn chọn 5</td><td>Đoạn đúng có thể bị chìm</td></tr>
+<tr><td><b>🧠 LLM</b></td><td>Đọc đoạn văn, viết câu trả lời</td><td>Trả lời kèm nguồn</td><td>Chỉ có công cụ tìm kiếm, không có câu trả lời</td></tr>
+<tr><td><b>📏 Evaluation</b></td><td>Đo tìm có trúng, trả lời có bám tài liệu</td><td>Bộ 100 câu hỏi có đáp án</td><td>Sửa hệ thống mà không biết tốt lên hay tệ đi</td></tr>
+</table></div>
+<div class="callout warn"><div class="icon">🧠</div><div><p><b>Hay bị bỏ sót:</b> dân mới thường chỉ lo chọn LLM. Thực tế, trả lời sai thường do <b>tìm sai đoạn</b>. Kiểm tra bước tìm trước, rồi hãy đổi model. Nên kết hợp tìm theo nghĩa với tìm theo từ khoá (<b>hybrid search</b>), vì mã đơn, mã sản phẩm rất khó tìm theo nghĩa.</p></div></div>
+<h3 id="try" data-toc="Thử bước tìm kiếm">Thử bước tìm kiếm: lấy bao nhiêu đoạn thì vừa?</h3><div class="widget" id="w_rag"><div class="widget-head"><span class="widget-title">Kéo top K và xem LLM đọc được gì</span></div><p class="widget-hint">Câu hỏi: <b>“Áo sale có đổi được không?”</b>. Thanh dài hơn là gần nghĩa hơn. Đoạn cần có là đoạn 4. Điểm số là minh hoạ.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b>Ứng dụng / agent</b></td><td>Gọi RAG</td><td>Gửi câu hỏi, nhận đoạn văn hoặc câu trả lời</td></tr>
+<tr><td><b>LLM</b></td><td>RAG gọi</td><td>Gửi câu hỏi + đoạn văn, nhận câu trả lời</td></tr>
+<tr><td><b><a href="../Hugging_Face/">Hugging Face</a></b></td><td>Lấy model</td><td>Tải embedding model hoặc reranker mở</td></tr>
+<tr><td><b><a href="../AI_Gateway/">AI Gateway</a></b></td><td>Đi qua</td><td>Mọi lần gọi LLM và embedding có thể đi qua đây để tính tiền</td></tr>
+<tr><td><b><a href="../Langfuse/">Langfuse</a> / <a href="../LangSmith/">LangSmith</a></b></td><td>Ghi lại</td><td>Đã tìm ra đoạn nào, LLM trả lời gì</td></tr>
+<tr><td><b><a href="../Temporal/">Temporal</a></b></td><td>Chạy việc nền</td><td>Nạp lại hàng nghìn tài liệu mỗi đêm mà không bị đứt giữa chừng</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># RAG rút gọn, viết như giả mã để thấy đủ các bước</span>
+<span class="k">def</span> chuan_bi(tai_lieu, kho, embed):
+    <span class="k">for</span> doc <span class="k">in</span> tai_lieu:
+        <span class="k">for</span> doan <span class="k">in</span> cat_doan(doc.text, toi_da=<span class="n">500</span>):      <span class="c"># 1. cắt đoạn</span>
+            kho.add(vector=embed(doan), text=doan, nguon=doc.ten)  <span class="c"># 2. đổi thành số, 3. cất</span>
+
+<span class="k">def</span> tra_loi(cau_hoi, kho, embed, llm):
+    doan = kho.search(vector=embed(cau_hoi), top_k=<span class="n">5</span>)    <span class="c"># 4. tìm 5 đoạn gần nghĩa nhất</span>
+    ngu_canh = <span class="s">"\n---\n"</span>.join(f<span class="s">"[{d.nguon}] {d.text}"</span> <span class="k">for</span> d <span class="k">in</span> doan)
+    prompt = f<span class="s">"""Chỉ trả lời theo tài liệu dưới đây, ghi rõ nguồn.
+Không thấy thông tin thì nói là không biết.
+
+Tài liệu:
+{ngu_canh}
+
+Câu hỏi: {cau_hoi}"""</span>
+    <span class="k">return</span> llm(prompt)                                   <span class="c"># 5. sinh câu trả lời</span></pre>
+<p>Đây là <b>giả mã</b>: <code>kho</code>, <code>embed</code>, <code>llm</code>, <code>cat_doan</code> là chỗ bạn gắn công cụ thật vào. Bản chạy được chỉ vài dòng có ở <a href="../LlamaIndex/">bài LlamaIndex</a>.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>LlamaIndex</b></td><td>Làm sẵn cả hai dây chuyền</td><td>Hợp khi tài liệu là trọng tâm</td></tr>
+<tr><td><b>LangChain</b></td><td>Có đủ mảnh ghép: loader, retriever</td><td>Hợp khi RAG chỉ là một công cụ của agent</td></tr>
+<tr><td><b>Dify</b></td><td>Có kho tri thức trên giao diện</td><td>Muốn thử nhanh, ít code</td></tr>
+<tr><td><b>Dịch vụ cloud</b></td><td>Azure AI Search, dịch vụ tri thức của AWS, Google</td><td>Đã dùng cloud đó, không muốn tự nuôi kho</td></tr>
+<tr><td><b>Fine-tuning <span class="muted small">(huấn luyện thêm)</span></b></td><td>Cũng đưa hiểu biết riêng vào AI</td><td>Hợp để dạy <b>giọng văn, định dạng</b>, không hợp để nhớ sự kiện hay đổi</td></tr>
+<tr><td><b>Dán thẳng tài liệu vào prompt</b></td><td>Cũng cho LLM đọc tài liệu</td><td>Tài liệu ngắn thì cách này đơn giản và tốt hơn RAG</td></tr>
+</table></div>
+<div class="callout info"><div class="icon">⚖️</div><div><p><b>Agentic RAG</b> là biến thể mới hơn: thay vì luôn tìm đúng một lần, agent tự quyết định có cần tìm không, tìm bằng từ khoá nào, tìm thêm mấy lần. Trả lời câu khó tốt hơn, đổi lại chậm và tốn hơn.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Trả lời theo tài liệu thật, có nguồn</li><li>Cập nhật kiến thức không cần huấn luyện lại</li><li>Đổi LLM dễ, kho tài liệu giữ nguyên</li><li>Lọc được theo quyền người dùng</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Tìm sai thì trả lời sai</li><li>Phải nuôi thêm một kho dữ liệu và việc nạp lại</li><li>Tài liệu rác thì kết quả rác</li><li>Khó với câu hỏi cần tổng hợp toàn bộ, ví dụ “cả năm có bao nhiêu khiếu nại?”</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">🎧</div><b>Chatbot hỗ trợ khách</b><span class="muted">Trả lời từ chính sách và câu hỏi thường gặp</span></div>
+<div class="card"><div class="ic">🏢</div><b>Tra cứu nội bộ</b><span class="muted">“Xin nghỉ phép cần ai duyệt?”</span></div>
+<div class="card"><div class="ic">⚖️</div><b>Pháp lý, hợp đồng</b><span class="muted">Tìm điều khoản liên quan, kèm trích dẫn</span></div>
+<div class="card"><div class="ic">🛠️</div><b>Hỗ trợ kỹ thuật</b><span class="muted">Tìm cách sửa lỗi trong tài liệu và ticket cũ</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Tài liệu chỉ vài trang, ít đổi</td><td>❌ <b>Chưa cần.</b> Dán thẳng vào prompt</td></tr>
+<tr><td>Hàng trăm tài liệu trở lên, hay cập nhật</td><td>✅ <b>Nên dùng</b></td></tr>
+<tr><td>Câu hỏi cần đếm, cộng, thống kê</td><td>⚠️ Dùng truy vấn database, đừng dùng RAG</td></tr>
+<tr><td>Muốn AI viết đúng giọng thương hiệu</td><td>⚠️ Thử prompt mẫu trước, rồi mới tính fine-tuning</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>RAG có huấn luyện lại LLM không?</summary><p><b>Không.</b> Model giữ nguyên, chỉ thêm tài liệu vào prompt lúc hỏi.</p></details>
+<details><summary>Vì sao phải cắt tài liệu thành đoạn?</summary><p>Để tìm trúng phần liên quan và chỉ gửi phần đó cho LLM. Gửi cả file thì tốn và loãng.</p></details>
+<details><summary>Chatbot trả lời sai, kiểm tra gì trước?</summary><p>Xem bước tìm có lấy đúng đoạn không. Không có đoạn đúng thì đổi LLM cũng vô ích.</p></details>
+<details><summary>Vì sao cần thêm tìm theo từ khoá?</summary><p>Mã như <code>SP-1029</code> gần như không mang nghĩa, tìm theo nghĩa dễ trượt. Tìm đúng mặt chữ lại trúng ngay.</p></details>
+<div class="summary"><h3>6 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>RAG = <b>tìm tài liệu trước, trả lời sau</b>. Giống thi mở sách.</li><li>Hai dây chuyền: <b>chuẩn bị</b> (cắt, đổi thành số, cất) và <b>trả lời</b> (tìm, ghép, sinh).</li><li><b>Tìm sai thì trả lời sai</b>, LLM giỏi mấy cũng không cứu được.</li><li>Hybrid search và reranker là hai cách cải thiện bước tìm nên thử sớm.</li><li>Luôn dặn LLM nói “không biết” khi tài liệu không có, và luôn hiện nguồn.</li><li>Có <b>bộ câu hỏi kiểm tra</b> thì mới biết mình đang làm tốt lên.</li></ol></div>
+<div class="nav2"><a href="../Bai_0_Ban_do/">← Bản đồ GenAI</a><a href="../LangChain/">LangChain →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://arxiv.org/abs/2005.11401">Bài báo RAG 2020</a> ·
+<a href="https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-solution-design-and-evaluation-guide">Microsoft: thiết kế và đánh giá RAG</a> ·
+<a href="https://www.anthropic.com/news/contextual-retrieval">Anthropic: Contextual Retrieval</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

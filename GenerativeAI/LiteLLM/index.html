@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="litellm">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>LiteLLM · ổ cắm đa năng cho mọi hãng AI</title>
+<meta name="description" content="Mỗi hãng AI một kiểu phích cắm. LiteLLM là ổ cắm đa năng: bạn viết code một kiểu, nó tự đổi sang kiểu của hơn trăm hãng. Nó còn chạy được thành một AI Gateway cho cả công ty.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="litellm.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>LiteLLM</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>LiteLLM: ổ cắm đa năng cho mọi hãng AI</h1>
+  <p class="lead">Mỗi hãng AI một kiểu phích cắm. LiteLLM là ổ cắm đa năng: bạn viết code một kiểu, nó tự đổi sang kiểu của hơn trăm hãng. Nó còn chạy được thành một AI Gateway cho cả công ty.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">📝 Viết một kiểu</span> &nbsp;→&nbsp; <span class="b">🔌 LiteLLM phiên dịch</span> &nbsp;→&nbsp; <span class="c">🌐 Gọi được nhiều hãng</span></div>
+  <div class="flow"><span class="box">📱 Code của bạn</span><span class="arr anim">→</span><span class="box k">🔌 LiteLLM</span><span class="arr anim">→</span><span class="box">🧠 OpenAI / Claude / Gemini / model tự chạy</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>LiteLLM là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Bạn đi du lịch, mang theo một cục sạc. Tới Anh, ổ cắm ba chân vuông. Sang Mỹ, hai chân dẹt. Điện thì ở đâu cũng là điện, nhưng <b>cái lỗ cắm mỗi nơi một kiểu</b>. Bạn mua một <b>ổ chuyển đa năng</b>: phía bạn luôn cắm một kiểu, phía bên kia nó tự khớp với từng nước.</p><p>Các hãng AI cũng thế. Hãng nào cũng nhận câu hỏi, trả câu trả lời. Nhưng hãng A bắt ghi câu hỏi vào ô tên này, hãng B bắt ghi vào ô tên khác; báo lỗi cũng khác nhau. Chị Mai muốn thử ba hãng xem hãng nào trả lời khách tốt nhất, thì lập trình viên phải viết <b>ba đoạn code</b> cho cùng một việc.</p><p><b>LiteLLM là ổ chuyển đa năng đó.</b> Viết một kiểu, nó dịch sang kiểu của từng hãng, rồi dịch câu trả lời ngược lại về một kiểu.</p><p>Ban đầu ổ chuyển này nằm trong túi một người. Rồi cả công ty cùng cần. Chị Mai gắn nó thành <b>tủ điện ở cổng toà nhà</b>: mọi phòng cắm vào đây, tủ có đồng hồ đo riêng cho từng phòng, phòng nào dùng quá mức thì ngắt, mất điện lưới thì chuyển sang máy phát.</p><p>Nên LiteLLM có hai dạng: <b>ổ chuyển bỏ túi</b> cho một người viết code, và <b>tủ điện</b> cho cả công ty.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Các kiểu ổ cắm</b></td><td>API của từng hãng</td><td>Cùng việc, khác cách ghi</td></tr>
+<tr><td><b>Ổ chuyển bỏ túi</b></td><td>LiteLLM SDK</td><td>Bộ code cài vào chương trình Python</td></tr>
+<tr><td><b>Tủ điện ở cổng</b></td><td>LiteLLM Proxy</td><td>Máy chủ riêng, mọi ứng dụng gọi tới</td></tr>
+<tr><td><b>Đồng hồ từng phòng</b></td><td>Virtual key</td><td>Khoá riêng, đếm riêng</td></tr>
+<tr><td><b>Máy phát dự phòng</b></td><td>Fallbacks</td><td>Hãng chính lỗi thì dùng hãng khác</td></tr>
+<tr><td><b>Nhãn dán “ổ số 1”</b></td><td>Bí danh model</td><td>Tên tự đặt, trỏ tới model thật</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>SDK</b></td><td>Bộ code cài vào chương trình của mình</td><td>Viết <code>import litellm</code> là dùng</td></tr>
+<tr><td><b>Proxy</b></td><td>Người đứng giữa chuyển lời giúp</td><td>Bạn → LiteLLM → hãng AI</td></tr>
+<tr><td><b>File cấu hình (YAML)</b></td><td>File chữ ghi các lựa chọn cài đặt</td><td>“chat-thuong nghĩa là model của OpenAI”</td></tr>
+<tr><td><b>“Kiểu OpenAI”</b></td><td>Cách ghi yêu cầu do OpenAI đặt ra, nay nhiều nơi làm theo</td><td>Trở thành “kiểu ổ cắm” phổ biến nhất</td></tr>
+<tr><td><b>AI Gateway</b></td><td>Cổng chung để gọi mọi AI</td><td>Xem <a href="../AI_Gateway/">bài AI Gateway</a></td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: LiteLLM là gì?</h3><p><b>LiteLLM</b> là phần mềm có lõi mã nguồn mở, làm <b>người phiên dịch</b> giữa code của bạn và hơn một trăm model AI. Bạn luôn nói “kiểu OpenAI”, nó lo phần còn lại.</p><p>Nếu <a href="../AI_Gateway/">AI Gateway</a> là khái niệm “cái quầy ở cổng”, thì LiteLLM Proxy là <b>một cái quầy cụ thể</b> bạn cài lên máy chủ của mình.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: cùng một câu, hai kiểu ghi</h3><ol class="steps"><li><b>Bạn viết, luôn kiểu này:</b> <code>lời dặn</code> và <code>câu hỏi</code> nằm chung trong một danh sách tin nhắn.</li><li><b>Gửi hãng A:</b> hãng này dùng đúng kiểu đó, LiteLLM chuyển gần như nguyên vẹn.</li><li><b>Gửi hãng B:</b> hãng này bắt để <code>lời dặn</code> ở một ô riêng. LiteLLM <b>tự tách ra</b>, đặt đúng chỗ.</li><li><b>Hãng B trả lời</b> theo mẫu của họ. LiteLLM lấy phần chữ ra, xếp lại theo kiểu ban đầu.</li><li><b>Code của bạn</b> đọc câu trả lời ở đúng một chỗ, dù là hãng nào. Muốn đổi hãng, bạn chỉ sửa <b>tên model</b>.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Ổ chuyển điện không làm thay đổi dòng điện. LiteLLM thì có lúc <b>không dịch được trọn vẹn</b>: hãng A có tính năng riêng mà hãng B không có thì chẳng biết dịch sang gì. Và tên model đổi được dễ, nhưng <b>chất lượng trả lời sẽ khác</b>, vẫn phải thử lại.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> một người viết code Python thì dùng <b>SDK</b>. Cả đội, nhiều ứng dụng thì dùng <b>Proxy</b>.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Bạn muốn so sánh ba hãng model cho chatbot cửa hàng. Mỗi hãng một thư viện, một kiểu tin nhắn, một kiểu báo lỗi. Viết ba lần, và sau này đổi hãng lại viết lần nữa.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có LiteLLM</th></tr>
+<tr><td><b>Gọi 3 hãng</b></td><td>3 thư viện, 3 kiểu code</td><td>1 hàm, đổi tên model</td></tr>
+<tr><td><b>Lỗi từ hãng</b></td><td>Mỗi hãng một kiểu lỗi</td><td>Đổi về cùng một kiểu</td></tr>
+<tr><td><b>Hãng bị quá tải</b></td><td>Tự viết thử lại</td><td>Khai <code>fallbacks</code> trong cấu hình</td></tr>
+<tr><td><b>Chi phí</b></td><td>Tự nhân token với bảng giá</td><td>Có sẵn bảng giá và sổ ghi theo khoá</td></tr>
+<tr><td><b>Cấp quyền cho đội</b></td><td>Đưa chung một khoá thật</td><td>Tạo khoá ảo, có hạn mức</td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Bạn tự viết một lớp “phiên dịch” cho từng hãng, và phải sửa mỗi khi hãng đổi API. Hoặc gắn chặt vào một hãng, rồi khi hãng tăng giá hay gặp sự cố thì không xoay kịp.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Thêm hãng thứ hai vào chatbot.</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì model tốt nhất và rẻ nhất <b>thay đổi liên tục</b>. Có lớp phiên dịch ở giữa thì đổi hãng chỉ là đổi cấu hình.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>Đúng vị trí <b>AI Gateway</b>: trên các hãng model, dưới mọi ứng dụng. Dùng dạng SDK thì nó nằm ngay trong code ứng dụng.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Request kiểu OpenAI</b></td><td><code>model</code>, <code>messages</code></td></tr>
+<tr><td><b>Khoá ảo</b></td><td><code>sk-...</code> do LiteLLM cấp</td></tr>
+<tr><td><b>File <code>config.yaml</code></b></td><td>Danh sách model, dự phòng</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Response kiểu OpenAI</b></td><td>Giống nhau với mọi hãng</td></tr>
+<tr><td><b>Chi phí, token</b></td><td>Theo khoá, đội, người dùng</td></tr>
+<tr><td><b>Nhật ký</b></td><td>Gửi sang Langfuse và nơi khác</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>🔤 Lớp phiên dịch</b></td><td>Đổi request, response, lỗi</td><td>Kiểu OpenAI ↔ kiểu Claude</td><td>Mỗi hãng một kiểu code</td></tr>
+<tr><td><b>📋 model_list</b></td><td>Bí danh → model thật</td><td><code>chat-thuong</code> → OpenAI</td><td>Ứng dụng phải biết tên model thật</td></tr>
+<tr><td><b>🔀 Router</b></td><td>Chia tải, thử lại, dự phòng</td><td>Hai khoá cùng một model</td><td>Một khoá quá tải là lỗi</td></tr>
+<tr><td><b>🔑 Virtual keys</b></td><td>Khoá riêng cho từng đội</td><td>Khoá chatbot: 100 USD/tháng</td><td>Chung khoá, không rõ ai dùng</td></tr>
+<tr><td><b>🗄️ PostgreSQL</b></td><td>Lưu khoá và chi phí</td><td>Bắt buộc nếu dùng khoá ảo</td><td>Không có khoá ảo</td></tr>
+<tr><td><b>🖥️ Admin UI</b></td><td>Trang quản lý</td><td>Tạo khoá, xem chi phí</td><td>Làm hết bằng dòng lệnh</td></tr>
+<tr><td><b>🛡️ Guardrails</b></td><td>Kiểm tra nội dung</td><td>Che thông tin cá nhân</td><td>Tự lo ở từng app</td></tr>
+</table></div>
+<div class="callout warn"><div class="icon">🧠</div><div><p><b>Bài học bảo mật có thật:</b> ngày 24/03/2026, hai bản LiteLLM trên PyPI (<b>1.82.7</b> và <b>1.82.8</b>) bị cài mã độc trong khoảng 40 phút trước khi bị gỡ. Gateway giữ mọi khoá API, nên hãy <b>ghim phiên bản cụ thể</b>, đừng cài kiểu “bản mới nhất” khi triển khai.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b>Ứng dụng, <a href="../LangChain/">LangChain</a>, <a href="../Dify/">Dify</a>, <a href="../n8n/">n8n</a></b></td><td>Gọi vào</td><td>Request kiểu OpenAI</td></tr>
+<tr><td><b>Các hãng model</b></td><td>Gọi ra</td><td>Request đã phiên dịch</td></tr>
+<tr><td><b>vLLM, Ollama</b></td><td>Gọi ra</td><td>Model mở, ví dụ từ <a href="../Hugging_Face/">Hugging Face</a></td></tr>
+<tr><td><b>PostgreSQL</b></td><td>Đọc, ghi</td><td>Khoá ảo, chi phí</td></tr>
+<tr><td><b>Redis <span class="muted small">(tuỳ chọn)</span></b></td><td>Đọc, ghi</td><td>Cache, đếm chung giữa nhiều bản proxy</td></tr>
+<tr><td><b><a href="../Langfuse/">Langfuse</a></b></td><td>Gửi nhật ký</td><td>Prompt, trả lời, chi phí</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># config.yaml, chạy bằng: litellm --config config.yaml   (cổng mặc định 4000)</span>
+<span class="k">model_list</span>:
+<span class="k">  - model_name</span>: chat-thuong              <span class="c"># bí danh mà ứng dụng gọi</span>
+<span class="k">    litellm_params</span>:
+<span class="k">      model</span>: openai/gpt-<span class="n">6</span>-luna           <span class="c"># hãng/model thật</span>
+<span class="k">      api_key</span>: os.environ/OPENAI_API_KEY <span class="c"># đọc từ biến môi trường, không ghi khoá vào đây</span>
+<span class="k">  - model_name</span>: chat-du-phong
+<span class="k">    litellm_params</span>:
+<span class="k">      model</span>: anthropic/claude-sonnet-<span class="n">5</span>-<span class="n">6</span>
+<span class="k">      api_key</span>: os.environ/ANTHROPIC_API_KEY
+
+<span class="k">router_settings</span>:
+<span class="k">  fallbacks</span>: [{<span class="s">"chat-thuong"</span>: [<span class="s">"chat-du-phong"</span>]}]   <span class="c"># lỗi thì sang đây</span>
+
+<span class="k">litellm_settings</span>:
+<span class="k">  num_retries</span>: <span class="n">3</span>
+<span class="k">  request_timeout</span>: <span class="n">30</span>
+
+<span class="k">general_settings</span>:
+<span class="k">  master_key</span>: os.environ/LITELLM_MASTER_KEY         <span class="c"># khoá quản trị, bắt đầu bằng sk-</span>
+<span class="k">  database_url</span>: os.environ/DATABASE_URL             <span class="c"># PostgreSQL, cần cho khoá ảo</span></pre>
+<p>Tạo khoá ảo bằng cách gọi <code>POST /key/generate</code> với khoá quản trị, hoặc bấm trên trang <code>/ui</code>. Nếu chỉ dùng SDK thì không cần file này: <code>from litellm import completion</code> rồi <code>completion(model="openai/...", messages=[...])</code>.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>Cloudflare AI Gateway</b></td><td>Cũng là gateway</td><td>Dịch vụ có sẵn, không phải tự nuôi</td></tr>
+<tr><td><b>Kong AI Gateway</b></td><td>Cũng là gateway</td><td>Đã dùng Kong cho API thường</td></tr>
+<tr><td><b>Portkey, Envoy AI Gateway</b></td><td>Cùng loại</td><td>So sánh thêm về tính năng, hiệu năng</td></tr>
+<tr><td><b>OpenRouter</b></td><td>Một API, nhiều model</td><td>Trả tiền qua một bên trung gian</td></tr>
+<tr><td><b>Thư viện any-llm</b></td><td>Cũng phiên dịch nhiều hãng</td><td>Chỉ cần dạng thư viện</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Hỗ trợ rất nhiều hãng model</li><li>Ứng dụng dùng thư viện OpenAI có sẵn, gần như không phải sửa</li><li>Tự cài, dữ liệu không qua bên thứ ba nào khác</li><li>Lõi mã nguồn mở theo giấy phép MIT</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Tự nuôi máy chủ và database</li><li>Một số tính năng doanh nghiệp cần bản trả phí</li><li>Ra bản mới liên tục, phải thử trước khi nâng cấp</li><li>Tính năng riêng của từng hãng có khi không dịch được trọn vẹn</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">🧪</div><b>So sánh model</b><span class="muted">Cùng câu hỏi, đổi tên model</span></div>
+<div class="card"><div class="ic">🏢</div><b>Gateway nội bộ</b><span class="muted">Cấp khoá cho từng đội</span></div>
+<div class="card"><div class="ic">🛟</div><b>Dự phòng</b><span class="muted">Hãng chính lỗi thì sang hãng phụ</span></div>
+<div class="card"><div class="ic">🏠</div><b>Trộn model nhà và model ngoài</b><span class="muted">Câu nhạy cảm đi vào model tự chạy</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Code Python nhỏ, muốn thử nhiều hãng</td><td>✅ Dùng <b>SDK</b></td></tr>
+<tr><td>Nhiều ứng dụng, nhiều đội</td><td>✅ Dùng <b>Proxy</b></td></tr>
+<tr><td>Chỉ một hãng, một ứng dụng</td><td>❌ <b>Chưa cần</b></td></tr>
+<tr><td>Không có người vận hành</td><td>⚠️ Chọn gateway dạng dịch vụ</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>SDK và Proxy khác nhau thế nào?</summary><p>SDK là thư viện nằm trong code Python. Proxy là máy chủ riêng, mọi ngôn ngữ gọi được, có khoá ảo và sổ chi phí.</p></details>
+<details><summary>Vì sao cần PostgreSQL?</summary><p>Để lưu khoá ảo và chi phí. Không có database thì không tạo được khoá ảo.</p></details>
+<details><summary>Vì sao phải ghim phiên bản?</summary><p>Vì đã từng có bản bị cài mã độc trên PyPI, và gateway thì giữ mọi khoá API.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>LiteLLM = <b>ổ cắm đa năng</b> cho các hãng AI.</li><li>Hai dạng: <b>SDK</b> (thư viện) và <b>Proxy</b> (gateway).</li><li>Ứng dụng gọi <b>bí danh</b>, cấu hình quyết model thật và dự phòng.</li><li><b>Khoá ảo</b> cho biết ai dùng bao nhiêu, cần PostgreSQL.</li><li><b>Ghim phiên bản</b>, giữ kỹ khoá quản trị.</li></ol></div>
+<div class="nav2"><a href="../AI_Gateway/">← AI Gateway</a><a href="../Langfuse/">Langfuse →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://docs.litellm.ai/docs/">LiteLLM docs</a> ·
+<a href="https://docs.litellm.ai/docs/simple_proxy">Proxy</a> ·
+<a href="https://docs.litellm.ai/docs/proxy/virtual_keys">Virtual keys</a> ·
+<a href="https://docs.litellm.ai/docs/proxy/reliability">Fallbacks</a> ·
+<a href="https://docs.litellm.ai/blog/security-update-march-2026">Thông báo bảo mật 03/2026</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

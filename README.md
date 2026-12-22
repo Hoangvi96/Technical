@@ -16,8 +16,13 @@ Các bài giải thích kỹ thuật bằng tiếng Việt, mỗi bài là một
 | [MongoDB](Database/MongoDB/) | mô hình document, WiredTiger, index và quy tắc ESR, aggregation, replica set, sharding |
 | [Milvus](Database/Milvus/) | embedding, độ đo, IVF, PQ, HNSW, hybrid search, kiến trúc, mức nhất quán |
 | [Độ phức tạp thuật toán](Algorithm/Complexity/) | đếm bước, Big-O/Ω/Θ, các lớp tăng trưởng, đọc từ code, đệ quy và định lý Master, amortized, bộ nhớ, chọn thuật toán từ n |
+| [Bài 0 · Nền tảng](System/Bai_0_Nen_tang/) | đọc trước tiên: request và server, CPU, RAM, ổ đĩa, IP, cổng, load balancer, vì sao cần Docker và Kubernetes |
+| [Docker](System/Docker/) | image và container, namespace và cgroup, dockerd/containerd/runc, Dockerfile và build cache, volume, mạng, Compose |
+| [Kubernetes](System/K8s/) | desired state, control plane và worker node, Deployment, Service, rolling update, lỗi hay gặp |
 | [Parallel Processing](System/Parallel%20Processing/) | concurrency vs parallelism, I/O-bound và CPU-bound, async/event loop, thread, process, GIL, Amdahl, race condition |
 | [Agent Harness](GenAI/Harness/) | vòng lặp agent, gọi công cụ, context window, trí nhớ, quyền hạn và sandbox, prompt injection, sub-agent, hooks, skills, MCP |
+| [Bộ bài GenAI](GenerativeAI/Bai_0_Ban_do/) | bản đồ 16 công cụ: RAG, LangChain, LangGraph, LlamaIndex, LangSmith, Langfuse, LiteLLM, AI Gateway, OpenAI Agents SDK, PydanticAI, AutoGen, Temporal, n8n, Dify, Hugging Face, Enterprise AI Platform |
+| [Product Metrics](ProductMetrics/) | DAU/MAU, stickiness, retention, conversion, churn, North Star Metric, cây metric, kể như một vụ án |
 | [Golang](Golang/) | goroutine, channel, bộ lập lịch, đồng thời vs song song, go mod |
 
 ## Xem trên máy

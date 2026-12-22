@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="openai-agents">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>OpenAI Agents SDK · các agent biết chuyển việc cho nhau</title>
+<meta name="description" content="Gọi tổng đài, lễ tân nghe rồi chuyển máy sang đúng phòng. OpenAI Agents SDK giúp bạn dựng đúng mô hình đó bằng rất ít code: vài agent, mỗi agent một việc, biết chuyển cho nhau.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="openai-agents.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>OpenAI Agents SDK</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>OpenAI Agents SDK: đội nhân viên AI biết chuyển máy cho nhau</h1>
+  <p class="lead">Gọi tổng đài, lễ tân nghe rồi chuyển máy sang đúng phòng. OpenAI Agents SDK giúp bạn dựng đúng mô hình đó bằng rất ít code: vài agent, mỗi agent một việc, biết chuyển cho nhau.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">🛎️ Agent lễ tân</span> &nbsp;→&nbsp; <span class="b">🔀 Chuyển đúng chuyên viên</span> &nbsp;→&nbsp; <span class="c">✅ Kết quả, có chốt an toàn</span></div>
+  <div class="flow"><span class="box">👤 Khách</span><span class="arr anim">→</span><span class="box">🛡️ Guardrail</span><span class="arr anim">→</span><span class="box">🛎️ Triage</span><span class="arr anim">→</span><span class="box k">🔀 Handoff</span><span class="arr anim">→</span><span class="box">💸 Agent hoàn tiền</span><span class="arr anim">→</span><span class="box">💬 Trả lời</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>OpenAI Agents SDK là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Tiệm chị Mai đông dần. Bông giờ ôm mọi việc: tra đơn, hoàn tiền, tư vấn size, nghe mắng vốn. Quyển sổ lời dặn của Bông dày 30 trang. Khách hỏi size, Bông lật nhầm trang rồi trả lời theo luật hoàn tiền. <b>Càng nhiều việc, càng dễ lẫn.</b></p><p>Chị Mai nhớ lần gọi tổng đài ngân hàng: đầu tiên gặp <b>lễ tân</b>, nghe xong nối máy sang đúng phòng. Chị làm y như vậy. Bạn <b>lễ tân</b> chỉ có một việc: hiểu khách cần gì. Bạn <b>đơn hàng</b> chỉ lo tra đơn. Bạn <b>hoàn tiền</b> chỉ lo tiền. Mỗi bạn chỉ cầm quyển sổ một trang, và chỉ có <b>chìa khoá của phòng mình</b>. Két tiền chỉ bạn hoàn tiền mở được.</p><p>Khách nói: “Áo rách, trả tiền em!”. Lễ tân nghe, bảo: “Em chuyển máy cho bạn hoàn tiền nhé”, và <b>kể lại toàn bộ câu chuyện</b> để khách khỏi phải nói lại. Từ lúc đó khách nói chuyện với bạn hoàn tiền.</p><p>Ngoài cửa có <b>bác bảo vệ</b>. Ai vào nói chuyện không liên quan, hoặc dụ nhân viên “bỏ qua quy định đi”, bác chặn lại. Trong góc có <b>máy ghi âm</b>, để khi có khiếu nại thì nghe lại ai đã nói gì.</p><p><b>OpenAI Agents SDK</b> là bộ đồ nghề dựng tổng đài đó, trong đó mỗi nhân viên là một AI.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Mỗi nhân viên</b></td><td>Agent</td><td>AI + lời dặn riêng + công cụ riêng</td></tr>
+<tr><td><b>Nối máy sang phòng khác</b></td><td>Handoff</td><td>Giao hẳn cuộc trò chuyện cho agent khác</td></tr>
+<tr><td><b>Chìa khoá của từng phòng</b></td><td>Tools</td><td>Việc mà agent đó được phép làm</td></tr>
+<tr><td><b>Bác bảo vệ</b></td><td>Guardrail</td><td>Kiểm tra câu hỏi vào và câu trả lời ra</td></tr>
+<tr><td><b>Máy ghi âm</b></td><td>Tracing</td><td>Lưu lại từng bước để xem lại</td></tr>
+<tr><td><b>Sổ ghi cuộc gọi cũ</b></td><td>Session</td><td>Nhớ khách đã nói gì trước đó</td></tr>
+<tr><td><b>Người điều phối tổng đài</b></td><td>Runner</td><td>Cho cả tổng đài chạy tới khi có câu trả lời</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>SDK</b></td><td>Bộ code có sẵn để lập trình viên dùng một dịch vụ cho dễ</td><td>Cài một lệnh là dùng được</td></tr>
+<tr><td><b>Agent</b></td><td>AI được giao một nghề và vài công cụ</td><td>“Bạn chỉ lo hoàn tiền”</td></tr>
+<tr><td><b>Triage</b></td><td>Phân loại ban đầu, như phòng cấp cứu xem ai cần gì</td><td>Bạn lễ tân</td></tr>
+<tr><td><b>Tool</b></td><td>Một hàm mà AI được nhờ chạy</td><td><code>kiem_tra_don("123")</code></td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: OpenAI Agents SDK là gì?</h3><p><b>OpenAI Agents SDK</b> là bộ code miễn phí của công ty OpenAI, nơi làm ra ChatGPT, để xây ứng dụng gồm <b>một hoặc nhiều agent</b>. Điểm nổi bật là <b>ít khái niệm</b>: nắm được Agent, Handoff, Guardrail và Runner là bắt đầu được.</p><p>Vì sao chia nhỏ lại tốt hơn? Có ba lý do. AI đọc lời dặn ngắn thì ít nhầm. Sửa luật hoàn tiền không ảnh hưởng tới bạn tư vấn size. Và nếu có ai lừa được bạn lễ tân, kẻ đó vẫn <b>không lấy được tiền</b>, vì lễ tân không có chìa khoá két.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: một cuộc chuyển máy</h3><ol class="steps"><li><b>Khách:</b> “Đơn 123 áo rách, trả tiền em”.</li><li><b>Lễ tân</b> thấy trong lời dặn: “việc tiền bạc thì chuyển cho agent Hoàn tiền”. Nó trả về: <code>chuyển sang: Hoàn tiền</code>.</li><li><b>Runner</b> đổi người trực: từ giờ câu chuyện được gửi cho agent Hoàn tiền, kèm nguyên tin nhắn của khách.</li><li><b>Hoàn tiền</b> nhờ chạy <code>kiem_tra_don("123")</code>, nhận về <code>đủ điều kiện, 350.000đ</code>.</li><li><b>Hoàn tiền trả lời khách:</b> “Đơn 123 đủ điều kiện, em hoàn 350.000đ nhé”. Trong bản ghi có đủ: ai nhận, ai chuyển, tra gì.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Ở tổng đài thật, mỗi người là một bộ não riêng. Ở đây các “nhân viên” <b>thường dùng chung một model AI</b>, chỉ khác lời dặn và công cụ. Và bác bảo vệ cũng có thể nhầm, nên phần mềm giữ tiền vẫn phải tự kiểm tra quyền một lần nữa.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> một agent ôm 30 việc thì dễ lẫn. Chia thành vài agent, <b>mỗi agent một nghề</b>, rồi cho chúng chuyển việc cho nhau.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Chatbot cửa hàng phải lo: tra đơn, hoàn tiền, tư vấn size. Nhét hết vào một prompt thì prompt dài mấy trang, AI hay lấy luật hoàn tiền đi trả lời câu hỏi size.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có OpenAI Agents SDK</th></tr>
+<tr><td><b>Nhiều nhiệm vụ</b></td><td>Một prompt khổng lồ</td><td>Mỗi agent một prompt ngắn</td></tr>
+<tr><td><b>Chuyển việc</b></td><td>Tự viết <code>if</code> đoán ý khách</td><td>Khai <code>handoffs=[...]</code>, LLM tự chọn</td></tr>
+<tr><td><b>Chặn yêu cầu xấu</b></td><td>Dặn trong prompt</td><td>Guardrail chạy riêng, vi phạm là dừng</td></tr>
+<tr><td><b>Nhớ hội thoại</b></td><td>Tự lưu và gửi lại lịch sử</td><td><b>Session</b> lo</td></tr>
+<tr><td><b>Xem lại đã xảy ra gì</b></td><td>Tự ghi log</td><td>Tracing có sẵn</td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Bạn tự viết vòng lặp gọi tool, tự chuyển lịch sử từ prompt này sang prompt khác, tự nghĩ cách dừng khi có yêu cầu nguy hiểm. Làm được, nhưng đó là phần việc lặp lại ở mọi dự án.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Khách vừa hỏi đơn vừa đòi hoàn tiền.</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì khi việc nhiều lên, chia nhỏ giúp <b>dễ sửa, dễ thử, dễ kiểm soát quyền</b>: chỉ agent hoàn tiền mới cầm công cụ hoàn tiền.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>Tầng framework viết agent, ngang với <a href="../LangChain/">LangChain</a> và <a href="../PydanticAI/">PydanticAI</a>. Dễ dùng nhất với model của OpenAI, nhưng cũng nối được model hãng khác, ví dụ qua <a href="../LiteLLM/">LiteLLM</a>.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Tin nhắn khách</b></td><td>“Hoàn tiền đơn 123 cho em”</td></tr>
+<tr><td><b>Định nghĩa agent</b></td><td>Tên, lời dặn, tool, handoffs</td></tr>
+<tr><td><b>Session</b></td><td>Mã cuộc trò chuyện</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Câu trả lời cuối</b></td><td><code>result.final_output</code></td></tr>
+<tr><td><b>Agent nào trả lời</b></td><td>Agent hoàn tiền</td></tr>
+<tr><td><b>Trace</b></td><td>Toàn bộ các bước, thời gian</td></tr>
+<tr><td><b>Hoặc lỗi chặn</b></td><td>Guardrail báo vi phạm</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>🤖 Agent</b></td><td>Lời dặn + tool + model</td><td>“Bạn lo việc hoàn tiền”</td><td>Không có ai làm việc</td></tr>
+<tr><td><b>🏃 Runner</b></td><td>Chạy vòng lặp tới khi có kết quả</td><td><code>Runner.run_sync(...)</code></td><td>Tự viết vòng lặp</td></tr>
+<tr><td><b>🔀 Handoff</b></td><td>Giao hẳn cuộc trò chuyện</td><td>Lễ tân → hoàn tiền</td><td>Một agent ôm hết</td></tr>
+<tr><td><b>🧰 Agent as tool</b></td><td>Hỏi agent khác rồi tự trả lời</td><td>Hỏi agent dịch thuật</td><td>Không mượn sức được</td></tr>
+<tr><td><b>🛡️ Guardrail</b></td><td>Kiểm tra đầu vào, đầu ra</td><td>Chặn câu hỏi ngoài phạm vi</td><td>AI nhận mọi yêu cầu</td></tr>
+<tr><td><b>💬 Session</b></td><td>Nhớ hội thoại</td><td>Lưu bằng SQLite</td><td>Mỗi câu quên câu trước</td></tr>
+<tr><td><b>🎥 Tracing</b></td><td>Ghi lại từng bước</td><td>Xem trên trang của OpenAI</td><td>Mù khi có lỗi</td></tr>
+<tr><td><b>📦 Sandbox agent</b></td><td>Cho agent làm việc trong máy cách ly</td><td>Chạy code, sửa file</td><td>Chạy code AI viết ngay trên máy thật</td></tr>
+</table></div>
+<div class="callout warn"><div class="icon">🧠</div><div><p><b>Handoff hay agent as tool?</b> Handoff: “chuyển máy, bạn kia nói chuyện tiếp với khách”. Agent as tool: “để tôi hỏi đồng nghiệp rồi trả lời khách”. <b>Lưu ý:</b> guardrail đầu vào mặc định chạy <b>song song</b> với agent, nên agent có thể đã bắt đầu làm trước khi bị chặn. Việc nguy hiểm thì đặt <code>run_in_parallel=False</code>.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b>Model OpenAI</b></td><td>Gọi</td><td>Tin nhắn, danh sách tool và handoff</td></tr>
+<tr><td><b>Model hãng khác</b></td><td>Gọi qua bộ nối</td><td>LiteLLM hoặc tương tự</td></tr>
+<tr><td><b>MCP server</b></td><td>Lấy công cụ</td><td>MCP là chuẩn chung để cắm công cụ vào AI</td></tr>
+<tr><td><b>API của bạn</b></td><td>Qua function tool</td><td>Tra đơn, hoàn tiền</td></tr>
+<tr><td><b>Trang trace của OpenAI, <a href="../Langfuse/">Langfuse</a></b></td><td>Gửi nhật ký</td><td>Từng bước chạy</td></tr>
+<tr><td><b><a href="../Temporal/">Temporal</a></b></td><td>Có thể bọc ngoài</td><td>Giữ cho agent chạy lâu không mất dấu</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># pip install openai-agents        (cần OPENAI_API_KEY)</span>
+<span class="k">from</span> agents <span class="k">import</span> Agent, Runner, SQLiteSession
+<span class="k">from</span> agents.decorators <span class="k">import</span> tool
+
+@tool
+<span class="k">def</span> kiem_tra_don(ma_don: str) -&gt; str:
+    <span class="s">"""Kiểm tra đơn có đủ điều kiện hoàn tiền không."""</span>
+    <span class="k">return</span> <span class="s">"đủ điều kiện, 350.000đ"</span>
+
+hoan_tien = Agent(
+    name=<span class="s">"Hoàn tiền"</span>,
+    instructions=<span class="s">"Bạn chỉ lo việc hoàn tiền. Luôn kiểm tra đơn trước."</span>,
+    tools=[kiem_tra_don],                       <span class="c"># chỉ agent này cầm công cụ này</span>
+)
+le_tan = Agent(
+    name=<span class="s">"Lễ tân"</span>,
+    instructions=<span class="s">"Hiểu khách cần gì. Việc hoàn tiền thì chuyển cho agent Hoàn tiền."</span>,
+    handoffs=[hoan_tien],
+)
+
+phien = SQLiteSession(<span class="s">"khach-A"</span>)                <span class="c"># nhớ hội thoại của khách A</span>
+kq = Runner.run_sync(le_tan, <span class="s">"Hoàn tiền đơn 123 giúp em"</span>, session=phien)
+<span class="k">print</span>(kq.last_agent.name, <span class="s">"→"</span>, kq.final_output)</pre>
+<p>Tài liệu cũ dùng <code>@function_tool</code> nhập từ <code>agents</code>; tài liệu hiện tại dùng <code>@tool</code> từ <code>agents.decorators</code>. Tracing <b>bật sẵn</b> và gửi về OpenAI, nên kiểm tra trước nếu hội thoại có dữ liệu nhạy cảm.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>LangChain</b></td><td>Agent dựng sẵn, nhiều kết nối</td><td>Dùng nhiều hãng model, nhiều nguồn dữ liệu</td></tr>
+<tr><td><b>LangGraph</b></td><td>Cũng nhiều agent</td><td>Cần quy định đường đi chặt chẽ</td></tr>
+<tr><td><b>PydanticAI</b></td><td>Cũng gọn</td><td>Ưu tiên kiểu dữ liệu</td></tr>
+<tr><td><b>Google ADK, Claude Agent SDK</b></td><td>Bộ agent của hãng khác</td><td>Đã chọn model của hãng đó</td></tr>
+<tr><td><b>Microsoft Agent Framework</b></td><td>Nhiều agent phối hợp</td><td>Hệ sinh thái Microsoft</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Rất ít khái niệm, học trong một buổi</li><li>Handoff và guardrail có sẵn</li><li>Tracing bật là có</li><li>Giấy phép MIT, có cả Python và TypeScript</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Tiện nhất với OpenAI, hãng khác có thể thiếu tính năng</li><li>Handoff do LLM quyết, có lúc chuyển sai</li><li>Quy trình phức tạp phải tự viết thêm code điều khiển</li><li>Trace mặc định gửi ra ngoài</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">🎧</div><b>Tổng đài hỗ trợ</b><span class="muted">Lễ tân và các agent chuyên môn</span></div>
+<div class="card"><div class="ic">🗣️</div><b>Trợ lý giọng nói</b><span class="muted">Có sẵn hỗ trợ voice và realtime</span></div>
+<div class="card"><div class="ic">🧑‍💻</div><b>Agent chạy code</b><span class="muted">Làm việc trong sandbox</span></div>
+<div class="card"><div class="ic">📝</div><b>Viết bài nhiều vai</b><span class="muted">Người tìm ý, người viết, người soát</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Đang dùng OpenAI, muốn có agent nhanh</td><td>✅ <b>Hợp</b></td></tr>
+<tr><td>Có 2 tới 5 vai rõ ràng</td><td>✅ <b>Hợp</b></td></tr>
+<tr><td>Một câu hỏi, một câu trả lời</td><td>❌ <b>Chưa cần</b></td></tr>
+<tr><td>Quy trình bắt buộc từng bước</td><td>⚠️ Xem <a href="../LangGraph/">LangGraph</a></td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>Handoff khác gọi tool ở điểm nào?</summary><p>Tool trả kết quả về cho agent hiện tại. Handoff <b>giao hẳn</b> cuộc trò chuyện cho agent khác.</p></details>
+<details><summary>Vì sao không đưa hết công cụ cho một agent?</summary><p>Nhiều lựa chọn thì dễ chọn nhầm, và khó giới hạn quyền.</p></details>
+<details><summary>Guardrail thay được phân quyền ở API không?</summary><p><b>Không.</b> Guardrail là một lớp thêm. API hoàn tiền vẫn phải tự kiểm tra quyền.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>Mô hình <b>tổng đài</b>: lễ tân, chuyên viên, bảo vệ, ghi âm.</li><li>Bốn từ khoá: <b>Agent, Handoff, Guardrail, Runner</b>.</li><li>Mỗi agent một nghề, chỉ cầm công cụ của nghề đó.</li><li>Việc nguy hiểm thì cho guardrail chạy <b>trước</b>, đừng chạy song song.</li><li>Biết rằng tracing mặc định gửi về OpenAI.</li></ol></div>
+<div class="nav2"><a href="../PydanticAI/">← PydanticAI</a><a href="../AutoGen/">AutoGen →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://openai.github.io/openai-agents-python/">Tài liệu SDK</a> ·
+<a href="https://openai.github.io/openai-agents-python/agents/">Agents</a> ·
+<a href="https://openai.github.io/openai-agents-python/guardrails/">Guardrails</a> ·
+<a href="https://github.com/openai/openai-agents-python">GitHub</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="bando">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Bản đồ GenAI · </title>
+<meta name="description" content="LangChain, RAG, Dify, LiteLLM… nghe như một rừng tên. Thật ra chúng chia nhau vài việc rất rõ. Trang này cho bạn bản đồ, từ điển và thứ tự học trước khi vào từng bài.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="bando.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>Bản đồ GenAI</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>Bản đồ GenAI: 16 cái tên, mỗi cái nằm ở đâu và để làm gì</h1>
+  <p class="lead">LangChain, RAG, Dify, LiteLLM… nghe như một rừng tên. Thật ra chúng chia nhau vài việc rất rõ. Trang này cho bạn <b>bản đồ</b>, <b>từ điển</b> và <b>thứ tự học</b> trước khi vào từng bài.</p>
+</header>
+
+<div class="summary"><h3>Cả bộ bài trong một dòng</h3><div class="formula"><span class="a">🧠 Model biết nói</span> &nbsp;→&nbsp; <span class="b">🔗 Framework, RAG cho nó làm việc</span> &nbsp;→&nbsp; <span class="c">🔐 Gateway, quan sát giữ cho an toàn</span></div></div>
+<div class="callout idea"><div class="icon">🏪</div><div><b>Tưởng tượng một nhà hàng.</b> <b>Model</b> là đầu bếp giỏi nhưng chỉ đứng trong bếp. <b>RAG</b> là sổ công thức riêng của quán. <b>Framework</b> (LangChain, LangGraph…) là cách tổ chức các khâu. <b>AI Gateway</b> là quầy đặt món duy nhất, có tính tiền. <b>Temporal</b> là sổ ghi đơn đang nấu dở. <b>Langfuse, LangSmith</b> là camera và phiếu chấm món. <b>Dify, n8n</b> là bộ bếp lắp sẵn. <b>Enterprise AI Platform</b> là cả chuỗi nhà hàng dùng chung một hệ thống.</div></div>
+
+<h2 id="s0" data-toc="0. Nhập môn: AI là gì?"><span class="num">0</span>Nhập môn: AI này thực ra làm gì?</h2><div class="story"><p>AI trò chuyện như ChatGPT hay Claude có tên chung là <b>LLM</b>, mô hình ngôn ngữ lớn. Nghe ghê gớm, nhưng việc cốt lõi của nó rất dễ hiểu: <b>đoán chữ tiếp theo</b>.</p><p>Điện thoại của bạn cũng làm việc này. Gõ “chúc mừng sinh”, bàn phím gợi ý “nhật”. LLM giống bàn phím đó, nhưng đã đọc một lượng chữ khổng lồ, nên đoán giỏi tới mức viết được cả bài văn. Nó viết “Thủ đô nước Pháp là”, đoán tiếp “Paris”, rồi đoán tiếp chữ sau nữa, cứ thế tới hết câu.</p><p>Từ một chuyện “đoán chữ” đó suy ra được cả điểm mạnh lẫn điểm yếu của nó:</p></div><div class="scroll"><table class="t">
+<tr><th>Việc</th><th>LLM một mình làm được không?</th><th>Vì sao</th></tr>
+<tr><td><b>Đọc hiểu, tóm tắt, dịch, viết lại</b></td><td>✅ Rất giỏi</td><td>Vì đã thấy vô số ví dụ về cách con người viết</td></tr>
+<tr><td><b>Biết quy định riêng của tiệm bạn</b></td><td>❌ Không</td><td>Tài liệu đó chưa từng có trong những gì nó đã đọc</td></tr>
+<tr><td><b>Nói “tôi không biết”</b></td><td>⚠️ Hay quên</td><td>Nó đoán chữ nghe hợp lý, không tự kiểm tra đúng sai</td></tr>
+<tr><td><b>Tra đơn hàng, gửi email</b></td><td>❌ Tự nó thì không</td><td>Nó chỉ tạo ra chữ, cần phần mềm khác làm giúp</td></tr>
+<tr><td><b>Nhớ bạn đã nói gì hôm qua</b></td><td>❌ Tự nó thì không</td><td>Mỗi lần gọi là một lần mới, muốn nhớ phải gửi lại nội dung cũ</td></tr>
+<tr><td><b>Tính toán dài, đếm chính xác</b></td><td>⚠️ Có lúc sai</td><td>Đoán chữ khác với bấm máy tính</td></tr>
+</table></div><div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> LLM là một bộ não giỏi chữ nghĩa <b>ngồi trong phòng kín</b>. Gần như mọi công cụ trong bộ bài này sinh ra để đưa tài liệu vào, đưa việc ra, và trông chừng căn phòng đó.</p></div></div><h3 id="grow" data-toc="Câu chuyện cả bộ bài">Câu chuyện của cả bộ bài: tiệm chị Mai lớn dần</h3><p>Các bài dùng chung một câu chuyện. Chị Mai mở tiệm quần áo online và thuê một AI tên <b>Bông</b>. Tiệm càng lớn, càng gặp rắc rối mới, và mỗi rắc rối dẫn tới một công cụ:</p><div class="scroll"><table class="t">
+<tr><th>😫 Rắc rối</th><th>💡 Cách giải quyết</th><th>Bài học</th></tr>
+<tr><td>Bông (AI) trả lời hay nhưng không biết quy định của tiệm</td><td>Cho Bông xem đúng tài liệu trước khi nói</td><td><a href="../RAG_System/">RAG System</a>, <a href="../LlamaIndex/">LlamaIndex</a></td></tr>
+<tr><td>Bông không tra được đơn hàng</td><td>Cho Bông nhờ người chạy việc</td><td><a href="../LangChain/">LangChain</a></td></tr>
+<tr><td>Bông quên xin chữ ký khi hoàn tiền</td><td>Vẽ đường đi bắt buộc</td><td><a href="../LangGraph/">LangGraph</a></td></tr>
+<tr><td>Bông viết văn, máy đóng hàng không hiểu</td><td>Bắt điền tờ khai có kiểm tra</td><td><a href="../PydanticAI/">PydanticAI</a></td></tr>
+<tr><td>Một mình Bông ôm quá nhiều việc</td><td>Chia thành nhiều AI, mỗi AI một nghề</td><td><a href="../OpenAI_Agents_SDK/">OpenAI Agents SDK</a>, <a href="../AutoGen/">AutoGen</a></td></tr>
+<tr><td>Việc đếm khen chê quá nhỏ để nhờ Bông</td><td>Tìm AI nhỏ chuyên một nghề</td><td><a href="../Hugging_Face/">Hugging Face</a></td></tr>
+<tr><td>Nhiều phòng dùng AI, không biết ai tiêu tiền</td><td>Lập một quầy ở cổng</td><td><a href="../AI_Gateway/">AI Gateway</a>, <a href="../LiteLLM/">LiteLLM</a></td></tr>
+<tr><td>Bông trả lời sai mà không biết vì sao</td><td>Lắp camera và chấm điểm</td><td><a href="../Langfuse/">Langfuse</a>, <a href="../LangSmith/">LangSmith</a></td></tr>
+<tr><td>Người không biết code cũng muốn làm chatbot</td><td>Kéo thả thay cho viết code</td><td><a href="../Dify/">Dify</a></td></tr>
+<tr><td>Chép email bằng tay cả buổi sáng</td><td>Xếp domino cho việc tự chạy</td><td><a href="../n8n/">n8n</a></td></tr>
+<tr><td>Máy sập giữa lúc trừ tiền</td><td>Ghi sổ từng bước</td><td><a href="../Temporal/">Temporal</a></td></tr>
+<tr><td>20 phòng, ai cũng dựng lại từ đầu</td><td>Xây hệ thống dùng chung</td><td><a href="../Enterprise_AI_Platform/">Enterprise AI Platform</a></td></tr>
+</table></div>
+<h2 id="s1" data-toc="1. Bản đồ tổng thể"><span class="num">1</span>Bản đồ tổng thể: mỗi cái tên nằm ở đâu?</h2><p>Câu hỏi của người dùng đi từ trên xuống, câu trả lời đi ngược lên. Bạn <b>không cần dùng hết</b>; mỗi tầng thường chọn một hoặc hai cái.</p><div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Bấm vào từng ô để xem nó làm gì và mở bài tương ứng.</p></div><div class="callout warn"><div class="icon">🧭</div><div><b>16 cái tên này không cùng loại.</b> RAG System, AI Gateway, Enterprise AI Platform là <b>khái niệm</b>, tức kiểu thiết kế. Các tên còn lại là <b>sản phẩm cụ thể</b>. Vì vậy câu hỏi “RAG hay LangChain?” không đúng: LangChain là một cách để làm RAG.</div></div>
+<h2 id="s2" data-toc="2. Từ điển bỏ túi"><span class="num">2</span>Từ điển bỏ túi</h2><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Nghĩa</th><th>Ví dụ</th></tr>
+<tr><td><b>LLM</b></td><td>Mô hình ngôn ngữ lớn: đọc chữ, đoán và viết chữ tiếp theo</td><td>GPT, Claude, Gemini</td></tr>
+<tr><td><b>Token</b></td><td>Mẩu chữ nhỏ mà LLM đọc. Tiền thường tính theo token</td><td>Một từ tiếng Việt có thể là 1 đến vài token</td></tr>
+<tr><td><b>Prompt</b></td><td>Lời nhắn gửi cho LLM</td><td>“Tóm tắt email này trong 2 câu”</td></tr>
+<tr><td><b>System prompt</b></td><td>Lời dặn cố định, đặt vai và luật</td><td>“Bạn là nhân viên hỗ trợ, luôn lịch sự”</td></tr>
+<tr><td><b>Context window</b></td><td>Lượng chữ tối đa LLM đọc được một lần</td><td>Vượt quá thì phải cắt bớt</td></tr>
+<tr><td><b>Hallucination</b></td><td>Bịa mà giọng rất tự tin</td><td>Bịa ra chính sách đổi trả</td></tr>
+<tr><td><b>Embedding</b></td><td>Đổi chữ thành dãy số mang nghĩa</td><td>“đổi hàng” và “trả hàng” có dãy số gần nhau</td></tr>
+<tr><td><b>Vector DB</b></td><td>Kho tìm dãy số gần nhau</td><td>pgvector, Qdrant</td></tr>
+<tr><td><b>Tool / function calling</b></td><td>LLM đề nghị gọi một hàm, code của bạn chạy</td><td><code>tra_don_hang(123)</code></td></tr>
+<tr><td><b>Agent</b></td><td>LLM + công cụ + vòng lặp tự làm tới khi xong</td><td>Tra đơn, thấy trễ, tạo yêu cầu hoàn tiền</td></tr>
+<tr><td><b>Workflow</b></td><td>Các bước đi theo đường vẽ sẵn</td><td>Email → phân loại → ticket</td></tr>
+<tr><td><b>Framework</b></td><td>Bộ code khung để xây ứng dụng nhanh hơn</td><td>LangChain</td></tr>
+<tr><td><b>SDK</b></td><td>Thư viện để code gọi một dịch vụ</td><td><code>pip install openai</code></td></tr>
+<tr><td><b>API</b></td><td>Cửa để phần mềm này gọi phần mềm kia</td><td>Gửi câu hỏi, nhận câu trả lời</td></tr>
+<tr><td><b>Guardrail</b></td><td>Chốt chặn nội dung xấu hoặc nhạy cảm</td><td>Che số thẻ</td></tr>
+<tr><td><b>Trace</b></td><td>Bản ghi mọi bước của một câu hỏi</td><td>Tìm tài liệu 0,3s → LLM 2,1s</td></tr>
+<tr><td><b>Evaluation</b></td><td>Chấm chất lượng bằng bộ câu mẫu</td><td>86/100 câu đúng</td></tr>
+<tr><td><b>Fine-tuning</b></td><td>Dạy thêm cho model bằng dữ liệu riêng</td><td>Dạy giọng văn thương hiệu</td></tr>
+<tr><td><b>MCP</b></td><td>Chuẩn chung để cắm công cụ, dữ liệu vào AI</td><td>Giống cổng USB-C cho AI</td></tr>
+</table></div>
+<h2 id="s3" data-toc="3. Học theo thứ tự nào?"><span class="num">3</span>Học theo thứ tự nào?</h2><h3>Bước 1. Hiểu ý tưởng gốc</h3><div class="cards"><div class="card"><b><a href="../RAG_System/">RAG System</a></b><span class="muted">Cho AI mở sách trước khi trả lời</span></div><div class="card"><b><a href="../LangChain/">LangChain</a></b><span class="muted">Bộ đồ nghề ráp sẵn để làm ứng dụng AI</span></div><div class="card"><b><a href="../LangGraph/">LangGraph</a></b><span class="muted">Vẽ đường đi cho agent, và nhớ nó đang đi tới đâu</span></div></div><h3>Bước 2. Các framework khác để so sánh</h3><div class="cards"><div class="card"><b><a href="../LlamaIndex/">LlamaIndex</a></b><span class="muted">Người thủ thư nối tài liệu của bạn với AI</span></div><div class="card"><b><a href="../PydanticAI/">PydanticAI</a></b><span class="muted">Bắt AI điền đúng tờ khai</span></div><div class="card"><b><a href="../OpenAI_Agents_SDK/">OpenAI Agents SDK</a></b><span class="muted">Đội nhân viên AI biết chuyển máy cho nhau</span></div><div class="card"><b><a href="../AutoGen/">AutoGen</a></b><span class="muted">Cho nhiều AI họp với nhau để làm một việc</span></div></div><h3>Bước 3. Model và cửa gọi model</h3><div class="cards"><div class="card"><b><a href="../Hugging_Face/">Hugging Face</a></b><span class="muted">Chợ và kho chung của các model AI mở</span></div><div class="card"><b><a href="../AI_Gateway/">AI Gateway</a></b><span class="muted">Một cửa duy nhất để cả công ty gọi AI</span></div><div class="card"><b><a href="../LiteLLM/">LiteLLM</a></b><span class="muted">Ổ cắm đa năng cho mọi hãng AI</span></div></div><h3>Bước 4. Quan sát và đánh giá</h3><div class="cards"><div class="card"><b><a href="../Langfuse/">Langfuse</a></b><span class="muted">Camera hành trình cho ứng dụng AI</span></div><div class="card"><b><a href="../LangSmith/">LangSmith</a></b><span class="muted">Phòng thí nghiệm và phòng giám sát của ứng dụng AI</span></div></div><h3>Bước 5. Ít code và chạy bền</h3><div class="cards"><div class="card"><b><a href="../Dify/">Dify</a></b><span class="muted">Dựng ứng dụng AI bằng kéo thả</span></div><div class="card"><b><a href="../n8n/">n8n</a></b><span class="muted">Dây chuyền tự động nối mọi ứng dụng, có thêm bộ não AI</span></div><div class="card"><b><a href="../Temporal/">Temporal</a></b><span class="muted">Quy trình dài không bao giờ quên mình đang làm tới đâu</span></div></div><h3>Bước 6. Ghép tất cả lại</h3><div class="cards"><div class="card"><b><a href="../Enterprise_AI_Platform/">Enterprise AI Platform</a></b><span class="muted">Hạ tầng AI dùng chung cho cả công ty</span></div></div>
+<h2 id="s4" data-toc="4. Cần gì thì chọn gì?"><span class="num">4</span>Cần gì thì chọn gì?</h2><div class="scroll"><table class="t">
+<tr><th>Bạn muốn</th><th>Xem trước</th></tr>
+<tr><td><b>Chatbot trả lời từ tài liệu, ít code</b></td><td><a href="../Dify/">Dify</a></td></tr>
+<tr><td><b>Chatbot trả lời từ tài liệu, viết code</b></td><td><a href="../LlamaIndex/">LlamaIndex</a> hoặc <a href="../LangChain/">LangChain</a></td></tr>
+<tr><td><b>Agent vài công cụ, viết code nhanh</b></td><td><a href="../LangChain/">LangChain</a>, <a href="../OpenAI_Agents_SDK/">OpenAI Agents SDK</a></td></tr>
+<tr><td><b>Agent có bước bắt buộc, có người duyệt</b></td><td><a href="../LangGraph/">LangGraph</a></td></tr>
+<tr><td><b>Đổi chữ tự do thành dữ liệu chắc chắn</b></td><td><a href="../PydanticAI/">PydanticAI</a></td></tr>
+<tr><td><b>Nối email, Slack, bảng tính</b></td><td><a href="../n8n/">n8n</a></td></tr>
+<tr><td><b>Quy trình dài, dính tới tiền</b></td><td><a href="../Temporal/">Temporal</a></td></tr>
+<tr><td><b>Nhiều đội cùng gọi model</b></td><td><a href="../AI_Gateway/">AI Gateway</a>, ví dụ <a href="../LiteLLM/">LiteLLM</a></td></tr>
+<tr><td><b>Tìm lỗi, chấm điểm AI</b></td><td><a href="../Langfuse/">Langfuse</a> (tự cài được) hoặc <a href="../LangSmith/">LangSmith</a></td></tr>
+<tr><td><b>Model mở, chạy trên máy mình</b></td><td><a href="../Hugging_Face/">Hugging Face</a></td></tr>
+</table></div><div class="callout key"><div class="icon">🔑</div><div><b>Lời khuyên chung:</b> bắt đầu bằng cách đơn giản nhất là gọi thẳng API của model. Chỉ thêm công cụ khi gặp đúng nỗi khổ mà nó giải quyết.</div></div><footer class="page">Nguồn của từng công cụ nằm ở cuối mỗi bài, đối chiếu ngày 22/12/2026. Bản đồ, thứ tự học và gợi ý chọn là tổng hợp để dễ học, không phải cách chia chuẩn duy nhất.<br>Nền tảng về server, API, Docker, K8s: xem <a href="../../System/Bai_0_Nen_tang/">bài số 0 của bộ System</a>.</footer>
+
+</div></main>
+</div>
+</body>
+</html>

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="aigateway">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>AI Gateway · một cửa để cả công ty gọi AI</title>
+<meta name="description" content="Mười đội, mỗi đội tự cầm một chìa khoá API và tự gọi một hãng AI. Cuối tháng hoá đơn về, không ai biết tiền đi đâu. AI Gateway gom tất cả về một cửa có người gác.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="aigateway.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>AI Gateway</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>AI Gateway: một cửa duy nhất để cả công ty gọi AI</h1>
+  <p class="lead">Mười đội, mỗi đội tự cầm một chìa khoá API và tự gọi một hãng AI. Cuối tháng hoá đơn về, không ai biết tiền đi đâu. AI Gateway gom tất cả về một cửa có người gác.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">👥 Mọi ứng dụng</span> &nbsp;→&nbsp; <span class="b">🚪 Một cửa: kiểm tra, đếm, chuyển</span> &nbsp;→&nbsp; <span class="c">🧠 Nhiều hãng model</span></div>
+  <div class="flow"><span class="box">📱 Ứng dụng</span><span class="arr anim">→</span><span class="box">🔑 Kiểm khoá</span><span class="arr anim">→</span><span class="box">💰 Kiểm hạn mức</span><span class="arr anim">→</span><span class="box k">🚪 Gateway chọn model</span><span class="arr anim">→</span><span class="box">🧠 Model</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>AI Gateway là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Tiệm của chị Mai giờ là công ty 10 phòng ban, phòng nào cũng nhờ AI. Chị đưa cho mỗi phòng một <b>thẻ thanh toán của công ty</b> để tự gọi dịch vụ AI. Cuối tháng, hoá đơn về: 40 triệu. Phòng nào tiêu? <b>Không ai biết</b>. Tệ hơn, một bạn thực tập để quên số thẻ trong một file công khai, người lạ lấy dùng.</p><p>Rồi đúng ngày sale lớn, hãng AI mà chatbot đang dùng bị sập 2 tiếng. Chatbot im lặng. Có hãng khác vẫn chạy tốt, nhưng muốn đổi thì phải sửa phần mềm, không kịp.</p><p>Chị Mai lập một <b>quầy ở cổng công ty</b>. Từ nay không ai gọi thẳng ra ngoài. Muốn hỏi AI thì đưa phiếu cho quầy. Quầy làm bốn việc: <b>xem thẻ nhân viên</b> (phòng nào?), <b>xem còn tiền tháng này không</b>, <b>gọi giúp ra ngoài</b>, và <b>ghi sổ</b>. Số thẻ thật của công ty chỉ nằm trong két của quầy.</p><p>Hãng A sập? Quầy tự gọi hãng B, phòng ban không cần biết. Có người vừa hỏi “tiệm mở cửa mấy giờ?”, 5 phút sau người khác hỏi y hệt? Quầy đọc lại câu cũ, khỏi trả tiền lần hai.</p><p>Cái quầy đó, trong phần mềm, là <b>AI Gateway</b>. <i>Gateway</i> nghĩa là cổng ra vào.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Các phòng ban</b></td><td>Các ứng dụng</td><td>Chatbot, app viết bài, công cụ nội bộ</td></tr>
+<tr><td><b>Quầy ở cổng</b></td><td>AI Gateway</td><td>Máy chủ đứng giữa ứng dụng và hãng AI</td></tr>
+<tr><td><b>Số thẻ thật trong két</b></td><td>API key của hãng</td><td>Chuỗi bí mật, ai có là tiêu được tiền của bạn</td></tr>
+<tr><td><b>Thẻ nhân viên</b></td><td>Khoá ảo (virtual key)</td><td>Khoá do quầy cấp, huỷ được, không phải khoá thật</td></tr>
+<tr><td><b>Tiền tháng của mỗi phòng</b></td><td>Budget / rate limit</td><td>Mức tối đa được dùng</td></tr>
+<tr><td><b>Gọi hãng B khi hãng A sập</b></td><td>Fallback</td><td>Tự chuyển sang phương án dự phòng</td></tr>
+<tr><td><b>Đọc lại câu vừa trả lời</b></td><td>Cache</td><td>Cất kết quả để dùng lại</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>API</b></td><td>Quầy tiếp nhận của một phần mềm: gửi yêu cầu đúng mẫu thì nhận kết quả</td><td>Gửi câu hỏi tới hãng AI, nhận câu trả lời</td></tr>
+<tr><td><b>API key</b></td><td>Mật khẩu để dùng API, gắn với hoá đơn của bạn</td><td>Lộ ra là người khác tiêu tiền của mình</td></tr>
+<tr><td><b>Máy chủ (server)</b></td><td>Máy tính luôn bật, chờ phục vụ yêu cầu qua mạng</td><td>Máy chạy trang web của tiệm</td></tr>
+<tr><td><b>Token</b></td><td>Mẩu chữ nhỏ, đơn vị tính tiền của AI</td><td>Hỏi dài và trả lời dài thì tốn hơn</td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: AI Gateway là gì?</h3><p><b>AI Gateway</b> là một chương trình đứng giữa: ứng dụng của bạn gửi câu hỏi cho nó, nó gửi tiếp cho hãng AI, rồi mang câu trả lời về. Vì <b>mọi câu hỏi đều đi qua một chỗ</b>, nên chỗ đó đếm được, chặn được và đổi hướng được.</p><p>Đây là tên của <b>một loại phần mềm</b>, giống chữ “trình duyệt”. Chrome, Safari là các trình duyệt cụ thể; <a href="../LiteLLM/">LiteLLM</a>, Cloudflare AI Gateway là các AI Gateway cụ thể.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: một câu hỏi đi qua quầy</h3><ol class="steps"><li><b>Chatbot gửi:</b> <code>khoá: chatbot-01 · model: chat-thuong · câu hỏi: "Áo L còn không?"</code>.</li><li><b>Quầy xem khoá:</b> <code>chatbot-01</code> hợp lệ, tháng này đã tiêu 62 trong 100 USD. Cho qua.</li><li><b>Quầy tra bảng:</b> <code>chat-thuong</code> hiện nghĩa là model của hãng A. Lấy khoá thật trong két ra gọi.</li><li><b>Hãng A báo lỗi.</b> Quầy thử lại, vẫn lỗi, chuyển sang hãng B. Hãng B trả lời.</li><li><b>Quầy ghi sổ:</b> <code>chatbot-01, hãng B, 350 token, 0,002 USD</code>, rồi đưa câu trả lời cho chatbot. Các con số ở đây là ví dụ.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Quầy thật mà đóng cửa thì nhân viên vẫn có thể tự đi ra ngoài. Ở đây, <b>gateway hỏng thì mọi ứng dụng AI dừng cùng lúc</b>. Vì vậy người ta chạy vài bản gateway song song, một bản hỏng còn bản khác.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> gateway không làm AI thông minh hơn. Nó làm việc dùng AI <b>có kiểm soát</b>: ai dùng, dùng bao nhiêu, hỏng thì sao.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Chatbot cửa hàng dùng model của hãng A. Hãng A gặp sự cố đúng ngày sale. Đồng thời một bạn thực tập lỡ viết vòng lặp gọi AI suốt đêm. Cả hai chuyện đều cần một chỗ đứng giữa để xử lý.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có AI Gateway</th></tr>
+<tr><td><b>Chìa khoá API</b></td><td>Rải trong code của từng đội, lộ là khó thu hồi</td><td>Khoá thật nằm ở gateway, mỗi đội một khoá ảo</td></tr>
+<tr><td><b>Hãng model sập</b></td><td>Chatbot sập theo</td><td>Tự chuyển sang model dự phòng</td></tr>
+<tr><td><b>Chi phí</b></td><td>Một hoá đơn tổng, không rõ của ai</td><td>Tính theo đội, theo ứng dụng</td></tr>
+<tr><td><b>Dùng quá tay</b></td><td>Biết khi hoá đơn về</td><td>Chạm hạn mức thì chặn</td></tr>
+<tr><td><b>Đổi model</b></td><td>Sửa code từng ứng dụng</td><td>Sửa cấu hình ở một nơi</td></tr>
+<tr><td><b>Dữ liệu nhạy cảm</b></td><td>Mỗi đội tự nhớ mà che</td><td>Lọc chung ở cửa</td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Khi chỉ có một ứng dụng thì chẳng sao. Khi có mười, mỗi đội viết lại cùng một phần: thử lại, dự phòng, ghi log, che dữ liệu. Muốn biết “công ty tiêu bao nhiêu cho AI, vào việc gì” thì không ai trả lời được.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Đúng lúc đông khách thì hãng A bị lỗi.</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì AI là loại chi phí <b>tính theo lượt dùng</b> và phụ thuộc bên ngoài. Hai đặc điểm đó cộng lại nghĩa là phải có chỗ đếm, chỗ chặn và chỗ chuyển hướng.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>Nằm <b>ngay trước tầng model</b>. Mọi thứ ở trên, từ chatbot tự viết tới <a href="../Dify/">Dify</a>, đều nên gọi model qua nó. Nó là mảnh ghép gần như luôn có trong <a href="../Enterprise_AI_Platform/">Enterprise AI Platform</a>.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Request tới model</b></td><td>Tin nhắn + tên model muốn dùng</td></tr>
+<tr><td><b>Khoá ảo</b></td><td>Cho biết đội nào, ứng dụng nào</td></tr>
+<tr><td><b>Cấu hình</b></td><td>Danh sách model, hạn mức, thứ tự dự phòng</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Câu trả lời của model</b></td><td>Cùng một định dạng dù là hãng nào</td></tr>
+<tr><td><b>Hoặc lời từ chối</b></td><td>“Đã hết hạn mức tháng”</td></tr>
+<tr><td><b>Sổ ghi</b></td><td>Token, tiền, thời gian, lỗi</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>🔌 Unified API</b></td><td>Một kiểu gọi cho mọi hãng, thường theo kiểu OpenAI</td><td><code>/v1/chat/completions</code></td><td>Mỗi hãng một kiểu code</td></tr>
+<tr><td><b>🔑 Auth, khoá ảo</b></td><td>Ai được dùng model nào</td><td>Đội Marketing chỉ dùng model rẻ</td><td>Không biết ai đang dùng</td></tr>
+<tr><td><b>🚦 Rate limit, budget</b></td><td>Giới hạn lượt và tiền</td><td>100 USD mỗi tháng</td><td>Hoá đơn bất ngờ</td></tr>
+<tr><td><b>🔀 Routing</b></td><td>Chọn model theo luật</td><td>Câu dễ → model rẻ</td><td>Việc gì cũng dùng model đắt</td></tr>
+<tr><td><b>🔁 Retry, fallback</b></td><td>Thử lại, chuyển hãng</td><td>A lỗi → B</td><td>Hãng sập là mình sập</td></tr>
+<tr><td><b>⚡ Cache</b></td><td>Trả lại câu đã có</td><td>“Mấy giờ mở cửa?”</td><td>Trả tiền nhiều lần cho một câu</td></tr>
+<tr><td><b>🛡️ Guardrail</b></td><td>Che, chặn nội dung</td><td>Che số thẻ</td><td>Dữ liệu nhạy cảm đi ra ngoài</td></tr>
+<tr><td><b>📒 Logging, cost</b></td><td>Ghi sổ</td><td>Báo cáo theo đội</td><td>Không kiểm soát được</td></tr>
+</table></div>
+<div class="callout warn"><div class="icon">🧠</div><div><p><b>Cache không phải lúc nào cũng an toàn.</b> Câu “Mấy giờ mở cửa?” thì cache được. Câu “Đơn của tôi đâu?” thì <b>không</b>: mỗi khách một đáp án. Cache theo nghĩa (câu na ná nhau) lại càng phải cẩn thận.</p></div></div>
+<h3 id="cost" data-toc="Thử tính chi phí">Thử tính: gateway tiết kiệm được bao nhiêu?</h3><div class="widget" id="w_cost"><div class="widget-head"><span class="widget-title">Cache và định tuyến giúp giảm tiền thế nào?</span></div><p class="widget-hint">Giả sử mỗi ngày 10.000 câu hỏi, model lớn 0,01 USD mỗi câu, model nhỏ 0,001 USD mỗi câu. Đây là giá <b>giả định</b> để thấy cách tính.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b>Ứng dụng, agent, <a href="../Dify/">Dify</a>, <a href="../n8n/">n8n</a></b></td><td>Gọi vào</td><td>Request kiểu OpenAI</td></tr>
+<tr><td><b>Hãng model</b></td><td>Gateway gọi ra</td><td>Request đã đổi sang kiểu của hãng</td></tr>
+<tr><td><b>Model tự chạy <span class="muted small">(vLLM)</span></b></td><td>Gateway gọi ra</td><td>Như một hãng nội bộ</td></tr>
+<tr><td><b><a href="../Langfuse/">Langfuse</a>, <a href="../LangSmith/">LangSmith</a></b></td><td>Gửi nhật ký</td><td>Prompt, câu trả lời, chi phí</td></tr>
+<tr><td><b>Kho khoá bí mật</b></td><td>Đọc</td><td>Khoá thật của các hãng</td></tr>
+<tr><td><b>Hệ thống đăng nhập công ty</b></td><td>Kiểm tra</td><td>Ai thuộc đội nào</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># Ứng dụng chỉ đổi đúng 2 thứ: địa chỉ và khoá</span>
+<span class="k">from</span> openai <span class="k">import</span> OpenAI
+
+client = OpenAI(
+    base_url=<span class="s">"http://ai-gateway.noi-bo:4000/v1"</span>,   <span class="c"># trước đây: địa chỉ của hãng</span>
+    api_key=<span class="s">"sk-khoa-ao-cua-chatbot"</span>,              <span class="c"># khoá ảo, thu hồi được bất cứ lúc nào</span>
+)
+
+kq = client.chat.completions.create(
+    model=<span class="s">"chat-thuong"</span>,                           <span class="c"># tên do công ty đặt, gateway quyết là model nào</span>
+    messages=[{<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: <span class="s">"Shop mấy giờ mở cửa?"</span>}],
+)
+<span class="k">print</span>(kq.choices[<span class="n">0</span>].message.content)</pre>
+<p>Để ý <code>model="chat-thuong"</code>: đây là <b>bí danh</b>. Hôm nay nó trỏ tới hãng A, mai đổi sang hãng B ở gateway, ứng dụng không phải sửa. Đừng viết khoá thẳng trong code như ví dụ, hãy để trong biến môi trường.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>LiteLLM</b></td><td>Gateway mã nguồn mở, tự cài</td><td>Muốn tự chủ, nhiều hãng model</td></tr>
+<tr><td><b>Cloudflare AI Gateway</b></td><td>Dịch vụ có sẵn: phân tích, cache, giới hạn, dự phòng</td><td>Không muốn nuôi máy chủ</td></tr>
+<tr><td><b>Kong AI Gateway</b></td><td>Thêm phần AI vào API gateway có sẵn</td><td>Công ty đã dùng Kong</td></tr>
+<tr><td><b>Portkey, Envoy AI Gateway</b></td><td>Cùng loại</td><td>So thêm khi chọn</td></tr>
+<tr><td><b>OpenRouter</b></td><td>Một API cho nhiều model</td><td>Dịch vụ ngoài, mua chung model, ít phần quản trị nội bộ</td></tr>
+<tr><td><b>API gateway thường <span class="muted small">(Nginx, Kong bản thường)</span></b></td><td>Cũng là một cửa</td><td>Không hiểu token, chi phí, model dự phòng</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Một nơi quản lý khoá, quyền, chi phí</li><li>Hãng model lỗi vẫn có đường lui</li><li>Đổi model không sửa ứng dụng</li><li>Có số liệu để quyết định</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Thêm một chặng, thêm chút độ trễ</li><li>Gateway sập là <b>mọi</b> ứng dụng AI sập, nên phải chạy nhiều bản</li><li>Giữ mọi khoá nên là mục tiêu tấn công</li><li>Tính năng mới của hãng có thể tới chậm</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">🏢</div><b>Nhiều đội dùng AI</b><span class="muted">Mỗi đội một khoá, một hạn mức</span></div>
+<div class="card"><div class="ic">🛟</div><b>Dự phòng hãng model</b><span class="muted">A lỗi thì sang B</span></div>
+<div class="card"><div class="ic">💸</div><b>Cắt chi phí</b><span class="muted">Câu dễ qua model rẻ</span></div>
+<div class="card"><div class="ic">🔐</div><b>Tuân thủ</b><span class="muted">Che dữ liệu, lưu nhật ký</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Một ứng dụng, một hãng, ít người dùng</td><td>❌ <b>Chưa cần</b></td></tr>
+<tr><td>Từ 2, 3 ứng dụng hoặc 2 hãng trở lên</td><td>✅ <b>Nên có</b></td></tr>
+<tr><td>Chatbot phục vụ khách, không được sập</td><td>✅ <b>Nên có</b> dự phòng</td></tr>
+<tr><td>Cần biết chi phí theo đội</td><td>✅ <b>Nên có</b></td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>Khoá ảo khác khoá thật thế nào?</summary><p>Khoá thật do hãng cấp, nằm ở gateway. Khoá ảo do gateway cấp cho từng đội, có hạn mức và thu hồi riêng.</p></details>
+<details><summary>Gateway sập thì sao?</summary><p>Mọi ứng dụng AI đi qua nó đều dừng. Vì vậy phải chạy nhiều bản và giám sát nó.</p></details>
+<details><summary>Có nên cache câu “Đơn của tôi đâu”?</summary><p><b>Không.</b> Mỗi khách một đáp án, cache sẽ trả nhầm và lộ thông tin.</p></details>
+<details><summary>AI Gateway và LiteLLM khác gì nhau?</summary><p>AI Gateway là <b>loại</b>, LiteLLM là <b>một sản phẩm</b> thuộc loại đó.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>AI Gateway = <b>cổng có bảo vệ</b> trước các hãng model.</li><li>Bốn việc chính: <b>kiểm khoá, giới hạn, chuyển hướng, ghi sổ</b>.</li><li>Ứng dụng gọi <b>bí danh</b>, gateway quyết model thật.</li><li>Fallback cứu bạn khi hãng model sập.</li><li>Gateway là điểm tập trung: phải chạy <b>nhiều bản</b> và giữ an toàn kỹ.</li></ol></div>
+<div class="nav2"><a href="../Hugging_Face/">← Hugging Face</a><a href="../LiteLLM/">LiteLLM →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://developers.cloudflare.com/ai-gateway/">Cloudflare AI Gateway</a> ·
+<a href="https://developer.konghq.com/ai-gateway/">Kong AI Gateway</a> ·
+<a href="https://docs.litellm.ai/docs/simple_proxy">LiteLLM Proxy</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

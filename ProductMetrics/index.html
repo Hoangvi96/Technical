@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="metrics" data-page="metrics">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Product Metrics · Vụ án ở Cú Đêm</title>
+<meta name="description" content="Product Metrics qua một vụ án: DAU, MAU, stickiness, engagement, watch time, completion rate, time to first play, retention, conversion, churn và North Star Metric.">
+<link rel="icon" href="../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../assets/css/fourier.css">
+<link rel="stylesheet" href="../assets/css/kit.css">
+<link rel="stylesheet" href="../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../assets/css/themes.css">
+<script src="../assets/js/theme.js?v=2"></script>
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../assets/js/mml.js"></script>
+<script defer src="../assets/js/kit.js"></script>
+<script defer src="../assets/js/notes.js?v=42"></script>
+<script defer src="metrics.js?v=1"></script>
+<script defer src="../assets/js/catalog.js?v=3"></script>
+<script defer src="../assets/js/thumbs.js?v=2"></script>
+<script defer src="../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../">← Mục lục</a>
+  <h4>Product Metrics</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · Product Metrics</p>
+  <h1>Vụ án ở Cú Đêm: 10 metric của một nền tảng xem phim</h1>
+  <p class="lead">Một ứng dụng xem phim vừa ăn mừng 1 triệu lượt tải, nhưng tiền thu về lại giảm. Bạn sẽ đi cùng An, học sinh lớp 11, lần theo từng con số để tìm ra chuyện gì đang xảy ra. Mỗi metric (chỉ số đo) là một manh mối.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">👀 Họ có đến?</span> → <span class="b">🍿 Họ có xem vui?</span> → <span class="c">🔁 Họ có quay lại và trả tiền?</span></div>
+  <p style="margin:0">Không con số nào tự trả lời được cả ba câu. Vì thế mới cần nhiều metric, và cần biết đọc chúng <b>cùng nhau</b>.</p>
+</div>
+
+<div class="callout info"><div class="icon">🧪</div><div>
+<b>Cú Đêm là ứng dụng hư cấu, mọi con số trong bài là số giả định</b>, được chọn cho dễ tính và khớp nhau từ đầu đến cuối. Đừng lấy chúng làm chuẩn so sánh với ứng dụng thật. Nếu chỉ có 10 phút: đọc mục 1, cây metric ở mục 12 và phần nên bổ sung ở mục 13.
+</div></div>
+
+<h2 id="s1" data-toc="1. Bữa tiệc 1 triệu lượt tải"><span class="num">1</span>Bữa tiệc 1 triệu lượt tải</h2>
+<p>Đầu tháng 12, văn phòng Cú Đêm treo bóng bay: ứng dụng vừa cán mốc <b>1 triệu lượt tải</b>. An đang thực tập ở đó, ngồi cạnh chị Hà, người phụ trách phân tích dữ liệu. Ai cũng cười, trừ chị Hà.</p>
+<p>“Tháng 11 mình thu 970 triệu đồng tiền gói,” chị nói nhỏ. “Tháng trước là 1 tỷ. Người tải thì tăng, tiền lại giảm. Em thử tìm xem vì sao.”</p>
+<p>An nhìn con số 1 triệu và nhận ra một điều: nó <b>chỉ có thể tăng</b>. Người tải về rồi xoá ngay trong một phút vẫn được đếm mãi mãi. Người ta gọi loại số này là <b>vanity metric</b> (số để khoe): nhìn thì sướng, nhưng không giúp quyết định việc gì.</p>
+<div class="callout idea"><div class="icon">🏫</div><div>
+<b>Giống câu lạc bộ ở trường:</b> 300 bạn điền đơn vào câu lạc bộ phim. Buổi thứ hai còn 40 bạn tới. Câu lạc bộ có khoẻ không? Con số 300 không trả lời được, con số 40 thì có.
+</div></div>
+<p>Chị Hà đưa An hồ sơ đầu tiên. Có một chi tiết đáng chú ý: ngày <b>1/11</b>, Cú Đêm ra <b>phiên bản 3.0</b>, trang chủ mới có một trailer lớn tự phát chiếm gần hết màn hình. Cùng tháng đó, công ty chi <b>500 triệu đồng</b> quảng cáo.</p>
+<div class="scroll"><table class="t">
+<tr><th>Bối cảnh</th><th>Chi tiết</th></tr>
+<tr><td><b>Cách kiếm tiền</b></td><td>Xem miễn phí một phần kho phim, hoặc trả <b>50.000đ/tháng</b> để xem tất cả</td></tr>
+<tr><td><b>Tháng 10</b></td><td>Trang chủ cũ: hàng “Xem tiếp” và vài phim gợi ý nằm trên cùng</td></tr>
+<tr><td><b>Tháng 11</b></td><td>Phiên bản 3.0: trailer lớn trên cùng, phải cuộn xuống mới thấy “Xem tiếp”</td></tr>
+</table></div>
+
+<h3 id="data" data-toc="Số liệu từ đâu ra?">Trước khi điều tra: số liệu từ đâu ra?</h3>
+<p>Mỗi lần bạn chạm vào ứng dụng, nó ghi lại một dòng nhật ký, gọi là <b>event</b> (sự kiện). Gom hàng triệu dòng như vậy, đếm và chia, ta có metric.</p>
+<div class="flow" style="margin:0 0 16px">
+<span class="box">📱 Bạn bấm “Xem”</span><span class="arr">→</span><span class="box">📝 Ghi event</span><span class="arr">→</span><span class="box">🗄️ Kho dữ liệu</span><span class="arr">→</span><span class="box">🧮 Đếm, chia</span><span class="arr">→</span><span class="box k">📊 Metric</span><span class="arr">→</span><span class="box">🛠️ Quyết định</span>
+</div>
+<div class="scroll"><table class="t">
+<tr><th>Giờ</th><th>Người dùng</th><th>Event</th><th>Dùng để tính</th></tr>
+<tr><td>20:00:00</td><td>U17</td><td><code>app_open</code></td><td>DAU, MAU, Retention</td></tr>
+<tr><td>20:04:54</td><td>U17</td><td><code>play_click</code></td><td>Engagement, Time to First Play</td></tr>
+<tr><td>20:05:00</td><td>U17</td><td><code>first_frame</code> <span class="muted small">(hình đầu tiên hiện ra)</span></td><td>Time to First Play</td></tr>
+<tr><td>21:35:00</td><td>U17</td><td><code>play_end</code>, đã xem 90/100 phút</td><td>Watch Time, Completion</td></tr>
+<tr><td>21:36:10</td><td>U17</td><td><code>subscribe</code></td><td>Conversion</td></tr>
+</table></div>
+<p class="small muted">Các công cụ như Google Analytics, Amplitude, Mixpanel hay PostHog giúp làm việc ghi, đếm và vẽ này. Ghi sai hoặc thiếu event thì metric phía sau sai theo, dù công thức đúng.</p>
+
+<h2 id="s2" data-toc="2. DAU / MAU"><span class="num">2</span>Manh mối 1 · DAU và MAU: có bao nhiêu người thật sự đến?</h2>
+<p>An bỏ qua lượt tải và đếm người có hoạt động.</p>
+<ul>
+<li><b>DAU</b> (Daily Active Users): số người <b>khác nhau</b> hoạt động trong một <b>ngày</b>.</li>
+<li><b>MAU</b> (Monthly Active Users): số người <b>khác nhau</b> hoạt động trong một <b>tháng</b>.</li>
+</ul>
+<p>Mấu chốt là hai chữ “khác nhau”. Bạn mở ứng dụng 5 lần hôm nay thì vẫn chỉ tính 1 trong DAU. Bạn vào cả 30 ngày thì vẫn chỉ tính 1 trong MAU. Vì vậy <b>không được cộng DAU của 30 ngày để ra MAU</b>.</p>
+<div class="scroll"><table class="t">
+<tr><th></th><th>Tháng 10</th><th>Tháng 11</th><th></th></tr>
+<tr><td><b>MAU</b></td><td>180.000</td><td>200.000</td><td>▲ tăng</td></tr>
+<tr><td><b>DAU trung bình</b></td><td>45.000</td><td>40.000</td><td>▼ giảm</td></tr>
+</table></div>
+<p>“Lạ thật,” An nói. “Cả tháng thì đông hơn, mà mỗi ngày lại vắng hơn.” Quảng cáo kéo thêm người ghé qua, nhưng họ không ghé thường xuyên.</p>
+<div class="callout warn"><div class="icon">🪤</div><div>
+<b>Bẫy: “hoạt động” nghĩa là gì?</b> Chỉ mở ứng dụng, hay phải bấm xem phim? Cú Đêm đang tính là <b>mở ứng dụng</b>. Đổi định nghĩa là con số đổi ngay, nên phải ghi định nghĩa bên cạnh số. Với tài khoản dùng chung cả nhà, cũng phải nói rõ đang đếm tài khoản, hồ sơ hay thiết bị.
+</div></div>
+
+<h2 id="s3" data-toc="3. Stickiness"><span class="num">3</span>Manh mối 2 · Stickiness: họ ghé một lần hay ghé hoài?</h2>
+<p>Đem hai con số vừa rồi chia cho nhau, ta được <b>stickiness</b> (độ dính).</p>
+<div class="formula">Stickiness = <span class="a">DAU trung bình</span> ÷ <span class="b">MAU</span></div>
+<p>Tháng 10: 45.000 ÷ 180.000 = <b>25%</b>. Tháng 11: 40.000 ÷ 200.000 = <b>20%</b>.</p>
+<p>Cách hiểu dễ nhất: 20% của 30 ngày là 6 ngày. Trung bình một người dùng trong tháng ghé Cú Đêm khoảng <b>6 ngày</b>, so với 7–8 ngày trước đó.</p>
+<div class="widget" id="w_dau"><div class="widget-head"><span class="widget-title">8 người bạn, 10 ngày</span></div>
+<p class="widget-hint">Mỗi ô là một ngày của một người, ô xanh là có vào xem. Bấm vào ô để bật hoặc tắt, hoặc chọn một nhóm có sẵn. Ở đây “tháng” được rút còn 10 ngày.</p></div>
+<div class="callout warn"><div class="icon">🪤</div><div>
+<b>Bẫy: đòi app phim phải dính như app nhắn tin.</b> Người ta nhắn tin mỗi ngày, nhưng xem phim vào cuối tuần là chuyện bình thường. Hãy so với chính mình tháng trước. Với phim, tỉ lệ theo <b>tuần</b> (WAU ÷ MAU, WAU là số người hoạt động trong tuần) thường hợp nhịp sống hơn.
+</div></div>
+
+<h2 id="s4" data-toc="4. Engagement"><span class="num">4</span>Manh mối 3 · Engagement: đến rồi thì họ làm gì?</h2>
+<p>Có người vào rạp, đi một vòng xem poster rồi về. <b>Engagement</b> (mức độ tương tác) đo xem họ có thật sự tham gia hay không.</p>
+<p>Đây là <b>một nhóm chỉ số</b>, không phải một công thức duy nhất. Với app phim, nhóm đó có thể gồm: tỉ lệ người có bấm xem, số phim mỗi người xem trong tuần, số lần thêm vào danh sách, đánh giá, chia sẻ.</p>
+<p>An chọn chỉ số sát nhất, <b>tỉ lệ người vào có bấm xem</b>:</p>
+<div class="scroll"><table class="t">
+<tr><th></th><th>Tháng 10</th><th>Tháng 11</th></tr>
+<tr><td>Người mở app mỗi ngày (DAU)</td><td>45.000</td><td>40.000</td></tr>
+<tr><td>Trong đó có bấm xem</td><td>38.250</td><td>30.000</td></tr>
+<tr><td><b>Tỉ lệ có bấm xem</b></td><td><b>85%</b></td><td><b>75%</b></td></tr>
+</table></div>
+<p>Tháng 11, cứ 4 người mở app thì 1 người thoát ra mà <b>chưa xem gì</b>. An khoanh tròn dòng này.</p>
+<div class="callout warn"><div class="icon">🪤</div><div>
+<b>Bẫy: tương tác nhiều chưa chắc là vui.</b> Một người bấm 40 lần trong 10 phút có thể đang rất thích, hoặc đang bực vì tìm mãi không ra phim. Khi báo cáo “engagement tăng”, hãy nói rõ hành động nào tăng.
+</div></div>
+
+<h2 id="s5" data-toc="5. Watch Time"><span class="num">5</span>Manh mối 4 · Watch Time: họ xem bao lâu?</h2>
+<p><b>Watch time</b> là tổng thời gian phim thật sự chạy. Với nền tảng phim, đây là thước đo gần với giá trị người xem nhận được hơn là số lần bấm.</p>
+<div class="scroll"><table class="t">
+<tr><th>Mỗi ngày</th><th>Tháng 10</th><th>Tháng 11</th></tr>
+<tr><td>Số người có xem</td><td>38.250</td><td>30.000</td></tr>
+<tr><td>Trung bình mỗi người xem</td><td>88 phút</td><td>90 phút</td></tr>
+<tr><td><b>Tổng giờ xem</b></td><td><b>56.100 giờ</b></td><td><b>45.000 giờ</b></td></tr>
+</table></div>
+<p>Có người trong công ty khoe: “Thời gian xem trung bình <b>tăng</b> từ 88 lên 90 phút!”. Nhưng tổng giờ xem lại giảm 11.100 giờ mỗi ngày, gần 20%. Một cách giải thích hợp lý: những người xem ít đã bỏ đi, chỉ còn fan cứng, nên trung bình nhích lên. Giống như lớp có vài bạn điểm thấp chuyển trường: điểm trung bình tăng mà không ai học giỏi hơn.</p>
+<div class="widget" id="w_watch"><div class="widget-head"><span class="widget-title">Một người ngủ quên làm lệch cả nhóm</span></div>
+<p class="widget-hint">Năm người xem phim tối nay. Kéo thời gian của bạn thứ năm, người bật phim rồi ngủ quên, và so <b>trung bình</b> với <b>trung vị</b> (người đứng giữa khi xếp hàng từ ít đến nhiều).</p></div>
+<div class="callout warn"><div class="icon">🪤</div><div>
+<b>Bẫy: giờ xem không phải lúc nào cũng là giờ vui.</b> Phim tự chạy lúc bạn ngủ, trailer tự phát trên trang chủ: nếu tính cả hai thì watch time phình ra mà không ai được lợi. Cú Đêm không tính trailer, và nên hỏi “Bạn còn xem không?” sau vài tập liên tiếp.
+</div></div>
+
+<h2 id="s6" data-toc="6. Completion Rate"><span class="num">6</span>Manh mối 5 · Completion Rate: họ có xem hết không?</h2>
+<p><b>Completion rate</b> (tỉ lệ xem hết) giống việc nhìn xem khách có ăn hết món không.</p>
+<div class="formula">Completion rate = <span class="a">số lượt xem hết</span> ÷ <span class="b">số lượt bắt đầu xem</span></div>
+<p>“Hết” thường được tính từ khoảng 90% thời lượng, vì ít ai ngồi xem trọn phần chữ chạy cuối phim. Cú Đêm chọn mốc <b>90%</b>.</p>
+<div class="scroll"><table class="t">
+<tr><th>Phim</th><th>Lượt bắt đầu</th><th>Lượt xem hết</th><th>Completion</th></tr>
+<tr><td><b>Mưa Trên Phố</b></td><td>10.000</td><td>6.500</td><td><b>65%</b></td></tr>
+<tr><td><b>Vụ Án Số 0</b></td><td>10.000</td><td>2.000</td><td><b>20%</b></td></tr>
+</table></div>
+<p>Cùng 10.000 lượt bắt đầu, nhưng hai câu chuyện khác hẳn. An mở phim thứ hai: trailer thì đánh đấm nghẹt thở, phim thì tâm lý chậm rãi. Đây chính là phim được trang chủ mới quảng bá to nhất. Người xem bấm vào vì trailer rồi thất vọng.</p>
+<div class="callout warn"><div class="icon">🪤</div><div>
+<b>Bẫy: so phim dài với tập ngắn.</b> Xem hết một tập 20 phút dễ hơn hết một phim 3 tiếng, nên chỉ so những nội dung cùng loại. Bỏ dở cũng chưa chắc là chê: có thể tối mai họ xem tiếp. Hãy cho họ một khoảng thời gian, ví dụ 7 ngày, rồi mới kết luận.
+</div></div>
+
+<h2 id="s7" data-toc="7. Time to First Play"><span class="num">7</span>Manh mối 6 · Time to First Play: chờ bao lâu mới được xem?</h2>
+<p>An tự thử. Mở Cú Đêm lên, trailer ầm ĩ. Tắt tiếng. Cuộn. Cuộn nữa. Tìm phim đang xem dở. Năm phút trôi qua, mì đã nguội.</p>
+<p><b>Time to First Play</b> (TTFP) là thời gian từ lúc mở ứng dụng tới lúc phim đầu tiên bắt đầu chạy. Tính trên cả nhóm người dùng thì lấy trung vị:</p>
+<div class="bars" id="b_ttfp"></div>
+<div class="scroll"><table class="t">
+<tr><th>Chặng</th><th>Tháng 10</th><th>Tháng 11</th><th>Ai sửa được?</th></tr>
+<tr><td>Mở ứng dụng</td><td>3 giây</td><td>4 giây</td><td>Đội kỹ thuật</td></tr>
+<tr><td><b>Tìm phim để xem</b></td><td><b>114 giây</b></td><td><b>290 giây</b></td><td><b>Đội thiết kế, đội gợi ý phim</b></td></tr>
+<tr><td>Bấm xem tới khi hình hiện ra</td><td>3 giây</td><td>6 giây</td><td>Đội kỹ thuật phát video</td></tr>
+<tr><td><b>Tổng</b></td><td><b>120 giây</b></td><td><b>300 giây</b></td><td></td></tr>
+</table></div>
+<p>Thời gian chờ tăng gấp 2,5 lần, và gần như toàn bộ phần tăng nằm ở chặng <b>tìm phim</b>. Nhờ tách chặng, An biết phải gõ cửa đội nào. Mua thêm máy chủ sẽ không cứu được 290 giây kia.</p>
+<div class="callout warn"><div class="icon">🪤</div><div>
+<b>Bẫy 1: mỗi nơi định nghĩa một kiểu.</b> Có đội tính từ lúc <b>mở app</b>, có đội tính từ lúc <b>bấm nút xem</b> (thường gọi là video startup time), có đội tính từ lúc <b>đăng ký</b>. Bài này dùng cách đầu.<br>
+<b>Bẫy 2: người bỏ cuộc biến mất khỏi số liệu.</b> Ai thoát ra khi chưa xem gì thì không có TTFP. Vì vậy luôn đọc TTFP kèm tỉ lệ có bấm xem ở mục 4.
+</div></div>
+
+<h2 id="s8" data-toc="8. Retention Rate"><span class="num">8</span>Manh mối 7 · Retention: hôm sau họ có quay lại không?</h2>
+<p><b>Retention rate</b> (tỉ lệ giữ chân) lấy một nhóm người <b>bắt đầu cùng lúc</b>, rồi đếm xem bao nhiêu người còn quay lại sau N ngày. Nhóm cùng xuất phát đó gọi là <b>cohort</b>, giống như một khoá học sinh nhập học cùng năm.</p>
+<div class="formula">Retention ngày N = <span class="a">số người trong nhóm quay lại vào ngày N</span> ÷ <span class="b">số người ban đầu của nhóm</span></div>
+<div class="widget"><div class="widget-head"><span class="widget-title" id="ret_t">Cứ 100 người mới, còn bao nhiêu người quay lại?</span></div>
+<p class="widget-hint">Đo ở ngày 1, 7 và 30 sau khi đăng ký; đường nối chỉ để dễ nhìn. Rê chuột vào một điểm để xem số.</p>
+<div id="b_ret"></div>
+<div class="readout" id="ret_r">Rê chuột vào một điểm trên hình.</div></div>
+<div class="scroll"><table class="t">
+<tr><th>Nhóm người mới</th><th>Ngày 1</th><th>Ngày 7</th><th>Ngày 30</th></tr>
+<tr><td>Đăng ký tháng 10</td><td>50%</td><td>30%</td><td>18%</td></tr>
+<tr><td>Đăng ký tháng 11</td><td>40%</td><td>20%</td><td>10%</td></tr>
+</table></div>
+<p>Hãy nhìn <b>hình dáng</b> đường cong. Nếu nó giảm rồi đi ngang, có một nhóm người đã thấy ứng dụng hữu ích và ở lại. Nếu nó cứ rơi về 0, càng quảng cáo càng phí tiền.</p>
+<div class="callout warn"><div class="icon">🪤</div><div>
+<b>Bẫy: so hai nhóm không giống nhau.</b> Nhóm tháng 11 gặp trang chủ mới, nhưng cũng có nhiều người đến từ quảng cáo hơn. Thủ phạm là trang chủ hay quảng cáo? Chỉ nhìn bảng này thì <b>chưa kết luận được</b>. An ghi lại một dấu hỏi lớn, và ta sẽ gỡ nó ở mục 11.
+</div></div>
+
+<h2 id="s9" data-toc="9. Conversion Rate"><span class="num">9</span>Manh mối 8 · Conversion Rate: bao nhiêu người đi tới bước tiếp theo?</h2>
+<p><b>Conversion rate</b> (tỉ lệ chuyển đổi) là phần trăm người làm được hành động ta mong muốn. Xếp các bước liền nhau, ta có một cái <b>phễu</b>: đổ vào nhiều, chảy ra ít.</p>
+<div class="widget" id="w_fun"><div class="widget-head"><span class="widget-title">Phễu tháng 11: từ tải app tới trả tiền</span></div>
+<p class="widget-hint">Thử cải thiện <b>một</b> bước và xem số người trả tiền ở cuối thay đổi ra sao.</p></div>
+<p>Cùng dữ liệu này có thể nói “conversion 25%” (từ dùng thử sang trả tiền) hoặc “conversion 5%” (từ tải app sang trả tiền). Cả hai đều đúng. Vì vậy khi nghe tới conversion, hãy hỏi ngay: <b>từ bước nào sang bước nào, trong bao lâu?</b></p>
+<div class="callout warn"><div class="icon">🪤</div><div>
+<b>Bẫy: ép người ta trả tiền.</b> Giấu nút huỷ hay tự trừ tiền sau khi dùng thử mà không nhắc sẽ làm conversion đẹp lên trong tháng này. Tháng sau, những người đó xuất hiện ở churn, kèm theo sự tức giận.
+</div></div>
+
+<h2 id="s10" data-toc="10. Churn Rate"><span class="num">10</span>Manh mối 9 · Churn Rate: bao nhiêu người bỏ đi?</h2>
+<p>An đã tới căn phòng cuối cùng. <b>Churn rate</b> (tỉ lệ rời bỏ) ở đây là phần trăm người đang trả tiền đã huỷ gói trong tháng.</p>
+<div class="formula">Churn = <span class="a">số người huỷ trong tháng</span> ÷ <span class="b">số người trả tiền đầu tháng</span></div>
+<div class="scroll"><table class="t">
+<tr><th></th><th>Tháng 10</th><th>Tháng 11</th></tr>
+<tr><td>Người trả tiền đầu tháng</td><td>19.800</td><td>20.000</td></tr>
+<tr><td>Người mới trả tiền</td><td>+ 992</td><td>+ 1.000</td></tr>
+<tr><td>Người huỷ</td><td>− 792</td><td>− 1.600</td></tr>
+<tr><td><b>Còn lại cuối tháng</b></td><td><b>20.000</b></td><td><b>19.400</b></td></tr>
+<tr><td><b>Churn</b></td><td><b>4%</b></td><td><b>8%</b></td></tr>
+<tr><td>Tiền gói (số cuối tháng × 50.000đ)</td><td>1 tỷ</td><td>970 triệu</td></tr>
+</table></div>
+<p>Đây rồi. Người mới vẫn vào đều, nhưng người cũ bỏ đi <b>gấp đôi</b>. Cú Đêm giống cái xô thủng: vòi nước vẫn chảy, còn lỗ thủng thì to ra. Tiệc 1 triệu lượt tải chỉ nhìn vào vòi nước.</p>
+<div class="widget" id="w_churn"><div class="widget-head"><span class="widget-title">Cái xô thủng</span></div>
+<p class="widget-hint">Bắt đầu với 19.400 người trả tiền. Kéo churn và số người mới mỗi tháng để xem một năm sau còn bao nhiêu. Giả định hai con số này giữ nguyên suốt năm.</p></div>
+<div class="callout key"><div class="icon">🔑</div><div>
+<b>Vì sao 8% nghe nhỏ mà nguy hiểm?</b> Vì nó lặp lại mỗi tháng. Một nhóm 100 người với churn 4% thì sau 12 tháng còn khoảng 61 người. Với churn 8% chỉ còn khoảng 37 người.
+</div></div>
+<div class="callout warn"><div class="icon">🪤</div><div>
+<b>Bẫy: tưởng churn luôn bằng 100% trừ retention.</b> Điều đó chỉ đúng khi hai bên tính trên <b>cùng nhóm người, cùng khoảng thời gian, cùng định nghĩa “còn ở lại”</b>. Trong bài này, retention đo <b>người mới</b> quay lại xem, còn churn đo <b>người trả tiền</b> huỷ gói, nên không cộng lại được. Cũng nên tách người <b>chủ động huỷ</b> với người bị ngắt vì <b>thẻ hết hạn</b>: hai bệnh, hai thuốc.
+</div></div>
+
+<h2 id="s11" data-toc="11. North Star Metric"><span class="num">11</span>Phá án, và North Star Metric: cả công ty nhìn về đâu?</h2>
+<p>An ghép các manh mối thành một giả thuyết:</p>
+<ol class="steps">
+<li>Trang chủ 3.0 đẩy trailer lên, giấu hàng “Xem tiếp” xuống dưới.</li>
+<li>Người dùng mất 5 phút thay vì 2 phút để bắt đầu xem (<b>TTFP</b>).</li>
+<li>Nhiều người thoát ra khi chưa xem gì (<b>Engagement</b> 85% → 75%), hoặc bấm vào phim không hợp rồi bỏ dở (<b>Completion</b> 20%).</li>
+<li>Họ ít quay lại hơn (<b>Stickiness</b>, <b>Retention</b> giảm).</li>
+<li>Cuối cùng, họ huỷ gói (<b>Churn</b> 4% → 8%).</li>
+</ol>
+<p>Câu chuyện nghe rất trơn tru. Chị Hà gật đầu, rồi hỏi: “Nhưng làm sao em <b>biết</b>, chứ không phải đoán?”</p>
+<h3 id="ab" data-toc="Kiểm chứng bằng A/B test">Kiểm chứng bằng A/B test</h3>
+<p>Hai thứ thay đổi cùng lúc thì chưa chắc cái này gây ra cái kia. Cách chắc hơn là <b>A/B test</b>: chia ngẫu nhiên 10.000 người mới thành hai nửa, trong cùng một tuần, chỉ khác nhau đúng trang chủ.</p>
+<div class="scroll"><table class="t">
+<tr><th></th><th>A: trang chủ 3.0</th><th>B: đưa gợi ý và “Xem tiếp” lên đầu</th></tr>
+<tr><td>Số người</td><td>5.000</td><td>5.000</td></tr>
+<tr><td>TTFP (trung vị)</td><td>300 giây</td><td><b>130 giây</b></td></tr>
+<tr><td>Retention ngày 7</td><td>20%</td><td><b>26%</b></td></tr>
+</table></div>
+<p>Vì chia ngẫu nhiên và chênh lệch lớn hơn nhiều so với may rủi thông thường, An có thể nói: trang chủ mới <b>thật sự</b> làm người mới ít quay lại. Nhưng B chỉ lên 26%, chưa bằng 30% của tháng 10. Phần còn lại có thể do quảng cáo kéo về những người không hợp. Còn churn cần theo dõi thêm vài tháng mới biết. An viết cả những điều <b>chưa chắc</b> vào báo cáo.</p>
+
+<h3 id="nsm" data-toc="Chọn ngôi sao dẫn đường">Chọn ngôi sao dẫn đường</h3>
+<p>Vì sao một trang chủ tệ vẫn được phát hành? Vì mỗi đội chạy theo một số riêng: đội quảng cáo theo lượt tải, đội trang chủ theo lượt xem trailer. Đội nào cũng đạt mục tiêu, còn công ty thì đi lùi.</p>
+<p><b>North Star Metric</b> (chỉ số sao Bắc Đẩu) là một con số chung cho cả công ty, thể hiện <b>giá trị người dùng thật sự nhận được</b>. Đặt nó cạnh các ứng viên khác:</p>
+<div class="scroll"><table class="t">
+<tr><th>Ứng viên</th><th>Vì sao được / không được</th></tr>
+<tr><td>Lượt tải</td><td>❌ Chỉ tăng, không nói gì về giá trị</td></tr>
+<tr><td>Doanh thu</td><td>⚠️ Quan trọng, nhưng đến muộn, và là kết quả công ty nhận chứ không phải người xem nhận</td></tr>
+<tr><td>Tổng giờ xem</td><td>⚠️ Khá tốt, nhưng dễ bị thổi phồng bằng tự động phát</td></tr>
+<tr><td><b>Số người xem xong ít nhất 1 phim hoặc 1 tập mỗi tuần</b></td><td>✅ Vừa đếm được độ rộng (bao nhiêu người), vừa có chất lượng (xem xong), vừa đo được sớm</td></tr>
+</table></div>
+<p>Cú Đêm chọn dòng cuối: tháng 10 trung bình <b>62.000 người/tuần</b>, tháng 11 còn <b>51.000</b>. Nếu treo con số này trên tường thay cho lượt tải, công ty đã giật mình từ giữa tháng 11. Đây là lựa chọn hợp với Cú Đêm, không phải đáp án duy nhất: nền tảng sống bằng quảng cáo có thể hợp với giờ xem hơn.</p>
+<p>Vậy 9 metric còn lại nối với ngôi sao này ra sao? Xem <a href="#s12">cây metric ở mục 12</a>.</p>
+<div class="callout warn"><div class="icon">🪤</div><div>
+<b>Bẫy: khi con số thành mục tiêu, người ta sẽ tìm cách lách.</b> Đây là <b>định luật Goodhart</b>. Muốn tăng “số người xem xong”, đội nội dung có thể tung ra toàn clip 2 phút. Vì vậy sao Bắc Đẩu luôn cần vài chỉ số canh chừng đi kèm, nói ở mục 13.
+</div></div>
+
+<h2 id="s12" data-toc="12. Toàn cảnh: cây metric"><span class="num">12</span>Toàn cảnh: cây metric</h2>
+<p>Tất cả manh mối nằm trên một hình. <b>Tiền</b> ở ngọn, <b>sao Bắc Đẩu</b> là thân, bốn câu hỏi về người xem là bốn nhánh gốc.</p>
+<div class="widget" id="w_tree"><div class="widget-head"><span class="widget-title">Cây metric của Cú Đêm, tháng 10 → tháng 11</span></div>
+<p class="widget-hint">Bấm vào một ô để xem nó nối với những ô nào. Bấm <b>Đường đi của vụ án</b> để thấy trang chủ mới dẫn tới mất tiền ra sao. Trên điện thoại, vuốt ngang để xem hết cây.</p></div>
+<div class="two">
+<div class="pc pro"><b>⬇️ Đọc từ trên xuống: tìm nguyên nhân</b><ul><li>Tiền giảm? Xem Conversion hay Churn xấu đi</li><li>Rồi xem sao Bắc Đẩu</li><li>Rồi xem nhánh nào đỏ</li></ul></div>
+<div class="pc info"><b>⬆️ Đọc từ dưới lên: đoán trước</b><ul><li>Time to First Play vừa tăng vọt?</li><li>Sửa ngay tuần này</li><li>Đừng đợi tới khi Churn tăng</li></ul></div>
+</div>
+<div class="callout warn"><div class="icon">🪤</div><div>
+<b>Bẫy: tưởng đường nối nào cũng là nhân quả.</b> Vài mối nối là <b>phép tính</b>, chắc chắn đúng, như Stickiness = DAU ÷ MAU. Còn lại là <b>giả thuyết</b>: ta tin cái này ảnh hưởng cái kia, và cần A/B test để kiểm chứng. Cây giúp biết nên nghi ở đâu, chưa phải bản án.
+</div></div>
+<h3 id="tra" data-toc="Bảng tra nhanh">Bảng tra nhanh 10 metric</h3>
+<div class="scroll"><table class="t">
+<tr><th>Metric</th><th>Câu hỏi nó trả lời</th><th>Cú Đêm T10 → T11</th><th>Nếu xấu, xem gì trước?</th></tr>
+<tr><td><b>DAU / MAU</b></td><td>Bao nhiêu người đến?</td><td>45k / 180k → 40k / 200k</td><td>Người mới hay người cũ giảm?</td></tr>
+<tr><td><b>Stickiness</b></td><td>Họ đến thường xuyên không?</td><td>25% → 20%</td><td>Thói quen, phim mới, thông báo</td></tr>
+<tr><td><b>Engagement</b></td><td>Đến rồi có tham gia không?</td><td>85% → 75% có bấm xem</td><td>Trang chủ, tìm kiếm</td></tr>
+<tr><td><b>Watch Time</b></td><td>Xem bao lâu?</td><td>56.100 → 45.000 giờ/ngày</td><td>Mất người hay mỗi người xem ít đi?</td></tr>
+<tr><td><b>Completion Rate</b></td><td>Có xem hết không?</td><td>Tuỳ phim: 65% và 20%</td><td>Bỏ ở phút nào? Trailer có đúng phim?</td></tr>
+<tr><td><b>Time to First Play</b></td><td>Chờ bao lâu mới được xem?</td><td>2 → 5 phút</td><td>Chặng nào chậm?</td></tr>
+<tr><td><b>Retention Rate</b></td><td>Người mới có quay lại?</td><td>Ngày 7: 30% → 20%</td><td>Trải nghiệm ngày đầu, nguồn người dùng</td></tr>
+<tr><td><b>Conversion Rate</b></td><td>Có đi tới bước tiếp theo?</td><td>T11: 5% từ tải tới trả tiền</td><td>Bước nào của phễu rơi nhiều?</td></tr>
+<tr><td><b>Churn Rate</b></td><td>Người trả tiền có bỏ đi?</td><td>4% → 8%</td><td>Lý do huỷ, thẻ hết hạn</td></tr>
+<tr><td><b>North Star Metric</b></td><td>Cả công ty có đang tạo ra giá trị?</td><td>62.000 → 51.000 người/tuần</td><td>Lần theo cây metric ngay phía trên</td></tr>
+</table></div>
+<div class="callout info"><div class="icon">🧭</div><div>
+<b>Số đến sớm và số đến muộn.</b> TTFP và Engagement đổi trong vài ngày, gọi là <b>leading indicator</b> (dấu hiệu báo trước). Churn và doanh thu mất hàng tháng mới lộ, gọi là <b>lagging indicator</b> (kết quả đến sau). Theo dõi số đến sớm để kịp sửa, dùng số đến muộn để xác nhận.
+</div></div>
+
+<h2 id="s13" data-toc="13. Nên bổ sung gì?"><span class="num">13</span>Có nên bổ sung thêm không?</h2>
+<p><b>Nên, và 5 thứ là đủ cho bước tiếp theo.</b> Danh sách 10 metric đã phủ tốt phần “đến, xem, ở lại”. Nó còn hở ở năm chỗ: khoảnh khắc người mới “hiểu ra” ứng dụng hay ở đâu, chất lượng phát video, việc tìm phim, bài toán tiền, và phanh an toàn.</p>
+<div class="callout tip"><div class="icon">✂️</div><div>
+<b>Trong 10 mục có một chỗ trùng:</b> Stickiness chính là tỉ lệ DAU ÷ MAU. Có thể gộp chúng thành một mục, dành chỗ cho metric mới.
+</div></div>
+
+<h3 id="add5" data-toc="5 thứ nên thêm ngay">5 thứ nên thêm ngay</h3>
+<div class="scroll"><table class="t">
+<tr><th>Bổ sung</th><th>Vì sao đang thiếu</th><th>Ví dụ ở Cú Đêm, tháng 11</th></tr>
+<tr><td><b>1. Activation Rate</b><br><span class="muted small">tỉ lệ người mới chạm tới “khoảnh khắc thấy hay”</span></td><td>Lấp khoảng trống giữa đăng ký và quay lại. Đây là chỗ sửa được sớm nhất</td><td>16.000 người đăng ký, 4.800 xem xong phim đầu tiên trong 7 ngày → <b>30%</b></td></tr>
+<tr><td><b>2. Chất lượng phát</b><br><span class="muted small">rebuffering ratio, tỉ lệ phát lỗi</span></td><td>Phim giật thì phim hay cũng bị bỏ dở. Không có số này, dễ đổ oan cho nội dung</td><td>Cứ 100 phút ngồi trước màn hình có 1,5 phút nhìn vòng xoay → <b>1,5%</b></td></tr>
+<tr><td><b>3. Tìm thấy phim</b><br><span class="muted small">tỉ lệ tìm kiếm hoặc gợi ý dẫn tới xem</span></td><td>TTFP nói “chậm”, số này nói “chậm vì đâu”</td><td>1.000 lượt tìm kiếm, 550 lượt dẫn tới bấm xem → <b>55%</b></td></tr>
+<tr><td><b>4. Tiền: ARPU, LTV, CAC</b><br><span class="muted small">thu mỗi người, thu cả vòng đời, chi phí kéo về một người</span></td><td>Biết có người trả tiền, nhưng chưa biết có <b>lời</b> không</td><td>Xem phép tính ngay bên dưới</td></tr>
+<tr><td><b>5. Guardrail</b><br><span class="muted small">chỉ số lan can: không được xấu đi khi đẩy số khác lên</span></td><td>Chặn kiểu thắng một số, thua cả ván</td><td>Đổi trang chủ được, miễn là tỉ lệ phát lỗi, khiếu nại và lượt huỷ <b>không tăng</b></td></tr>
+</table></div>
+<div class="uc">
+<h4>Phép tính khiến phòng họp im lặng</h4>
+<p>Để đơn giản, coi như toàn bộ 1.000 người trả tiền mới đều đến từ 500 triệu quảng cáo, và churn giữ nguyên mãi.</p>
+<table class="mini">
+<tr><th></th><th>Churn 4%</th><th>Churn 8%</th></tr>
+<tr><td>CAC: 500 triệu ÷ 1.000 người</td><td>500.000đ</td><td>500.000đ</td></tr>
+<tr><td>Ở lại trung bình: 1 ÷ churn</td><td>25 tháng</td><td>12,5 tháng</td></tr>
+<tr><td>LTV: 50.000đ × số tháng</td><td>1.250.000đ</td><td>625.000đ</td></tr>
+<tr><td><b>LTV ÷ CAC</b></td><td><b>2,5 lần</b></td><td><b>1,25 lần</b></td></tr>
+</table>
+<p style="margin-top:10px">LTV ở đây mới là tiền thu, <b>chưa trừ</b> bản quyền phim và máy chủ. Trừ xong, mức 1,25 lần rất dễ thành lỗ: càng quảng cáo càng mất tiền.</p>
+</div>
+
+<h3 id="how" data-toc="3 kỹ năng đọc số">Quan trọng không kém: 3 kỹ năng đọc số</h3>
+<div class="cards">
+<div class="card"><div class="ic">🔪</div><b>Cắt nhỏ (segment)</b><span class="muted">Tách theo người mới/cũ, điện thoại/TV, nguồn quảng cáo. Một số trung bình có thể che hai câu chuyện trái ngược.</span></div>
+<div class="card"><div class="ic">📏</div><b>Trung vị và p95</b><span class="muted">p95 là mức mà 95% người dùng không vượt quá. Nó cho thấy nhóm khổ nhất mà trung bình giấu đi.</span></div>
+<div class="card"><div class="ic">⚖️</div><b>A/B test</b><span class="muted">Phân biệt “xảy ra cùng lúc” với “gây ra”. Cần chia ngẫu nhiên và đủ người.</span></div>
+</div>
+
+<h3 id="later" data-toc="Để sau cũng được">Để sau cũng được</h3>
+<ul>
+<li><b>Chi phí nội dung trên mỗi giờ xem:</b> khi bắt đầu chi nhiều tiền mua bản quyền hoặc tự làm phim.</li>
+<li><b>Reactivation rate</b> (tỉ lệ người đã bỏ đi nay quay lại): khi số người cũ đủ lớn.</li>
+<li><b>NPS / khảo sát hài lòng:</b> con số nói chuyện gì xảy ra, còn hỏi người dùng mới biết vì sao.</li>
+<li><b>Chỉ số quảng cáo</b> (tỉ lệ lấp đầy, doanh thu mỗi 1.000 lượt hiển thị): nếu gói miễn phí sống bằng quảng cáo.</li>
+</ul>
+<div class="callout key"><div class="icon">🔑</div><div>
+<b>Đừng thêm cho đủ bộ.</b> Trước khi thêm một metric, hãy hỏi: “Nếu số này đổi, mình sẽ <b>làm gì khác đi</b>?” Không trả lời được thì chưa cần. Một bảng theo dõi hằng tuần gọn có thể chỉ gồm: 1 sao Bắc Đẩu, 4–5 chỉ số đầu vào, 2–3 lan can.
+</div></div>
+
+<h2 id="quiz" data-toc="14. Tự kiểm tra"><span class="num">14</span>Tự kiểm tra: bạn làm thám tử</h2>
+<details><summary>Tháng này DAU trung bình 12.000, MAU 60.000. Stickiness bao nhiêu, nghĩa là gì?</summary><p>12.000 ÷ 60.000 = <b>20%</b>. Trung bình mỗi người dùng trong tháng ghé khoảng 6 trên 30 ngày.</p></details>
+<details><summary>MAU tăng mạnh nhưng retention ngày 7 giảm. Bạn nghi điều gì?</summary><p>Đang kéo về nhiều người mới mà không giữ được họ. Tách retention theo <b>nguồn người dùng</b> và theo <b>phiên bản ứng dụng</b> để xem nhóm nào tụt.</p></details>
+<details><summary>Một phim có rất nhiều lượt bắt đầu nhưng completion chỉ 15%. Kết luận phim dở được chưa?</summary><p><b>Chưa.</b> Xem họ bỏ ở phút nào. Bỏ ngay 5 phút đầu có thể do trailer hứa sai hoặc video giật. Kiểm tra cả chất lượng phát, và so với phim cùng thể loại, cùng độ dài.</p></details>
+<details><summary>TTFP giảm từ 3 phút xuống 1 phút. Có chắc là tin vui?</summary><p>Chưa chắc. Có thể những người tìm lâu đã <b>bỏ cuộc</b> nên không còn được tính. Phải xem kèm tỉ lệ người vào có bấm xem.</p></details>
+<details><summary>Đầu tháng có 5.000 người trả tiền, trong tháng 300 người trong số đó huỷ và 400 người mới đăng ký. Churn là bao nhiêu?</summary><p>300 ÷ 5.000 = <b>6%</b>. Người mới không làm churn giảm, dù cuối tháng tổng số vẫn tăng lên 5.100. Đó là lý do phải nhìn riêng churn.</p></details>
+<details><summary>Đội sản phẩm bật tự động phát, watch time tăng 30%. Cần xem thêm gì?</summary><p>Completion, retention, và số lượt phát mà không ai chạm vào thiết bị. Nếu chỉ giờ xem tăng còn retention đứng yên, có thể bạn vừa đo được… số người ngủ quên.</p></details>
+<details><summary>Hãy chọn North Star Metric cho một app học tiếng Anh.</summary><p>Không có một đáp án. Gợi ý: “số người hoàn thành ít nhất 3 bài học mỗi tuần”. Nó gắn với giá trị (học được), đo được sớm và khó thổi phồng hơn “số lần mở app”.</p></details>
+
+<div class="summary">
+<h3>7 điều cần nhớ</h3>
+<ol style="margin:0;padding-left:20px">
+<li>Lượt tải chỉ biết tăng. Hãy hỏi <b>bao nhiêu người đang thật sự dùng</b>.</li>
+<li>Mỗi metric trả lời <b>một câu hỏi</b>. Đọc riêng lẻ rất dễ bị lừa.</li>
+<li>Con số không kèm <b>định nghĩa</b> và <b>khoảng thời gian</b> thì chưa dùng được.</li>
+<li>Trung bình tăng có thể là tin xấu. Xem thêm tổng, trung vị và từng nhóm.</li>
+<li>Churn nhỏ lặp lại mỗi tháng thành lỗ thủng lớn. <b>Vá xô trước khi mở thêm vòi.</b></li>
+<li>Hai chuyện xảy ra cùng lúc chưa phải nguyên nhân. Muốn chắc hơn thì A/B test.</li>
+<li>Chọn một sao Bắc Đẩu gắn với giá trị của người dùng, và luôn có <b>lan can</b> đi kèm.</li>
+</ol>
+</div>
+
+<p>Tuần sau, Cú Đêm đổi lại trang chủ. Trên tường, tấm bảng “1.000.000 lượt tải” được gỡ xuống. Chỗ đó giờ là một con số khiêm tốn hơn nhiều, <b>51.000</b>, và cả văn phòng đang chờ nó nhích lên.</p>
+
+<footer class="page">
+Cú Đêm, các nhân vật, tên phim và toàn bộ số liệu là hư cấu. Định nghĩa metric là kiến thức chung trong ngành, không trích từ một nguồn cụ thể; mỗi công ty có thể định nghĩa khác đôi chút. Soạn ngày 22/12/2026.
+</footer>
+</div></main>
+</div>
+</body>
+</html>

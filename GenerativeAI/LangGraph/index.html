@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="langgraph">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>LangGraph · vẽ đường đi cho agent</title>
+<meta name="description" content="Agent tự do giống taxi không bản đồ: có khi tới, có khi lạc. LangGraph cho bạn vẽ sẵn các trạm và lối rẽ, đồng thời lưu lại vị trí sau mỗi trạm để dừng rồi đi tiếp được.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="langgraph.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>LangGraph</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>LangGraph: vẽ đường đi cho agent, và nhớ nó đang đi tới đâu</h1>
+  <p class="lead">Agent tự do giống taxi không bản đồ: có khi tới, có khi lạc. LangGraph cho bạn vẽ sẵn các trạm và lối rẽ, đồng thời lưu lại vị trí sau mỗi trạm để dừng rồi đi tiếp được.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">📋 Trạng thái chung</span> &nbsp;→&nbsp; <span class="b">🔀 Đi qua các trạm, có rẽ nhánh</span> &nbsp;→&nbsp; <span class="c">💾 Lưu lại sau mỗi bước</span></div>
+  <div class="flow"><span class="box">📥 Bắt đầu</span><span class="arr anim">→</span><span class="box">🏷️ Phân loại</span><span class="arr anim">→</span><span class="box k">🔀 Rẽ nhánh</span><span class="arr anim">→</span><span class="box">🙋 Người duyệt</span><span class="arr anim">→</span><span class="box">📤 Kết thúc</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>LangGraph là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Tiệm chị Mai có việc hoàn tiền. Quy định: dưới 200 nghìn thì hoàn luôn, từ đó trở lên <b>phải có chị Mai ký</b>. Chị dặn Bông rất kỹ. Chín lần Bông nhớ. Lần thứ mười, khách nói gấp quá, Bông thương khách nên hoàn luôn 2 triệu. Lời dặn miệng thì <b>có lúc bị quên</b>.</p><p>Chị Mai đổi cách. Chị vẽ một <b>sơ đồ trên sàn nhà</b>, giống trò chơi cờ tỉ phú. Ô 1: đọc yêu cầu. Ô 2: xem số tiền. Từ ô 2 có hai lối: dưới 200 nghìn đi thẳng tới ô “hoàn tiền”; lối còn lại có <b>cánh cửa khoá</b>, chỉ chị Mai mở được. Giờ Bông có muốn quên cũng không được, vì <b>không có lối nào khác để đi</b>.</p><p>Mỗi yêu cầu có một <b>tờ phiếu</b> đi theo qua từng ô: tên khách, số tiền, đã xem chưa, ai ký. Ai đứng ở ô nào cũng chỉ cần đọc phiếu là biết chuyện.</p><p>Còn một rắc rối: chị Mai có khi 3 tiếng sau mới tới ký, mà giữa chừng tiệm mất điện. Nên sau mỗi ô, có người <b>chụp ảnh tờ phiếu cất vào két</b>. Có điện lại, mở két lấy ảnh mới nhất, biết ngay phiếu này đang đứng trước cánh cửa khoá, chờ chữ ký. Không phải hỏi lại khách từ đầu.</p><p>Sơ đồ trên sàn, tờ phiếu đi theo và két ảnh: đó là ba thứ <b>LangGraph</b> cho bạn.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Sơ đồ trên sàn</b></td><td>Graph (đồ thị)</td><td>Bản vẽ mọi bước và lối đi</td></tr>
+<tr><td><b>Mỗi ô</b></td><td>Node</td><td>Một việc phải làm, viết bằng một hàm</td></tr>
+<tr><td><b>Lối đi giữa hai ô</b></td><td>Edge</td><td>Xong việc này thì sang việc nào</td></tr>
+<tr><td><b>Ngã rẽ theo số tiền</b></td><td>Conditional edge</td><td>Lối đi phụ thuộc điều kiện</td></tr>
+<tr><td><b>Tờ phiếu</b></td><td>State (trạng thái)</td><td>Thông tin đi theo suốt quá trình</td></tr>
+<tr><td><b>Chụp ảnh cất két</b></td><td>Checkpoint</td><td>Lưu lại sau mỗi bước, tắt máy không mất</td></tr>
+<tr><td><b>Cánh cửa khoá chờ chị Mai</b></td><td>Interrupt</td><td>Dừng lại tới khi có người đồng ý</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>Đồ thị (graph)</b></td><td>Các điểm nối với nhau bằng mũi tên. Không phải đồ thị hàm số trong toán</td><td>Bản đồ tuyến xe buýt</td></tr>
+<tr><td><b>State</b></td><td>Tờ phiếu ghi mọi thứ đã biết tới lúc này</td><td><code>số tiền: 2.000.000, đã duyệt: chưa</code></td></tr>
+<tr><td><b>Checkpoint</b></td><td>Điểm lưu, giống lưu game</td><td>Tắt máy, mở lại chơi tiếp</td></tr>
+<tr><td><b>Thread</b></td><td>Một cuộc trò chuyện hay một vụ việc riêng, có mã số</td><td>Phiếu của khách A không lẫn với khách B</td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: LangGraph là gì?</h3><p><b>LangGraph</b> là bộ code giúp bạn vẽ ra <b>đường đi</b> cho AI, thay vì để AI tự quyết hết. Một chương trình LangGraph gồm: tờ phiếu có những mục gì (<b>State</b>), các việc phải làm (<b>Node</b>), và lối đi giữa chúng (<b>Edge</b>).</p><p>Hay nhất là bạn được chọn <b>chỗ nào cho AI quyết, chỗ nào cho code quyết</b>. Đọc xem khách đang bực hay vui: để AI. Trên 200 nghìn phải có người duyệt: để code, vì phép so sánh <code>số tiền &gt; 200.000</code> luôn cho cùng kết quả.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: tờ phiếu thay đổi ra sao?</h3><ol class="steps"><li><b>Bắt đầu:</b> <code>{khách: A, số tiền: 2.000.000}</code>. Lưu ảnh số 1.</li><li><b>Ô “phân loại”</b> (AI đọc tin nhắn): phiếu thêm <code>lý do: áo bị rách</code>. Lưu ảnh số 2.</li><li><b>Ngã rẽ</b> (code): 2.000.000 > 200.000, đi về phía cửa khoá. AI không được hỏi ý kiến ở đây.</li><li><b>Trước cửa khoá:</b> chương trình dừng hẳn, máy đi làm việc khác. Trong két ghi: phiếu này đang chờ duyệt.</li><li><b>Ba tiếng sau chị Mai bấm “Đồng ý”:</b> máy lấy ảnh số 2 ra, phiếu thêm <code>duyệt: chị Mai</code>, đi tiếp tới ô “hoàn tiền”. Xong.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Trong chuyện, người ta đi qua các ô. Thật ra không có ai đi cả: máy chạy hàm của ô này, ghi kết quả vào phiếu, rồi chạy hàm của ô kế. Và bản vẽ có thể có <b>đường quay ngược</b>, ví dụ viết chưa đạt thì về ô “viết lại”.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> LangChain hỏi “agent có những công cụ gì?”. LangGraph hỏi “<b>việc này đi qua những bước nào, và dừng ở đâu để chờ?</b>”.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Khách xin hoàn tiền 2 triệu. Quy định: dưới 200 nghìn tự hoàn, trên mức đó <b>phải có quản lý duyệt</b>. Quản lý có khi 3 tiếng sau mới bấm. Agent phải dừng lại, chờ, rồi làm tiếp mà không quên gì.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có LangGraph</th></tr>
+<tr><td><b>Thứ tự các bước</b></td><td>Dặn trong prompt, AI có lúc bỏ qua</td><td>Mũi tên quy định, không bỏ qua được</td></tr>
+<tr><td><b>Chờ người duyệt</b></td><td>Giữ chương trình chạy, hoặc tự lưu tạm</td><td>Dừng tại node, có duyệt thì đi tiếp</td></tr>
+<tr><td><b>Máy khởi động lại</b></td><td>Mất hết, làm lại từ đầu</td><td>Đọc điểm lưu, chạy tiếp</td></tr>
+<tr><td><b>Quay lại làm lại một bước</b></td><td>Tự viết <code>while</code> lồng nhau</td><td>Vẽ mũi tên quay ngược</td></tr>
+<tr><td><b>Tìm lỗi</b></td><td>Không rõ AI đang ở bước nào</td><td>Xem được trạng thái sau từng bước</td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Luồng nằm lẫn trong một đống <code>if/else</code>, <code>while</code> và lời dặn bằng chữ. Thêm một bước duyệt là phải sửa nhiều chỗ. Đáng lo nhất: AI có thể <b>bỏ qua bước duyệt</b>, vì lời dặn trong prompt chỉ là lời dặn.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Khách xin hoàn 2 triệu. Để ý lúc máy khởi động lại trong khi chờ quản lý.</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì việc thật trong công ty có <b>quy trình</b>: bước nào bắt buộc, ai được duyệt, sai thì quay lại đâu. LangGraph để phần <b>cần chắc chắn</b> cho code quyết, phần <b>cần linh hoạt</b> cho AI quyết.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>Cùng tầng với các framework viết agent, nhưng ở mức <b>thấp hơn</b> LangChain: agent của <a href="../LangChain/">LangChain</a> chạy trên nó. Nó cần một database để lưu checkpoint khi chạy thật.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>State ban đầu</b></td><td><code>{"khach": "A", "so_tien": 2000000}</code></td></tr>
+<tr><td><b>thread_id</b></td><td>Mã cuộc hội thoại, để biết nạp lại state nào</td></tr>
+<tr><td><b>Tín hiệu tiếp tục</b></td><td>Quản lý bấm “Duyệt”</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>State cuối</b></td><td><code>{"trang_thai": "đã hoàn", "nguoi_duyet": "B"}</code></td></tr>
+<tr><td><b>Từng bước chạy (stream)</b></td><td>Hiện dần cho người dùng xem</td></tr>
+<tr><td><b>Lịch sử checkpoint</b></td><td>Xem lại state sau mỗi bước</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>📋 State</b></td><td>Tờ giấy chung của cả luồng</td><td>Tin nhắn, số tiền, kết quả duyệt</td><td>Các bước không biết nhau đã làm gì</td></tr>
+<tr><td><b>🟦 Node</b></td><td>Một bước việc</td><td><code>phan_loai</code>, <code>hoan_tien</code></td><td>Không có việc để làm</td></tr>
+<tr><td><b>➡️ Edge</b></td><td>Bước nào đi sau bước nào</td><td>Trên 200k → duyệt</td><td>AI tự chọn đường</td></tr>
+<tr><td><b>💾 Checkpointer</b></td><td>Lưu state sau mỗi bước</td><td>PostgreSQL</td><td>Tắt máy là mất</td></tr>
+<tr><td><b>🗃️ Store</b></td><td>Trí nhớ dùng chung giữa nhiều cuộc hội thoại</td><td>“Khách này thích giao buổi tối”</td><td>Mỗi cuộc hội thoại quên cuộc trước</td></tr>
+<tr><td><b>✋ Interrupt</b></td><td>Dừng chờ người</td><td>Duyệt hoàn tiền</td><td>Không có chốt kiểm soát</td></tr>
+<tr><td><b>📡 Streaming</b></td><td>Đẩy kết quả dần</td><td>Chữ hiện từ từ</td><td>Người dùng nhìn màn hình trống</td></tr>
+</table></div>
+<div class="callout warn"><div class="icon">🧠</div><div><p><b>Cẩn thận khi chạy lại:</b> lúc đi tiếp sau khi dừng, node đang dở có thể <b>chạy lại từ đầu node</b>. Việc có hậu quả như hoàn tiền nên đặt ở node riêng, và có mã chống làm hai lần.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b>LLM</b></td><td>Gọi từ trong node</td><td>Prompt, câu trả lời</td></tr>
+<tr><td><b><a href="../LangChain/">LangChain</a></b></td><td>Nằm bên trên</td><td>Agent dựng sẵn, có thể đặt làm một node</td></tr>
+<tr><td><b>PostgreSQL</b></td><td>Lưu trữ</td><td>Checkpoint của từng thread</td></tr>
+<tr><td><b>Người duyệt</b></td><td>Qua giao diện của bạn</td><td>Duyệt hoặc từ chối</td></tr>
+<tr><td><b><a href="../LangSmith/">LangSmith</a>, <a href="../Langfuse/">Langfuse</a></b></td><td>Gửi nhật ký</td><td>Đường đi qua các node</td></tr>
+<tr><td><b><a href="../Temporal/">Temporal</a></b></td><td>Có thể dùng chung</td><td>Temporal lo quy trình lớn, LangGraph lo phần suy luận của AI</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># pip install langgraph</span>
+<span class="k">from</span> typing <span class="k">import</span> TypedDict
+<span class="k">from</span> langgraph.graph <span class="k">import</span> StateGraph, START, END
+<span class="k">from</span> langgraph.checkpoint.memory <span class="k">import</span> InMemorySaver
+<span class="k">from</span> langgraph.types <span class="k">import</span> Command, interrupt
+
+<span class="k">class</span> DonHoan(TypedDict):
+    so_tien: int
+    ket_qua: str
+
+<span class="k">def</span> cho_duyet(state: DonHoan):
+    tra_loi = interrupt(f<span class="s">"Duyệt hoàn {state['so_tien']}đ?"</span>)   <span class="c"># dừng ở đây, chờ người</span>
+    <span class="k">return</span> {<span class="s">"ket_qua"</span>: <span class="s">"đã hoàn"</span> <span class="k">if</span> tra_loi == <span class="s">"ok"</span> <span class="k">else</span> <span class="s">"từ chối"</span>}
+
+<span class="k">def</span> tu_hoan(state: DonHoan):
+    <span class="k">return</span> {<span class="s">"ket_qua"</span>: <span class="s">"đã hoàn tự động"</span>}
+
+<span class="k">def</span> chon_duong(state: DonHoan):
+    <span class="k">return</span> <span class="s">"cho_duyet"</span> <span class="k">if</span> state[<span class="s">"so_tien"</span>] &gt; 200_000 <span class="k">else</span> <span class="s">"tu_hoan"</span>
+
+g = StateGraph(DonHoan)
+g.add_node(cho_duyet)
+g.add_node(tu_hoan)
+g.add_conditional_edges(START, chon_duong, [<span class="s">"cho_duyet"</span>, <span class="s">"tu_hoan"</span>])
+g.add_edge(<span class="s">"cho_duyet"</span>, END)
+g.add_edge(<span class="s">"tu_hoan"</span>, END)
+app = g.compile(checkpointer=InMemorySaver())        <span class="c"># chạy thật thì dùng PostgreSQL</span>
+
+cfg = {<span class="s">"configurable"</span>: {<span class="s">"thread_id"</span>: <span class="s">"khach-A-01"</span>}}
+app.invoke({<span class="s">"so_tien"</span>: 2_000_000}, cfg)              <span class="c"># dừng lại chờ duyệt</span>
+<span class="k">print</span>(app.invoke(Command(resume=<span class="s">"ok"</span>), cfg))         <span class="c"># quản lý duyệt, đi tiếp</span></pre>
+<p>Ví dụ này không gọi AI, để bạn thấy riêng phần <b>điều khiển luồng</b>. <code>InMemorySaver</code> chỉ để thử: tắt chương trình là mất. Cùng <code>thread_id</code> thì đồ thị mới biết phải đi tiếp cuộc nào.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>LangChain</b></td><td>Agent chạy trên LangGraph</td><td>Vòng lặp chuẩn là đủ, không cần tự vẽ</td></tr>
+<tr><td><b>Microsoft Agent Framework</b></td><td>Có workflow dạng đồ thị</td><td>Đội dùng hệ sinh thái Microsoft, .NET</td></tr>
+<tr><td><b>LlamaIndex Workflows</b></td><td>Cũng chia bước</td><td>Luồng xoay quanh tài liệu</td></tr>
+<tr><td><b>Temporal</b></td><td>Cũng chạy tiếp sau sự cố</td><td>Quy trình nghiệp vụ nói chung, nhiều hệ thống, chạy hàng tháng</td></tr>
+<tr><td><b>Dify, n8n</b></td><td>Cũng vẽ luồng</td><td>Vẽ bằng chuột, ít code</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Bước bắt buộc là bắt buộc, không phụ thuộc AI</li><li>Dừng và đi tiếp được, có người duyệt</li><li>Dễ lần lỗi theo từng bước</li><li>Mã nguồn mở, giấy phép MIT</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Phải học cách nghĩ theo đồ thị</li><li>Code dài hơn agent dựng sẵn</li><li>State thiết kế kém thì rối</li><li>Chạy thật cần nuôi thêm database</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">💸</div><b>Hoàn tiền có duyệt</b><span class="muted">Dưới ngưỡng tự làm, trên ngưỡng chờ người</span></div>
+<div class="card"><div class="ic">🧪</div><b>Viết rồi tự soát</b><span class="muted">Viết nháp → chấm → chưa đạt thì viết lại</span></div>
+<div class="card"><div class="ic">🎫</div><b>Phân luồng hỗ trợ</b><span class="muted">Kỹ thuật, thanh toán, khiếu nại đi nhánh riêng</span></div>
+<div class="card"><div class="ic">🔬</div><b>Nghiên cứu nhiều bước</b><span class="muted">Lập kế hoạch → tìm → tổng hợp</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Hỏi đáp một lượt</td><td>❌ <b>Chưa cần</b></td></tr>
+<tr><td>Agent vài công cụ, không có bước bắt buộc</td><td>⚠️ LangChain <code>create_agent</code> là đủ</td></tr>
+<tr><td>Có bước duyệt, rẽ nhánh, quay lại</td><td>✅ <b>Hợp</b></td></tr>
+<tr><td>Quy trình nhiều ngày, qua nhiều hệ thống, AI chỉ là một bước</td><td>⚠️ Xem <a href="../Temporal/">Temporal</a></td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>State dùng để làm gì?</summary><p>Là tờ giấy chung: node nào cũng đọc và ghi vào, nhờ vậy các bước biết nhau đã làm gì.</p></details>
+<details><summary>Vì sao quy định “phải duyệt” nên đặt ở edge chứ không ở prompt?</summary><p>Prompt là lời dặn, AI có thể bỏ qua. Edge là code, <b>luôn</b> chạy đúng.</p></details>
+<details><summary><code>thread_id</code> để làm gì?</summary><p>Để tìm đúng điểm lưu của cuộc hội thoại đó và đi tiếp.</p></details>
+<details><summary>Dùng <code>InMemorySaver</code> khi chạy thật được không?</summary><p>Không nên. Nó lưu trong RAM, chương trình khởi động lại là mất.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>LangGraph = <b>bàn cờ + điểm lưu</b> cho agent.</li><li>Ba từ khoá: <b>State</b> (tờ giấy), <b>Node</b> (việc), <b>Edge</b> (đường đi).</li><li><b>Checkpointer</b> giúp dừng, chờ người, và sống sót khi máy khởi động lại.</li><li>Luật bắt buộc đặt ở <b>code</b>, đừng chỉ đặt ở prompt.</li><li>Luồng đơn giản thì dùng agent dựng sẵn của LangChain.</li></ol></div>
+<div class="nav2"><a href="../LangChain/">← LangChain</a><a href="../LlamaIndex/">LlamaIndex →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://docs.langchain.com/oss/python/langgraph/overview">LangGraph overview</a> ·
+<a href="https://docs.langchain.com/oss/python/langgraph/persistence">Persistence</a> ·
+<a href="https://github.com/langchain-ai/langgraph">Giấy phép</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="n8n">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>n8n · tự động hoá nối mọi ứng dụng</title>
+<meta name="description" content="Có email khiếu nại thì đọc, tạo ticket, báo Slack, ghi vào Google Sheets. Mỗi ngày làm 50 lần bằng tay. n8n nối các ứng dụng lại để việc đó tự chạy, và cho AI làm bước cần đọc hiểu.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="n8n.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>n8n</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>n8n: dây chuyền tự động nối mọi ứng dụng, có thêm bộ não AI</h1>
+  <p class="lead">Có email khiếu nại thì đọc, tạo ticket, báo Slack, ghi vào Google Sheets. Mỗi ngày làm 50 lần bằng tay. n8n nối các ứng dụng lại để việc đó tự chạy, và cho AI làm bước cần đọc hiểu.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">⚡ Có chuyện xảy ra</span> &nbsp;→&nbsp; <span class="b">🔗 n8n chạy từng bước</span> &nbsp;→&nbsp; <span class="c">✅ Việc xong, không cần tay người</span></div>
+  <div class="flow"><span class="box">📧 Email tới</span><span class="arr anim">→</span><span class="box k">🔗 n8n</span><span class="arr anim">→</span><span class="box">🧠 AI phân loại</span><span class="arr anim">→</span><span class="box">🎫 Tạo ticket</span><span class="arr anim">→</span><span class="box">💬 Báo Slack</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>n8n là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Mỗi sáng, bạn Tí ở tiệm làm đúng một việc suốt 2 tiếng: mở email, đọc xem khách khiếu nại hay hỏi size, chép vào bảng tính, rồi nhắn đúng người xử lý. 50 email, 50 lần y như nhau. Hôm nào Tí ốm thì không ai làm.</p><p>Bạn đã xem trò <b>domino</b> chưa? Xếp các quân thành hàng, đẩy quân đầu, cả hàng tự đổ. Điều hay là: công xếp chỉ bỏ ra <b>một lần</b>, sau đó chỉ cần một cú chạm.</p><p><b>n8n là cái bàn xếp domino cho công việc trên máy tính.</b> Tí kéo quân đầu: “<i>khi có email mới</i>”. Quân thứ hai: “<i>nhờ AI đọc: đây là khiếu nại hay hỏi size?</i>”. Quân thứ ba là một <b>ngã rẽ</b>: khiếu nại đổ sang trái, hỏi size đổ sang phải. Bên trái: “<i>tạo phiếu xử lý</i>”, rồi “<i>nhắn vào nhóm Kho</i>”. Xếp xong một buổi chiều. Từ đó email tới là cả hàng tự đổ, kể cả lúc 3 giờ sáng.</p><p>Trước khi có AI, bàn domino này đã có rồi, nhưng nó <b>không đọc hiểu được</b>. Nó chỉ làm được luật cứng kiểu “email có chữ <i>khiếu nại</i> thì…”. Khách viết “áo gì mà mặc một lần đã rách” thì nó chịu, vì không có chữ “khiếu nại” nào. Giờ có thêm quân “nhờ AI đọc”, bàn domino hiểu được cả câu đó.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Cả hàng domino</b></td><td>Workflow</td><td>Chuỗi việc tự động</td></tr>
+<tr><td><b>Cú chạm vào quân đầu</b></td><td>Trigger</td><td>Chuyện khởi động cả chuỗi: email tới, tới 8 giờ sáng</td></tr>
+<tr><td><b>Mỗi quân</b></td><td>Node</td><td>Một việc: đọc email, gửi tin, ghi bảng</td></tr>
+<tr><td><b>Ngã rẽ</b></td><td>Node IF</td><td>Nếu đúng thì đi lối này, sai thì lối kia</td></tr>
+<tr><td><b>Quân “nhờ AI đọc”</b></td><td>Node AI</td><td>Bước cần đọc hiểu</td></tr>
+<tr><td><b>Chùm chìa khoá mở email, bảng tính</b></td><td>Credentials</td><td>Quyền vào từng ứng dụng</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>Tự động hoá</b></td><td>Để máy làm thay những việc lặp lại</td><td>Khỏi chép tay 50 email</td></tr>
+<tr><td><b>Webhook</b></td><td>Địa chỉ để ứng dụng khác báo tin tới, như chuông cửa</td><td>Web shop “bấm chuông” khi có đơn mới</td></tr>
+<tr><td><b>API</b></td><td>Cửa để phần mềm này gọi phần mềm kia</td><td>n8n nhờ Slack gửi tin nhắn</td></tr>
+<tr><td><b>Dữ liệu JSON</b></td><td>Phiếu ghi thông tin theo mẫu mà các node chuyền cho nhau</td><td><code>{"loại": "khiếu nại", "gấp": true}</code></td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: n8n là gì?</h3><p><b>n8n</b> là phần mềm <b>nối các ứng dụng lại với nhau</b> để công việc tự chạy. Bạn vẽ bằng chuột, chỗ nào khó thì chèn thêm chút code. Có thể cài trên máy chủ của mình hoặc dùng bản trên mạng.</p><p>Khác với <a href="../Dify/">Dify</a> ở chỗ nào? Dify trả lời câu “<b>làm sao có một chatbot?</b>”. n8n trả lời câu “<b>khi chuyện này xảy ra, làm sao để những chuyện kia tự xảy ra theo?</b>”. Trong n8n, AI chỉ là một quân domino trong hàng.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: tờ phiếu được chuyền qua các quân</h3><ol class="steps"><li><b>Trigger:</b> email mới. Phiếu: <code>{người gửi: A, nội dung: "áo mặc một lần đã rách"}</code>.</li><li><b>Node AI</b> đọc và ghi thêm vào phiếu: <code>{loại: khiếu nại, gấp: có, tóm tắt: áo rách sau 1 lần mặc}</code>.</li><li><b>Node IF</b> xem ô <code>loại</code>: đúng là khiếu nại, đi lối trái.</li><li><b>Node tạo phiếu xử lý</b> lấy ô <code>tóm tắt</code> làm tiêu đề, nhận về mã phiếu 88.</li><li><b>Node nhắn tin</b> gửi vào nhóm Kho: “Phiếu 88, gấp: áo rách sau 1 lần mặc”. Tí chỉ còn việc xem lại, không phải chép tay.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Domino đổ sai thì bạn thấy ngay. Workflow chạy ngầm, <b>hỏng mà không ai biết</b> nếu bạn không cài báo lỗi. Và AI có lúc đọc nhầm, nên việc quan trọng như hoàn tiền phải để người bấm đồng ý.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> n8n trả lời câu “<b>khi X xảy ra thì tự làm Y, rồi Z</b>”.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Cửa hàng nhận 50 email mỗi ngày: khiếu nại, hỏi size, quảng cáo. Một bạn nhân viên đọc từng cái, chép vào bảng, nhắn đúng người. Chán, chậm, và có hôm sót.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có n8n</th></tr>
+<tr><td><b>Chuyển dữ liệu giữa ứng dụng</b></td><td>Chép dán</td><td>Node tự chuyển</td></tr>
+<tr><td><b>Đọc hiểu email</b></td><td>Người đọc</td><td>Node AI phân loại</td></tr>
+<tr><td><b>Nối API mới</b></td><td>Viết code, lo đăng nhập</td><td>Node có sẵn, hoặc node HTTP</td></tr>
+<tr><td><b>Chạy theo giờ</b></td><td>Đặt chuông nhắc</td><td>Trigger theo lịch</td></tr>
+<tr><td><b>Bị lỗi giữa chừng</b></td><td>Không ai biết</td><td>Có lịch sử chạy, có luồng báo lỗi</td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Hoặc con người làm cầu nối giữa các phần mềm, hoặc lập trình viên viết hàng chục script nhỏ, mỗi script nằm một nơi, người viết nghỉ việc là không ai dám động vào.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Một email khiếu nại vừa tới.</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì AI chỉ có ích khi <b>kết quả của nó đi tới đúng chỗ</b>. LLM phân loại giỏi mà không ai tạo ticket thì cũng vô nghĩa. n8n là phần tay chân nối AI vào công việc hằng ngày.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>Tầng kéo thả, gần nghiệp vụ. Nó đứng <b>giữa các ứng dụng</b> của công ty, và gọi xuống model hoặc <a href="../AI_Gateway/">AI Gateway</a> khi cần AI.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Sự kiện khởi động</b></td><td>Email mới, webhook <span class="muted small">(một địa chỉ để ứng dụng khác báo tin tới)</span>, tới giờ hẹn</td></tr>
+<tr><td><b>Dữ liệu</b></td><td>JSON: người gửi, nội dung</td></tr>
+<tr><td><b>Credentials</b></td><td>Quyền vào Gmail, Slack</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Hành động ở ứng dụng khác</b></td><td>Ticket mới, tin nhắn Slack</td></tr>
+<tr><td><b>Dữ liệu đã xử lý</b></td><td>Dòng mới trong bảng</td></tr>
+<tr><td><b>Lịch sử chạy</b></td><td>Bước nào chạy, dữ liệu gì</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>⚡ Trigger</b></td><td>Khởi động workflow</td><td>Email mới, 8 giờ sáng mỗi ngày</td><td>Phải bấm tay</td></tr>
+<tr><td><b>🟦 Node</b></td><td>Một việc</td><td>Gửi Slack, gọi API</td><td>Không có gì để nối</td></tr>
+<tr><td><b>🔀 Logic</b></td><td>Rẽ nhánh, lặp, gộp</td><td>IF, Loop</td><td>Mọi thứ đi một đường</td></tr>
+<tr><td><b>🧠 Node AI</b></td><td>LLM, agent, memory, vector DB</td><td>AI Agent có công cụ là các node khác</td><td>Không đọc hiểu được chữ</td></tr>
+<tr><td><b>🔑 Credentials</b></td><td>Giữ quyền đăng nhập</td><td>Token Slack</td><td>Khoá nằm rải rác</td></tr>
+<tr><td><b>🗄️ Database</b></td><td>Lưu workflow, lịch sử</td><td>SQLite để thử, PostgreSQL chạy thật</td><td>Mất hết khi khởi động lại</td></tr>
+<tr><td><b>👷 Queue mode</b></td><td>Nhiều worker chia việc qua Redis</td><td>Cao điểm nghìn lượt</td><td>Một máy làm không kịp</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b>Gmail, Slack, Sheets, CRM</b></td><td>Đọc, ghi</td><td>Dữ liệu qua API của từng ứng dụng</td></tr>
+<tr><td><b>LLM, <a href="../LiteLLM/">LiteLLM</a></b></td><td>Gọi</td><td>Email → loại, tóm tắt</td></tr>
+<tr><td><b><a href="../RAG_System/">RAG</a> / vector DB</b></td><td>Gọi</td><td>Tìm tài liệu liên quan</td></tr>
+<tr><td><b><a href="../Dify/">Dify</a></b></td><td>Gọi API</td><td>Nhờ chatbot Dify trả lời</td></tr>
+<tr><td><b>Hệ thống nội bộ</b></td><td>HTTP, webhook</td><td>Tạo đơn, cập nhật trạng thái</td></tr>
+<tr><td><b>Người duyệt</b></td><td>Chờ xác nhận</td><td>Bấm “Đồng ý” rồi chạy tiếp</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># Cách cài được tài liệu hướng dẫn: tạo ./n8n/compose.yml rồi chạy n8n bằng Docker</span>
+<span class="c"># Nên mở https://get.n8n.io xem nội dung script trước khi chạy</span>
+curl -fsSL https://get.n8n.io | sh        <span class="c"># xong thì mở http://localhost:5678</span>
+
+docker compose -f ./n8n/compose.yml down  <span class="c"># tắt</span>
+docker compose -f ./n8n/compose.yml up -d <span class="c"># bật lại</span>
+
+<span class="c"># Báo tin vào một workflow có node Webhook (đường dẫn do bạn đặt)</span>
+curl -X POST http://localhost:<span class="n">5678</span>/webhook/khieu-nai \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -d <span class="s">'{"khach": "A", "noi_dung": "Áo bị rách"}'</span></pre>
+<p>Từ bản 3.0, n8n <b>chỉ phát hành qua Docker</b>, nên hướng dẫn cũ dùng <code>npx n8n</code> không còn đúng cho bản cài mới. Bản cài nhanh dùng SQLite, hợp để học; chạy thật nên dùng PostgreSQL. Webhook công khai phải bật xác thực.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>Zapier</b></td><td>Cũng nối ứng dụng</td><td>Dễ nhất, chỉ có bản đám mây</td></tr>
+<tr><td><b>Make</b></td><td>Cũng kéo thả</td><td>Đám mây, giao diện trực quan</td></tr>
+<tr><td><b>Dify</b></td><td>Cũng kéo thả, có AI</td><td>Trọng tâm là chatbot và RAG</td></tr>
+<tr><td><b>Temporal</b></td><td>Cũng chạy quy trình</td><td>Viết bằng code, cho việc quan trọng, chạy dài</td></tr>
+<tr><td><b>Airflow</b></td><td>Cũng chạy theo lịch</td><td>Dây chuyền dữ liệu của đội data</td></tr>
+<tr><td><b>Power Automate</b></td><td>Cũng tự động hoá</td><td>Công ty dùng Microsoft 365</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Rất nhiều ứng dụng nối sẵn</li><li>Tự cài được, dữ liệu ở trong nhà</li><li>Vừa kéo thả, vừa chèn code khi cần</li><li>Thêm AI vào quy trình có sẵn rất nhanh</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Workflow lớn trông như mì sợi</li><li>Khó kiểm thử, so phiên bản như code</li><li>Giữ rất nhiều quyền đăng nhập, lộ là nguy hiểm</li><li>Không phải mã nguồn mở theo nghĩa chuẩn (gọi là <b>fair-code</b>)</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">📧</div><b>Phân loại email</b><span class="muted">AI đọc, tạo ticket, báo nhóm</span></div>
+<div class="card"><div class="ic">📅</div><b>Báo cáo mỗi sáng</b><span class="muted">Lấy số liệu, AI tóm tắt, gửi Slack</span></div>
+<div class="card"><div class="ic">🧾</div><b>Xử lý hoá đơn</b><span class="muted">Đọc file, ghi vào bảng</span></div>
+<div class="card"><div class="ic">👋</div><b>Đón nhân viên mới</b><span class="muted">Tạo tài khoản, gửi lời chào</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Nối nhiều ứng dụng, có AI ở vài bước</td><td>✅ <b>Rất hợp</b></td></tr>
+<tr><td>Dùng nội bộ trong công ty</td><td>✅ Giấy phép cho phép</td></tr>
+<tr><td>Bán n8n cho khách tự tạo workflow</td><td>⚠️ Cần thoả thuận thương mại riêng</td></tr>
+<tr><td>Xử lý tiền, không được chạy sót hay chạy hai lần</td><td>⚠️ Xem <a href="../Temporal/">Temporal</a></td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>Trigger là gì?</summary><p>Node khởi động workflow: email tới, webhook được gọi, hoặc tới giờ.</p></details>
+<details><summary>n8n và Dify chọn cái nào?</summary><p>Nối nhiều phần mềm: <b>n8n</b>. Làm chatbot, hỏi đáp tài liệu: <b>Dify</b>. Dùng chung cũng được.</p></details>
+<details><summary>Vì sao n8n cần được bảo vệ kỹ?</summary><p>Nó giữ quyền vào Gmail, Slack, CRM… Ai chiếm được n8n là chiếm được tất cả.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>n8n = <b>dãy domino</b> nối các ứng dụng.</li><li><b>Trigger → Node → Node</b>, dữ liệu chảy qua dây.</li><li>AI là <b>một node</b>, làm bước đọc hiểu.</li><li>Từ bản 3.0 chỉ cài qua Docker.</li><li>Fair-code: dùng nội bộ thoải mái, <b>bán lại</b> thì phải hỏi.</li></ol></div>
+<div class="nav2"><a href="../Dify/">← Dify</a><a href="../Temporal/">Temporal →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://docs.n8n.io/">n8n docs</a> ·
+<a href="https://docs.n8n.io/advanced-ai/">Tính năng AI</a> ·
+<a href="https://docs.n8n.io/deploy/host-n8n/install-options/one-line-setup.md">Cài nhanh</a> ·
+<a href="https://docs.n8n.io/hosting/scaling/queue-mode/">Queue mode</a> ·
+<a href="https://docs.n8n.io/n8n-community-license/">Giấy phép</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

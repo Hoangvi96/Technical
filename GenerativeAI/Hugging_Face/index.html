@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="huggingface">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Hugging Face · kho chung của các model AI mở</title>
+<meta name="description" content="Muốn có một model đọc cảm xúc tiếng Việt, bạn không cần tự huấn luyện từ số 0. Rất có thể ai đó đã làm và đặt lên Hugging Face. Bạn tải về dùng, hoặc gọi qua mạng.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="huggingface.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>Hugging Face</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>Hugging Face: chợ và kho chung của các model AI mở</h1>
+  <p class="lead">Muốn có một model đọc cảm xúc tiếng Việt, bạn không cần tự huấn luyện từ số 0. Rất có thể ai đó đã làm và đặt lên Hugging Face. Bạn tải về dùng, hoặc gọi qua mạng.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">🔍 Tìm model trên Hub</span> &nbsp;→&nbsp; <span class="b">⬇️ Tải về hoặc gọi API</span> &nbsp;→&nbsp; <span class="c">🚀 Dùng, hoặc dạy thêm</span></div>
+  <div class="flow"><span class="box">👩‍🔬 Người làm model</span><span class="arr anim">→</span><span class="box k">🤗 Hub</span><span class="arr anim">→</span><span class="box">📚 Thư viện Transformers</span><span class="arr anim">→</span><span class="box">💻 Máy của bạn</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>Hugging Face là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Tiệm chị Mai mỗi ngày nhận hàng nghìn đánh giá. Chị muốn biết cái nào <b>khen</b>, cái nào <b>chê</b>. Có thể nhờ Bông đọc, nhưng Bông tính tiền theo chữ. Nhờ một giáo sư đại học ngồi đếm khen chê cả ngày thì vừa phí vừa đắt.</p><p>Việc này chỉ cần một bạn <b>chuyên đúng một nghề</b>: đọc và nói “khen” hoặc “chê”. Bạn ấy không biết làm thơ, không biết giải toán, nhưng làm việc này nhanh và rẻ. Tìm bạn ấy ở đâu? Tự đào tạo một người từ số 0 thì mất rất nhiều thời gian và dữ liệu.</p><p>May mà có một <b>cái chợ khổng lồ</b>. Người ở khắp thế giới đào tạo xong các “bạn chuyên một nghề” thì mang tới đó, phần lớn cho dùng miễn phí. Có bạn chuyên khen chê, có bạn chuyên nghe giọng nói ghi thành chữ, có bạn chuyên nhìn ảnh. Mỗi bạn đeo một <b>tấm thẻ</b>: ai đào tạo, giỏi gì, dở gì, <b>có được dùng để kinh doanh không</b>.</p><p>Chị Mai chọn một bạn, <b>đưa về làm ngay tại tiệm</b>. Từ đó đánh giá của khách không phải gửi đi đâu, và không trả tiền theo từng chữ nữa. Đổi lại chị phải lo chỗ ngồi, tiền điện, và tự xử lý khi bạn ấy trục trặc.</p><p>Cái chợ đó là <b>Hugging Face</b>.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Bạn chuyên một nghề</b></td><td>Model</td><td>Bộ não AI đã huấn luyện cho một loại việc</td></tr>
+<tr><td><b>Cái chợ</b></td><td>Hugging Face Hub</td><td>Trang web chứa hàng triệu model</td></tr>
+<tr><td><b>Tấm thẻ đeo cổ</b></td><td>Model card</td><td>Mô tả, giới hạn, giấy phép</td></tr>
+<tr><td><b>Cách làm quen chung với mọi bạn</b></td><td>Thư viện Transformers</td><td>Một kiểu code để chạy nhiều model khác nhau</td></tr>
+<tr><td><b>Đưa về làm tại tiệm</b></td><td>Tải model về máy mình</td><td>Dữ liệu không ra ngoài, nhưng phải tự lo máy</td></tr>
+<tr><td><b>Thuê theo giờ, không cần đưa về</b></td><td>Inference Providers</td><td>Gọi model qua mạng, trả tiền theo mức dùng</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>Model</b></td><td>File chứa rất nhiều con số đã được “học”, giúp máy làm một loại việc</td><td>Model phân loại khen, chê</td></tr>
+<tr><td><b>Huấn luyện</b></td><td>Cho máy xem thật nhiều ví dụ có đáp án để nó tự chỉnh các con số</td><td>10.000 câu đã ghi sẵn khen hay chê</td></tr>
+<tr><td><b>GPU</b></td><td>Con chip tính rất nhanh, vốn làm cho game, nay dùng nhiều cho AI</td><td>Model lớn thường cần GPU</td></tr>
+<tr><td><b>Dataset</b></td><td>Bộ dữ liệu, giống tập đề kèm đáp án</td><td>Các đánh giá đã gắn nhãn</td></tr>
+<tr><td><b>Giấy phép</b></td><td>Luật cho biết bạn được làm gì với model</td><td>Có loại cấm dùng để kinh doanh</td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: Hugging Face là gì?</h3><p><b>Hugging Face</b> là một công ty, và là tên trang web nơi mọi người <b>chia sẻ model AI và dữ liệu</b>. Bạn có thể coi nó như YouTube, nhưng thứ người ta đăng lên là model chứ không phải video.</p><p>Ngoài trang web, họ làm các bộ code miễn phí. Nổi tiếng nhất là <b>Transformers</b>: thay vì mỗi model một cách dùng, bạn chỉ cần học <b>một cách</b> rồi đổi tên model.</p><p>Có hai kiểu dùng AI cần phân biệt. Kiểu thứ nhất là gọi dịch vụ như ChatGPT: bạn <b>không có</b> model trong tay. Kiểu thứ hai là tải model về: bạn <b>có file thật</b> trên máy, chạy được cả khi không có mạng.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: model khen chê làm gì với một câu?</h3><ol class="steps"><li><b>Đưa vào:</b> “Áo đẹp, giao nhanh”.</li><li><b>Cắt thành mẩu và đổi ra số</b>, vì máy chỉ tính được với số: chẳng hạn <code>[812, 95, 7, 340, 128]</code>.</li><li><b>Tính:</b> dãy số đi qua rất nhiều phép nhân và cộng với các con số model đã học được.</li><li><b>Kết quả:</b> <code>khen: 0,97 · chê: 0,03</code>. Nghĩa là máy nghiêng 97% về phía khen.</li><li><b>Chương trình của bạn</b> đếm: hôm nay 820 khen, 180 chê, rồi mở các câu chê ra đọc trước.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Ở chợ thật, người bán chịu trách nhiệm về món hàng. Trên Hugging Face, <b>gần như ai cũng đăng được</b>, nên có model dở, có file nguy hiểm. Hãy chọn tổ chức có tiếng, đọc thẻ, và thử trên dữ liệu của chính mình.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> OpenAI, Claude là <b>quán ăn</b>: gọi món, không vào bếp. Hugging Face là <b>siêu thị nguyên liệu</b>: rẻ và tuỳ biến hơn, nhưng bạn phải biết nấu.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Cửa hàng có 10.000 đánh giá mỗi ngày, muốn biết cái nào khen, cái nào chê. Gửi hết cho một LLM lớn thì được, nhưng tốn tiền và dữ liệu đi ra ngoài. Việc này chỉ cần một model nhỏ chuyên phân loại.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có Hugging Face</th></tr>
+<tr><td><b>Tìm model phù hợp</b></td><td>Lục bài báo, trang cá nhân của từng nhóm</td><td>Lọc theo việc, ngôn ngữ, giấy phép</td></tr>
+<tr><td><b>Chạy thử</b></td><td>Mỗi model một kiểu cài đặt</td><td>Cùng một cách gọi <code>pipeline(...)</code></td></tr>
+<tr><td><b>Dữ liệu riêng tư</b></td><td>Phải gửi ra dịch vụ ngoài</td><td>Tải model về chạy trên máy mình</td></tr>
+<tr><td><b>Dạy thêm cho hợp việc</b></td><td>Viết code huấn luyện từ đầu</td><td>Có Trainer và model nền sẵn</td></tr>
+<tr><td><b>Chia sẻ trong đội</b></td><td>Gửi file qua ổ chung</td><td>Kho có phiên bản như Git</td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Muốn dùng model mở, bạn phải tự tìm từng nơi, tự đọc code của từng nhóm nghiên cứu, tự lo tải và phiên bản. Nhiều đội sẽ bỏ cuộc và chỉ dùng API trả phí, kể cả với việc nhỏ.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Phân loại đánh giá của khách: khen hay chê?</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì không phải việc nào cũng cần model lớn nhất. Hệ thống AI thường cần thêm <b>nhiều model nhỏ</b>: tạo embedding cho RAG, xếp hạng lại, phân loại, nhận giọng nói. Phần lớn có bản mở trên Hub.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>Ở <b>tầng model</b>, cạnh các API trả phí. Ứng dụng của bạn có thể gọi model mở qua <a href="../AI_Gateway/">AI Gateway</a> giống như gọi OpenAI, nếu model được chạy bằng một máy chủ có API kiểu OpenAI, ví dụ vLLM.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Dữ liệu theo từng việc</b></td><td>Chữ, ảnh, âm thanh</td></tr>
+<tr><td><b>Tên model</b></td><td><code>ten-to-chuc/ten-model</code></td></tr>
+<tr><td><b>Dữ liệu huấn luyện <span class="muted small">(nếu dạy thêm)</span></b></td><td>2.000 đánh giá đã gắn nhãn</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Kết quả của model</b></td><td><code>{"label": "khen", "score": 0.97}</code></td></tr>
+<tr><td><b>Chữ, ảnh, vector</b></td><td>Tuỳ loại model</td></tr>
+<tr><td><b>Model mới <span class="muted small">(nếu dạy thêm)</span></b></td><td>Bản riêng của bạn, để riêng tư hoặc công khai</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>🏬 Hub</b></td><td>Kho model, dữ liệu, có phiên bản</td><td>Tìm model embedding tiếng Việt</td><td>Phải lục từng nơi</td></tr>
+<tr><td><b>🪪 Model card</b></td><td>Nhãn mô tả, giấy phép, giới hạn</td><td>“Không dùng cho mục đích y tế”</td><td>Dùng sai mà không biết</td></tr>
+<tr><td><b>📚 Transformers</b></td><td>Nạp, chạy, huấn luyện model</td><td><code>pipeline("text-classification")</code></td><td>Mỗi model một kiểu code</td></tr>
+<tr><td><b>🔤 Tokenizer</b></td><td>Cắt chữ thành token, đổi ra số</td><td>“xin chào” → vài con số</td><td>Model không đọc được chữ</td></tr>
+<tr><td><b>🗃️ Datasets</b></td><td>Bộ dữ liệu có sẵn</td><td>Đánh giá phim đã gắn nhãn</td><td>Tự thu thập từ đầu</td></tr>
+<tr><td><b>🎪 Spaces</b></td><td>Trang chạy thử ứng dụng</td><td>Thử model ngay trên web</td><td>Phải cài mới thử được</td></tr>
+<tr><td><b>☁️ Inference Providers</b></td><td>Gọi model qua API, không cần máy</td><td>API kiểu OpenAI</td><td>Phải tự có GPU</td></tr>
+</table></div>
+<div class="callout warn"><div class="icon">🧠</div><div><p><b>Mở không có nghĩa là muốn làm gì cũng được.</b> Mỗi model có giấy phép riêng, có loại cấm dùng thương mại. Model cũng là file tải từ người lạ: ưu tiên tổ chức có uy tín, định dạng <code>safetensors</code>, và đừng bật <code>trust_remote_code</code> nếu chưa đọc code.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b><a href="../RAG_System/">RAG System</a></b></td><td>Cấp model</td><td>Model embedding và reranker</td></tr>
+<tr><td><b><a href="../LiteLLM/">LiteLLM</a> / <a href="../AI_Gateway/">AI Gateway</a></b></td><td>Được gọi qua</td><td>Request kiểu OpenAI</td></tr>
+<tr><td><b>vLLM và máy chủ model khác</b></td><td>Tải model từ Hub</td><td>File trọng số <span class="muted small">(các con số model đã học được)</span></td></tr>
+<tr><td><b><a href="../LangChain/">LangChain</a>, <a href="../LlamaIndex/">LlamaIndex</a></b></td><td>Có bộ nối</td><td>Dùng model mở như model thường</td></tr>
+<tr><td><b>GPU</b></td><td>Chạy trên</td><td>Phép tính của model</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># pip install transformers torch huggingface_hub</span>
+<span class="k">from</span> transformers <span class="k">import</span> pipeline
+
+<span class="c"># Cách 1: tải về, chạy trên máy mình</span>
+phan_loai = pipeline(<span class="s">"text-classification"</span>,
+                     model=<span class="s">"ten-to-chuc/ten-model"</span>)      <span class="c"># chọn trên huggingface.co/models</span>
+<span class="k">print</span>(phan_loai(<span class="s">"Áo đẹp, giao nhanh, sẽ mua lại"</span>))
+
+<span class="c"># Cách 2: gọi qua mạng, không cần GPU (cần token, tính tiền theo mức dùng)</span>
+<span class="k">from</span> huggingface_hub <span class="k">import</span> InferenceClient
+
+client = InferenceClient()                                <span class="c"># đăng nhập trước bằng: hf auth login</span>
+kq = client.chat.completions.create(
+    model=<span class="s">"deepseek-ai/DeepSeek-V4.1-Flash"</span>,
+    messages=[{<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: <span class="s">"Viết lời cảm ơn khách mua áo"</span>}],
+)
+<span class="k">print</span>(kq.choices[<span class="n">0</span>].message.content)</pre>
+<p>Cách 1 giữ dữ liệu trên máy bạn. Cách 2 gửi dữ liệu tới một nhà cung cấp chạy model hộ. <code>ten-to-chuc/ten-model</code> là chỗ trống để bạn điền, nên thử vài model trên chính dữ liệu của mình rồi mới chọn.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>Ollama</b></td><td>Cũng chạy model mở trên máy mình</td><td>Dễ nhất để thử trên laptop</td></tr>
+<tr><td><b>vLLM</b></td><td>Chạy model mở thành API</td><td>Phục vụ nhiều người dùng cùng lúc</td></tr>
+<tr><td><b>ModelScope</b></td><td>Cũng là kho model</td><td>Nhiều model từ Trung Quốc</td></tr>
+<tr><td><b>Kho model của cloud <span class="muted small">(Bedrock, Microsoft Foundry, Google)</span></b></td><td>Chọn và chạy model</td><td>Cần hợp đồng, bảo mật doanh nghiệp</td></tr>
+<tr><td><b>API của OpenAI, Anthropic, Google</b></td><td>Cũng cho bạn dùng model</td><td>Cần chất lượng cao, không muốn nuôi máy</td></tr>
+</table></div>
+<div class="callout info"><div class="icon">⚖️</div><div><p><b>Đừng nhầm:</b> TGI (Text Generation Inference), máy chủ chạy model của Hugging Face từng rất phổ biến, nay đã vào chế độ <b>chỉ bảo trì</b>. Dự án mới nên xem vLLM hoặc SGLang.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Kho model mở rất lớn, đủ loại việc</li><li>Chạy được trên máy riêng, giữ dữ liệu trong nhà</li><li>Dạy thêm được cho việc riêng</li><li>Nhiều việc nhỏ rẻ hơn hẳn dùng LLM lớn</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Quá nhiều lựa chọn, chất lượng không đều</li><li>Tự chạy thì phải lo GPU, vận hành</li><li>Giấy phép từng model khác nhau</li><li>Có rủi ro khi tải model từ nguồn lạ</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">🏷️</div><b>Phân loại đánh giá</b><span class="muted">Khen, chê, khiếu nại</span></div>
+<div class="card"><div class="ic">🔢</div><b>Embedding cho RAG</b><span class="muted">Đổi tài liệu thành số</span></div>
+<div class="card"><div class="ic">🎙️</div><b>Giọng nói thành chữ</b><span class="muted">Ghi lại cuộc gọi hỗ trợ</span></div>
+<div class="card"><div class="ic">🖼️</div><b>Đọc ảnh</b><span class="muted">Nhận ra sản phẩm bị rách</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Việc hẹp, lặp lại rất nhiều lần</td><td>✅ <b>Hợp.</b> Model nhỏ mở</td></tr>
+<tr><td>Dữ liệu không được ra ngoài</td><td>✅ <b>Hợp.</b> Tải về tự chạy</td></tr>
+<tr><td>Cần lập luận khó, làm nhanh, ít người</td><td>⚠️ Gọi API model lớn trước</td></tr>
+<tr><td>Không có GPU và người vận hành</td><td>⚠️ Dùng Inference Providers hoặc cloud</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>Hugging Face có phải là một model AI không?</summary><p><b>Không.</b> Là kho chứa và bộ công cụ cho rất nhiều model.</p></details>
+<details><summary>Tải model về chạy có gửi dữ liệu ra ngoài không?</summary><p>Dữ liệu bạn đưa vào model thì không. Còn gọi qua Inference Providers thì <b>có</b>.</p></details>
+<details><summary>Trước khi dùng model cho sản phẩm bán ra, phải xem gì?</summary><p><b>Giấy phép</b> và phần giới hạn trong model card.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>Hugging Face = <b>siêu thị model mở</b> cộng bộ dụng cụ nấu.</li><li>Bốn món chính: <b>Hub, Transformers, Datasets, Spaces</b>.</li><li>Việc nhỏ, lặp nhiều thì model nhỏ thường đủ và rẻ.</li><li>Luôn đọc <b>model card và giấy phép</b>.</li><li>Tự chạy model là tự nuôi máy, hãy tính cả chi phí đó.</li></ol></div>
+<div class="nav2"><a href="../AutoGen/">← AutoGen</a><a href="../AI_Gateway/">AI Gateway →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://huggingface.co/docs/hub/index">Hugging Face Hub</a> ·
+<a href="https://huggingface.co/docs/transformers/quicktour">Transformers quicktour</a> ·
+<a href="https://huggingface.co/docs/inference-providers/index">Inference Providers</a> ·
+<a href="https://github.com/huggingface/text-generation-inference">TGI (thông báo bảo trì)</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

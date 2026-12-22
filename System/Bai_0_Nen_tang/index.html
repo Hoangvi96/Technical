@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="websys" data-page="nentang">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Bài số 0 · Một trang web chạy như thế nào?</title>
+<meta name="description" content="Bài số 0: một trang web chạy như thế nào. Server, IP, cổng, database, load balancer, và vì sao cần Docker, Kubernetes. Không cần biết lập trình.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="nentang.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>Bài số 0</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · System · Bài số 0</p>
+  <h1>Đọc trước tiên: một trang web chạy như thế nào?</h1>
+  <p class="lead">Hôm nay công bố điểm thi. Cả nước cùng mở một trang web, và nó sập. Bài này dùng đúng câu chuyện đó để giải thích <b>server, địa chỉ IP, cổng, database</b> và những từ bạn sẽ gặp ở bài Docker và Kubernetes. <b>Không cần biết lập trình, không có dòng lệnh nào.</b></p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">📱 Bạn hỏi</span> &nbsp;→&nbsp; <span class="b">🖥️ Server tìm câu trả lời</span> &nbsp;→&nbsp; <span class="c">📱 Bạn nhận điểm</span></div>
+  <div class="flow">
+    <span class="box k">0️⃣ Bài này</span><span class="arr anim">→</span>
+    <span class="box">🐳 <a href="../Docker/">Docker</a>: đóng gói ứng dụng</span><span class="arr anim">→</span>
+    <span class="box">☸️ <a href="../K8s/">Kubernetes</a>: chạy trên nhiều máy</span>
+  </div>
+</div>
+
+<div class="callout tip"><div class="icon">🕹️</div><div>
+<b>Cách học:</b> khoảng 10 phút. Khung nào có hình thì hãy bấm thử, đừng chỉ đọc. Không cần học thuộc từ nào: cuối bài có <a href="#s6">từ điển bỏ túi</a> để tra lại.
+</div></div>
+
+<h2 id="s1" data-toc="1. Bấm “Xem điểm”"><span class="num">1</span>Bấm "Xem điểm" thì chuyện gì xảy ra?</h2>
+<p>Điểm của bạn không nằm sẵn trong điện thoại. Nó nằm ở một máy tính khác, có thể cách bạn hàng trăm cây số. Điện thoại phải <b>hỏi</b>, máy kia <b>trả lời</b>.</p>
+<div class="widget" id="w_req">
+  <div class="widget-head"><span class="widget-title">Hành trình của một cú bấm</span></div>
+  <p class="widget-hint">Bấm ▶ Chạy, hoặc bấm ▶| để đi từng bước. Ngoài đời cả chuyến đi này thường chưa tới một giây.</p>
+</div>
+<p>Bốn từ mới, và bạn vừa thấy cả bốn trong hình:</p>
+<div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">
+<div class="card"><div class="ic">✉️</div><b>Request (yêu cầu)</b><span class="muted">Câu hỏi gửi đi: "Cho tôi điểm của số báo danh 012345".</span></div>
+<div class="card"><div class="ic">🖥️</div><b>Server (máy chủ)</b><span class="muted">Máy tính nhận câu hỏi và trả lời. Nó bật suốt ngày đêm.</span></div>
+<div class="card"><div class="ic">⚙️</div><b>Ứng dụng (app)</b><span class="muted">Chương trình chạy trên server, biết phải làm gì với câu hỏi.</span></div>
+<div class="card"><div class="ic">🗄️</div><b>Database (cơ sở dữ liệu)</b><span class="muted">Nơi cất dữ liệu gọn gàng để tìm cho nhanh. Ở đây là bảng điểm của mọi thí sinh.</span></div>
+</div>
+
+<h2 id="s2" data-toc="2. Server là gì?"><span class="num">2</span>Server không có gì bí ẩn: nó là một cái máy tính</h2>
+<p>Laptop của bạn cũng làm server được. Khác biệt là server được đặt trong phòng máy có điện và mạng ổn định, thường không có màn hình, và phục vụ <b>nhiều người cùng lúc</b>. Giống laptop, nó có ba thứ quan trọng:</p>
+<div class="scroll"><table class="t">
+<tr><th>Bộ phận</th><th>Trong một quán ăn, nó là</th><th>Hết thì sao?</th></tr>
+<tr><td>🧠 <b>CPU</b></td><td><b>Đầu bếp</b>: người thực sự làm việc</td><td>Đầu bếp làm không kịp, khách phải chờ lâu</td></tr>
+<tr><td>📋 <b>RAM</b></td><td><b>Mặt bàn bếp</b>: để đồ đang làm dở, lấy rất nhanh. Tắt máy là mất</td><td>Hết chỗ để, chương trình có thể bị tắt ngang</td></tr>
+<tr><td>💾 <b>Ổ đĩa</b></td><td><b>Tủ lạnh</b>: cất lâu dài, tắt máy vẫn còn, nhưng lấy chậm hơn</td><td>Không lưu thêm được gì nữa</td></tr>
+</table></div>
+<div class="callout info"><div class="icon">💡</div><div>
+<b>"Trên cloud" là ở đâu?</b> Vẫn là máy tính thật, đặt trong toà nhà của công ty khác (Amazon, Google…). Bạn <b>thuê</b> thay vì tự mua.
+</div></div>
+
+<h2 id="s3" data-toc="3. IP, cổng, localhost"><span class="num">3</span>Làm sao tìm đúng máy, đúng ứng dụng?</h2>
+<p>Hãy nghĩ tới việc giao một gói hàng tới chung cư:</p>
+<ul>
+<li><b>Địa chỉ IP</b> = <b>địa chỉ toà nhà</b>. Dãy số để tìm ra một máy, ví dụ <code>203.0.113.10</code>.</li>
+<li><b>Cổng (port)</b> = <b>số căn hộ</b>. Một máy chạy nhiều ứng dụng, mỗi ứng dụng "ở" một cổng.</li>
+<li><b>Tên miền</b> = <b>tên toà nhà</b>, ví dụ <code>diemthi.example</code>. Dễ nhớ hơn dãy số. <b>DNS</b> là cuốn danh bạ đổi tên ra số.</li>
+<li><b>localhost</b> = <b>"nhà mình"</b>. Máy nào nói câu này thì chỉ chính máy đó.</li>
+</ul>
+<div class="widget" id="w_addr">
+  <div class="widget-head"><span class="widget-title">Gõ cửa đúng nhà</span></div>
+  <p class="widget-hint">Bạn đang ngồi ở <b>laptop</b>. Chọn máy, chọn cổng, xem gặp được ai.</p>
+</div>
+<div class="callout key"><div class="icon">🔑</div><div>
+<b>Câu nhớ:</b> dấu hai chấm ngăn giữa máy và cổng. <code>203.0.113.10:443</code> là "toà nhà 203.0.113.10, căn hộ 443". Khi mở web bạn không phải gõ cổng vì trình duyệt tự điền: trang <code>https</code> dùng cổng <b>443</b>.
+</div></div>
+
+<h2 id="s4" data-toc="4. Vì sao web sập?"><span class="num">4</span>8 giờ sáng công bố điểm: vì sao web sập?</h2>
+<p>Mỗi server chỉ trả lời được một số câu hỏi mỗi giây. Người vào đông hơn mức đó thì phải xếp hàng, hàng dài quá thì bị báo lỗi. Cách chữa quen thuộc: <b>thêm server</b>, và đặt phía trước một người chia khách gọi là <b>load balancer</b> (bộ chia tải).</p>
+<div class="widget" id="w_load">
+  <div class="widget-head"><span class="widget-title">Bạn là người trực hôm nay</span></div>
+  <p class="widget-hint">Kéo số người lên 900 rồi thêm server để cứu trang web. Sau đó <b>bấm vào một server</b> để làm nó hỏng. Con số là minh hoạ: mỗi server phục vụ 200 người mỗi giây.</p>
+</div>
+<div class="callout idea"><div class="icon">🛒</div><div>
+<b>Giống siêu thị:</b> một quầy thu ngân thì hàng dài ra tận cửa. Mở thêm quầy và có người đứng chỉ "mời anh qua quầy 3" là hàng ngắn lại. Server là <b>quầy</b>, load balancer là <b>người chỉ đường</b>.
+</div></div>
+
+<h2 id="s5" data-toc="5. Dẫn tới Docker, K8s"><span class="num">5</span>Thêm server nghe dễ, nhưng làm thì khổ</h2>
+<p>Bạn vừa thêm server bằng một cú kéo chuột. Ngoài đời, người trực gặp hai nỗi khổ, và mỗi nỗi khổ có một công cụ:</p>
+<div class="two">
+  <div class="pc con"><b>😫 Khổ 1: máy mới không giống máy cũ</b><ul><li>Ứng dụng cần nhiều thứ đi kèm, gọi là <b>thư viện</b> (đoạn chương trình người khác viết sẵn)</li><li>Máy mới thiếu một thứ, hoặc khác <b>phiên bản</b>, là không chạy</li><li>Giống mang bài thuyết trình sang máy khác rồi bị lỗi phông chữ</li></ul></div>
+  <div class="pc pro"><b>🐳 Docker</b><ul><li>Đóng ứng dụng <b>cùng mọi thứ nó cần</b> vào một hộp</li><li>Mang hộp sang máy khác là chạy</li><li>Hộp đang chạy gọi là <b>container</b></li></ul></div>
+  <div class="pc con"><b>😫 Khổ 2: quá nhiều máy để trông</b><ul><li>Hộp nào nên đặt ở máy nào?</li><li>Máy hỏng lúc 2 giờ sáng thì ai dậy sửa?</li><li>Đông người thì ai mở thêm, vắng thì ai dọn bớt?</li></ul></div>
+  <div class="pc pro"><b>☸️ Kubernetes (K8s)</b><ul><li>Bạn nói: "luôn có 5 hộp đang chạy"</li><li>Nó tự xếp chỗ, tự canh, hỏng thì tự thay</li><li>Giống máy lạnh: đặt 25 độ, nó tự lo</li></ul></div>
+</div>
+<p>Vậy là bạn đã hiểu <b>vì sao</b> hai công cụ này tồn tại. Phần <b>làm thế nào</b> nằm ở hai bài sau.</p>
+
+<h2 id="s6" data-toc="6. Từ điển bỏ túi"><span class="num">6</span>Từ điển bỏ túi</h2>
+<p>Không cần học thuộc. Gặp từ lạ ở bài sau thì quay lại đây.</p>
+<div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Nghĩa ngắn gọn</th></tr>
+<tr><td><b>Server</b></td><td>Máy tính chuyên trả lời yêu cầu của người khác, bật suốt</td></tr>
+<tr><td><b>Request</b></td><td>Một yêu cầu gửi tới server. Câu trả lời gọi là <b>response</b></td></tr>
+<tr><td><b>API</b></td><td>Danh sách những câu mà một chương trình chịu trả lời, để chương trình khác hỏi đúng cách. Giống thực đơn: gọi món có trong đó thì được phục vụ</td></tr>
+<tr><td><b>IP / cổng</b></td><td>Địa chỉ toà nhà / số căn hộ</td></tr>
+<tr><td><b>localhost</b></td><td>"Chính máy tôi"</td></tr>
+<tr><td><b>Load balancer</b></td><td>Bộ chia tải: chia khách đều cho các server</td></tr>
+<tr><td><b>Thư viện</b></td><td>Đoạn chương trình viết sẵn mà ứng dụng dùng lại</td></tr>
+<tr><td><b>Hệ điều hành</b></td><td>Phần mềm nền của máy: Windows, macOS, Linux. Phần lõi của nó gọi là <b>nhân</b>. Đa số server dùng <b>Linux</b></td></tr>
+<tr><td><b>Tiến trình</b></td><td>Một chương trình <b>đang chạy</b></td></tr>
+<tr><td><b>Dòng lệnh / terminal</b></td><td>Điều khiển máy bằng cách gõ chữ thay vì bấm chuột</td></tr>
+<tr><td><b>SSH</b></td><td>Cách gõ lệnh lên một máy ở xa, như thể đang ngồi trước nó</td></tr>
+<tr><td><b>File cấu hình</b></td><td>File ghi các lựa chọn cài đặt. <b>YAML</b> là một kiểu viết file như vậy, dùng cách thụt đầu dòng</td></tr>
+<tr><td><b>Log</b></td><td>Nhật ký chương trình tự ghi, để khi hỏng còn biết vì sao</td></tr>
+<tr><td><b>Ra bản mới (deploy)</b></td><td>Đưa phiên bản mới của ứng dụng lên server cho mọi người dùng</td></tr>
+<tr><td><b>Git</b></td><td>Công cụ lưu lại mọi lần sửa file, xem lại hoặc quay về được</td></tr>
+</table></div>
+
+<h2 id="quiz" data-toc="7. Tự kiểm tra"><span class="num">7</span>Tự kiểm tra</h2>
+<details><summary>Điểm thi của bạn được cất ở đâu: điện thoại, ứng dụng hay database?</summary><p><b>Database</b>. Điện thoại chỉ hỏi và hiện kết quả; ứng dụng là người đi tìm.</p></details>
+<details><summary>Tắt điện đột ngột, thứ nào mất: đồ trong RAM hay trên ổ đĩa?</summary><p><b>RAM</b> (mặt bàn). Đồ trên ổ đĩa (tủ lạnh) vẫn còn. Vì vậy đang làm văn bản mà chưa lưu thì dễ mất.</p></details>
+<details><summary>Bạn chạy một trang web trên laptop của mình và gửi bạn thân địa chỉ <code>localhost:3000</code>. Bạn ấy mở được không?</summary><p><b>Không.</b> Trên máy bạn ấy, <code>localhost</code> là máy <b>của bạn ấy</b>, nơi không có trang web đó.</p></details>
+<details><summary>Có 700 người vào mỗi giây, mỗi server phục vụ 200. Cần ít nhất mấy server? Nên có mấy?</summary><p>Ít nhất <b>4</b> (4 × 200 = 800). Nên có <b>5</b>, để một máy hỏng thì 4 máy còn lại vẫn gánh được.</p></details>
+<details><summary>Docker và Kubernetes, cái nào lo đóng hộp, cái nào lo trông nhiều hộp trên nhiều máy?</summary><p><b>Docker</b> đóng hộp. <b>Kubernetes</b> trông hộp.</p></details>
+
+<div class="summary">
+<h3>5 điều cần nhớ</h3>
+<ol style="margin:0;padding-left:20px">
+<li>Mở web là <b>hỏi và trả lời</b>: điện thoại gửi request, server trả lời.</li>
+<li>Server là <b>máy tính bình thường</b>, có CPU (đầu bếp), RAM (mặt bàn), ổ đĩa (tủ lạnh).</li>
+<li><b>IP</b> tìm ra máy, <b>cổng</b> tìm ra ứng dụng, <b>localhost</b> là chính máy đang nói.</li>
+<li>Web sập khi người vào <b>đông hơn sức server</b>. Thêm server và load balancer để chia ra.</li>
+<li><b>Docker</b> đóng hộp ứng dụng, <b>Kubernetes</b> trông các hộp trên nhiều máy.</li>
+</ol>
+</div>
+<p>👉 Học tiếp: <a href="../Docker/"><b>bài Docker</b></a>, rồi tới <a href="../K8s/"><b>bài Kubernetes</b></a>. Mục nào có nhãn <span class="note-badge" style="margin:0">Nâng cao</span> thì lần đầu cứ bỏ qua.</p>
+
+<footer class="page">
+Nội dung là kiến thức nền chung, được đơn giản hoá cho người mới. Câu chuyện web xem điểm thi, địa chỉ IP, tên miền và mọi con số trong mô phỏng đều là ví dụ, không phải hệ thống thật.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>

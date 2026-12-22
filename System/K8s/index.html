@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="k8s" data-page="k8s">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Kubernetes · Kiến trúc, component, trước và sau</title>
+<meta name="description" content="Kubernetes: vì sao cần, desired state và vòng lặp đối chiếu, control plane và worker node, Deployment, Service, rolling update, lỗi hay gặp. Có mô phỏng tương tác.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="k8s.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>Kubernetes</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · System · Infrastructure</p>
+  <h1>Kubernetes (K8s): kiến trúc, các component, và vì sao người ta cần nó</h1>
+  <p class="lead">Chạy một container (chiếc hộp chứa ứng dụng và mọi thứ nó cần) trên một máy thì dễ. Chạy hàng trăm container trên hàng chục máy, có máy hỏng, có bản mới, có giờ cao điểm, thì rất khó. K8s sinh ra cho chuyện đó. Bài này đi từ <b>nỗi khổ trước khi có K8s</b>, tới <b>bên trong K8s có gì</b>, rồi <b>cái giá phải trả</b>.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">📝 Bạn khai "muốn gì"</span> &nbsp;→&nbsp; <span class="b">🔁 K8s so với thực tế</span> &nbsp;→&nbsp; <span class="c">🔧 tự sửa cho khớp</span></div>
+  <div class="flow">
+    <span class="box">🖥️ Máy vật lý</span><span class="arr anim">→</span>
+    <span class="box">💻 Máy ảo (VM)</span><span class="arr anim">→</span>
+    <span class="box">📦 Container</span><span class="arr anim">→</span>
+    <span class="box k">☸️ K8s (quản lý container trên nhiều máy)</span>
+  </div>
+</div>
+
+<div class="callout tip"><div class="icon">🕹️</div><div>
+<b>Cách học:</b> giống bài Parallel Processing. Widget có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 2, mục 4 và phần tóm tắt cuối bài. <b>K8s</b> là viết tắt của <b>K</b>ubernete<b>s</b>: chữ K, 8 chữ cái ở giữa, chữ s.
+</div></div>
+
+<div class="callout info"><div class="icon">🧭</div><div>
+<b>Mới bắt đầu?</b> Nếu chưa rõ server, IP, cổng, request là gì thì đọc <a href="../Bai_0_Nen_tang/"><b>bài số 0</b></a> trước (khoảng 10 phút, không có dòng lệnh). Bài này cần biết container là gì, nên học <a href="../Docker/">bài Docker</a> trước. Mục có nhãn <span class="note-badge" style="margin:0">Nâng cao</span> thì lần đầu cứ bỏ qua. Gặp từ lạ, tra ở <a href="../Bai_0_Nen_tang/#s6">từ điển bỏ túi</a>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Trước khi có K8s"><span class="num">1</span>Trước khi có K8s: mỗi thời kỳ giải một nỗi khổ, rồi đẻ ra nỗi khổ mới</h2>
+<div class="widget" id="w_era">
+  <div class="widget-head"><span class="widget-title">Bốn thời kỳ chạy ứng dụng</span></div>
+  <p class="widget-hint">Bấm lần lượt từ trái sang phải. Để ý phần máy <b>bỏ trống</b> và câu hỏi còn lại ở mỗi thời kỳ.</p>
+</div>
+
+<h3 id="pain" data-toc="Bất tiện cụ thể">Bất tiện cụ thể là gì?</h3>
+<p>Giả sử bạn có 10 máy chủ và 30 ứng dụng, mỗi ứng dụng chạy vài bản. Không có K8s, <b>con người</b> phải nhớ và làm hết những việc sau:</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Trước: người làm</th><th>☸️ Sau: K8s làm</th></tr>
+<tr><td><b>Đặt ứng dụng ở máy nào</b></td><td>Mở file Excel xem máy nào còn RAM, rồi SSH <span class="muted small">(gõ lệnh lên máy ở xa)</span> vào cài</td><td>Scheduler tự chọn máy còn đủ chỗ</td></tr>
+<tr><td><b>Ứng dụng chết</b></td><td>Có cảnh báo thì vào khởi động lại; hoặc tự viết script canh chừng</td><td>Tự khởi động lại container</td></tr>
+<tr><td><b>Cả máy chết</b></td><td>Dựng lại ứng dụng ở máy khác bằng tay, có khi giữa đêm</td><td>Tự tạo bản thay thế trên máy khác</td></tr>
+<tr><td><b>Ra bản mới</b></td><td>Tắt bản cũ, bật bản mới từng máy; thường hẹn khuya để ít người bị ảnh hưởng</td><td>Thay dần từng bản <span class="muted small">(gọi là rolling update)</span>, lỗi thì dừng, quay lui bằng một lệnh</td></tr>
+<tr><td><b>Đông khách</b></td><td>Xin thêm máy, cài đặt, sửa cấu hình load balancer <span class="muted small">(bộ chia khách cho các máy)</span></td><td>Đổi một con số, hoặc để HPA <span class="muted small">(bộ tự chỉnh số bản theo tải)</span> tự tăng giảm</td></tr>
+<tr><td><b>Ứng dụng gọi nhau</b></td><td>Ghi cứng IP trong file cấu hình; đổi máy là phải sửa khắp nơi</td><td>Gọi bằng tên cố định (Service), IP phía sau thay đổi thoải mái</td></tr>
+<tr><td><b>Môi trường khác nhau</b></td><td>"Máy em chạy được mà": mỗi máy cài tay một kiểu, lệch dần</td><td>Container đóng gói sẵn; cấu hình là file YAML <span class="muted small">(file chữ ghi các lựa chọn cài đặt)</span>, lưu được trong Git <span class="muted small">(nơi lưu mọi lần sửa)</span></td></tr>
+</table></div>
+<div class="callout info"><div class="icon">⚖️</div><div>
+<b>Nói cho công bằng:</b> trước K8s người ta không ngồi chịu trận. Đã có Ansible, Puppet (cài máy tự động), systemd (khởi động lại tiến trình), HAProxy (chia tải), Docker Swarm, Mesos (quản lý container). Vấn đề là mỗi công cụ lo một mảnh và đội vận hành phải tự ghép. K8s gom các mảnh đó vào <b>một hệ thống, một cách khai báo</b>. Google công bố mã nguồn mở K8s năm 2014, dựa trên kinh nghiệm chạy hệ thống nội bộ tên Borg.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Sự cố 2 giờ sáng"><span class="num">2</span>Trước và sau: một máy chủ chết lúc 2 giờ sáng</h2>
+<p>Đây là tình huống thấy rõ khác biệt nhất. Ứng dụng chạy 2 bản, trên máy 1 và máy 2. Máy 2 hỏng nguồn.</p>
+<div class="widget" id="w_night">
+  <div class="widget-head"><span class="widget-title">Cùng một sự cố, hai kết cục</span></div>
+  <p class="widget-hint">Xem hết kịch bản không có K8s, rồi đổi sang có K8s. Mốc giờ của kịch bản không K8s là <b>minh hoạ</b>; mốc của K8s theo cấu hình mặc định.</p>
+</div>
+<div class="callout key"><div class="icon">🔑</div><div>
+<b>Câu nhớ:</b> K8s không làm máy hết hỏng. Nó biến "máy hỏng" từ <b>chuyện khẩn cấp phải có người dậy xử lý</b> thành <b>chuyện sáng mai đi làm rồi sửa</b>. Điều kiện: ứng dụng phải chạy <b>từ 2 bản trở lên</b> và cụm còn chỗ trống. Chỉ chạy 1 bản thì máy chết vẫn gián đoạn vài phút.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Ý tưởng cốt lõi"><span class="num">3</span>Ý tưởng cốt lõi: khai báo điều mình muốn, máy tự giữ cho đúng</h2>
+<div class="two">
+  <div class="pc con"><b>👉 Ra lệnh (imperative)</b><ul><li>"Chạy ứng dụng này ở máy 1"</li><li>"Giờ chạy thêm một bản ở máy 3"</li><li>Lệnh xong là hết. Lát sau nó chết thì <b>không ai biết</b></li></ul></div>
+  <div class="pc pro"><b>📝 Khai báo (declarative)</b><ul><li>"Tôi muốn <b>luôn có 3 bản</b> đang chạy"</li><li>K8s ghi lại mong muốn đó</li><li>Liên tục so với thực tế, <b>lệch thì tự sửa</b></li></ul></div>
+</div>
+<div class="callout idea"><div class="icon">❄️</div><div>
+<b>Nhân hoá:</b> máy lạnh. Bạn không bảo nó "thổi lạnh 5 phút rồi nghỉ 3 phút". Bạn đặt <b>25 độ</b>, nó tự đo rồi tự bật tắt. Con số 25 là <b>desired state</b> (trạng thái mong muốn), nhiệt độ phòng là <b>current state</b> (trạng thái thực tế), việc đo và chỉnh lặp đi lặp lại là <b>reconcile loop</b> (vòng lặp đối chiếu).
+</div></div>
+
+<p>Trước khi thử, cần biết một từ: <b>Pod</b> là "một bản đang chạy" của ứng dụng, tức chiếc vỏ bọc quanh container. K8s đếm, tạo và xoá theo Pod. Khai "muốn 5 bản" nghĩa là muốn 5 Pod.</p>
+
+<div class="widget" id="w_rec">
+  <div class="widget-head"><span class="widget-title">Thử phá cụm máy, xem nó tự sửa</span></div>
+  <p class="widget-hint">Bấm vào một <b>Pod</b> để giết nó, bấm vào <b>tên máy</b> để tắt hoặc bật máy. Kéo số bản mong muốn lên cao để thấy Pod <b>Pending</b> vì hết chỗ. Tắt vòng lặp đối chiếu để thấy thế giới không có K8s. Thời gian đã được tua nhanh.</p>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Kiến trúc & component"><span class="num">4</span>Kiến trúc: bộ não (control plane) và tay chân (worker node)</h2>
+<p>Một <b>cluster</b> (cụm) K8s gồm nhiều máy, chia hai vai:</p>
+<ul>
+<li><b>Control plane</b>: nơi ra quyết định. Chạy thật thường đặt 3 máy để một máy hỏng vẫn còn hoạt động.</li>
+<li><b>Worker node</b>: nơi ứng dụng của bạn thực sự chạy, trong các <b>Pod</b>.</li>
+</ul>
+<div class="widget" id="w_arch">
+  <div class="widget-head"><span class="widget-title">Bản đồ các component</span></div>
+  <p class="widget-hint">Bấm vào từng ô trong hình (hoặc nút bên dưới) để xem nó làm gì và <b>nếu nó chết thì sao</b>.</p>
+</div>
+<div class="callout idea"><div class="icon">🚚</div><div>
+<b>Nhân hoá:</b> một công ty giao hàng. <b>API server</b> là quầy tiếp nhận: mọi yêu cầu đều qua đây. <b>etcd</b> là sổ cái. <b>Scheduler</b> là điều phối viên chọn kho cho từng kiện. <b>Controller manager</b> là đội giám sát, đếm xem có thiếu gì so với sổ. Mỗi <b>node</b> là một kho, <b>kubelet</b> là trưởng kho nhận việc và báo cáo, <b>container runtime</b> là công nhân, <b>kube-proxy</b> là bảng chỉ đường tới đúng kiện hàng.
+</div></div>
+
+<h3 id="cp" data-toc="🧠 Control plane">🧠 Control plane có gì?</h3>
+<div class="scroll"><table class="t">
+<tr><th>Component</th><th>Làm gì</th><th>Ví dụ cụ thể</th></tr>
+<tr><td><b>kube-apiserver</b></td><td>Cửa vào duy nhất. Kiểm tra bạn là ai, có quyền không, yêu cầu có hợp lệ không. Các component khác không nói chuyện trực tiếp với nhau, tất cả đi qua đây.</td><td><code>kubectl get pods</code> thật ra là một request <span class="muted small">(yêu cầu gửi qua mạng)</span> tới API server</td></tr>
+<tr><td><b>etcd</b></td><td>Cơ sở dữ liệu kiểu key-value <span class="muted small">(mỗi tên ứng với một giá trị, như danh bạ)</span>, lưu toàn bộ trạng thái cụm. Chỉ API server đọc ghi vào đây.</td><td>"Deployment <code>web</code> muốn 3 bản" nằm trong etcd</td></tr>
+<tr><td><b>kube-scheduler</b></td><td>Thấy Pod chưa có máy thì chọn máy: <b>lọc</b> máy không đủ điều kiện, <b>chấm điểm</b> máy còn lại. Chỉ chọn, không tự chạy Pod.</td><td>Pod xin 2 GB RAM, node 1 còn 1 GB → loại; node 2 còn 6 GB → chọn</td></tr>
+<tr><td><b>kube-controller-manager</b></td><td>Chạy nhiều <b>controller</b>, mỗi cái là một vòng lặp đối chiếu cho một loại đối tượng.</td><td>ReplicaSet controller: muốn 3, đếm được 2 → tạo thêm 1</td></tr>
+<tr><td><b>cloud-controller-manager</b><br><span class="muted small">(tuỳ chọn)</span></td><td>Nối với nhà cung cấp cloud. Cụm tự dựng trên máy riêng thường không có.</td><td>Tạo Service kiểu LoadBalancer → gọi AWS/GCP cấp một load balancer thật</td></tr>
+</table></div>
+
+<h3 id="node" data-toc="💪 Worker node">💪 Mỗi worker node có gì?</h3>
+<div class="scroll"><table class="t">
+<tr><th>Component</th><th>Làm gì</th><th>Ví dụ cụ thể</th></tr>
+<tr><td><b>kubelet</b></td><td>Đại diện của K8s trên từng máy. Theo dõi API server xem máy mình được giao Pod nào, đảm bảo chúng chạy, kiểm tra sức khoẻ, báo cáo lại.</td><td>Container thoát vì lỗi → kubelet khởi động lại</td></tr>
+<tr><td><b>Container runtime</b></td><td>Phần mềm thực sự tải image <span class="muted small">(gói ứng dụng đóng sẵn)</span> và chạy container.</td><td>containerd, CRI-O</td></tr>
+<tr><td><b>kube-proxy</b><br><span class="muted small">(tuỳ chọn)</span></td><td>Cài luật mạng trên máy để request tới Service đi đúng tới một Pod. Một số plugin mạng (như Cilium) làm thay việc này.</td><td>Gọi <code>web:80</code> → chuyển tới một trong 3 Pod của web</td></tr>
+</table></div>
+
+<h3 id="addon" data-toc="🧩 Add-on">🧩 Add-on: không thuộc lõi nhưng gần như luôn có</h3>
+<div class="cards">
+<div class="card"><div class="ic">📖</div><b>CoreDNS</b><span class="muted">Danh bạ trong cụm: đổi tên <code>web</code> thành địa chỉ IP của Service.</span></div>
+<div class="card"><div class="ic">🕸️</div><b>CNI plugin</b><span class="muted">Mạng cho Pod: cấp IP và cho Pod ở các máy khác nhau thấy nhau. Ví dụ Calico, Cilium.</span></div>
+<div class="card"><div class="ic">📊</div><b>Metrics Server</b><span class="muted">Đo CPU/RAM của Pod. Cần có nếu muốn tự tăng giảm số bản theo CPU.</span></div>
+<div class="card"><div class="ic">🚪</div><b>Ingress / Gateway controller</b><span class="muted">Cửa cho người dùng bên ngoài vào, chia theo tên miền và đường dẫn.</span></div>
+</div>
+<div class="callout warn"><div class="icon">🐳</div><div>
+<b>Hiểu lầm hay gặp: "K8s thay thế Docker".</b> Không hẳn. Docker giúp bạn <b>đóng gói</b> ứng dụng thành image và chạy trên một máy. K8s <b>điều phối</b> nhiều container trên nhiều máy. Từ bản 1.24, K8s không còn gọi thẳng Docker Engine để chạy container mà thường dùng containerd, nhưng image build bằng Docker <b>vẫn chạy bình thường</b>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Một lệnh apply đi đâu?"><span class="num">5</span>Ghép lại: gõ <code>kubectl apply</code> thì chuyện gì xảy ra?</h2>
+<div class="widget" id="w_apply">
+  <div class="widget-head"><span class="widget-title">Hành trình của một Deployment 3 bản</span></div>
+  <p class="widget-hint">Bấm từng bước. Ô viền cam là component đang làm việc. Để ý: <b>mọi mũi tên đều đi qua API server</b>.</p>
+</div>
+<div class="callout key"><div class="icon">🔑</div><div>
+<b>Điểm hay nhất của kiến trúc này:</b> không có "tổng chỉ huy" ra lệnh cho từng component. Mỗi component chỉ <b>theo dõi (watch)</b> API server, thấy việc của mình thì làm rồi ghi kết quả lại. Nhờ vậy một component chết rồi sống lại vẫn làm tiếp được: chỉ cần nhìn lại trạng thái hiện tại.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Các đối tượng hay gặp"><span class="num">6</span>Các đối tượng hay gặp trong YAML <span class="note-badge">Nâng cao</span></h2>
+<p>Component ở mục 4 là <b>phần mềm tạo nên K8s</b>. Còn đây là những <b>thứ bạn khai báo</b> để K8s quản lý:</p>
+<div class="scroll"><table class="t">
+<tr><th>Đối tượng</th><th>Là gì</th><th>Khi nào dùng</th></tr>
+<tr><td>📦 <b>Pod</b></td><td>Đơn vị chạy nhỏ nhất: một hoặc vài container chung IP. Pod <b>sống tạm</b>, chết là thay bằng Pod mới, IP mới.</td><td>Hiếm khi tạo trực tiếp</td></tr>
+<tr><td>🚀 <b>Deployment</b></td><td>Giữ N bản Pod giống nhau và lo việc ra bản mới. Bên dưới, nó quản lý <b>ReplicaSet</b>, ReplicaSet quản lý Pod.</td><td>API, web, worker không giữ dữ liệu</td></tr>
+<tr><td>☎️ <b>Service</b></td><td>Tên và IP <b>cố định</b> đứng trước nhóm Pod hay thay đổi, chia tải cho các Pod sẵn sàng.</td><td>Ứng dụng này gọi ứng dụng kia</td></tr>
+<tr><td>🚪 <b>Ingress / Gateway</b></td><td>Đường vào từ bên ngoài theo tên miền, đường dẫn. Ingress vẫn dùng được nhưng đã ngừng thêm tính năng; dự án K8s khuyên dùng <b>Gateway</b> cho việc mới.</td><td><code>api.example.com/orders</code></td></tr>
+<tr><td>⚙️ <b>ConfigMap / Secret</b></td><td>Cấu hình / thông tin nhạy cảm, tách khỏi image.</td><td>URL database / mật khẩu</td></tr>
+<tr><td>💾 <b>PersistentVolumeClaim</b></td><td>Đơn xin ổ đĩa. Dữ liệu còn lại khi Pod bị thay.</td><td>Database, file upload</td></tr>
+<tr><td>🗄️ <b>StatefulSet</b></td><td>Như Deployment nhưng mỗi Pod có tên và ổ đĩa riêng cố định (<code>db-0</code>, <code>db-1</code>).</td><td>Kafka, database</td></tr>
+<tr><td>🛰️ <b>DaemonSet</b></td><td>Mỗi máy chạy đúng một bản.</td><td>Thu log, giám sát máy</td></tr>
+<tr><td>⏰ <b>Job / CronJob</b></td><td>Chạy xong thì thôi / chạy theo lịch.</td><td>Tính báo cáo mỗi đêm</td></tr>
+<tr><td>📈 <b>HPA</b></td><td>HorizontalPodAutoscaler: tự tăng giảm số Pod theo tải.</td><td>Giờ cao điểm</td></tr>
+<tr><td>🗂️ <b>Namespace</b></td><td>Ngăn chia cụm theo nhóm hoặc môi trường.</td><td><code>team-a</code>, <code>staging</code></td></tr>
+</table></div>
+<div class="callout warn"><div class="icon">🔐</div><div>
+<b>Secret không tự động "bí mật":</b> mặc định nó lưu <b>không mã hoá</b> trong etcd, và base64 trong YAML chỉ là cách viết khác chứ không phải mã hoá. Cần bật mã hoá etcd và phân quyền (RBAC), và đừng đưa Secret lên Git.
+</div></div>
+
+<h3 id="yaml" data-toc="Một file YAML mẫu">Một file YAML mẫu, đọc từng dòng</h3>
+<pre class="code"><span class="k">apiVersion</span>: apps/v1
+<span class="k">kind</span>: Deployment
+<span class="k">metadata</span>:
+  <span class="k">name</span>: web
+<span class="k">spec</span>:
+  <span class="k">replicas</span>: <span class="n">3</span>                      <span class="c"># desired state: luôn có 3 Pod</span>
+  <span class="k">selector</span>:
+    <span class="k">matchLabels</span>: { <span class="k">app</span>: web }     <span class="c"># Pod nào mang nhãn này là của tôi</span>
+  <span class="k">template</span>:                        <span class="c"># khuôn để đúc ra Pod</span>
+    <span class="k">metadata</span>:
+      <span class="k">labels</span>: { <span class="k">app</span>: web }
+    <span class="k">spec</span>:
+      <span class="k">containers</span>:
+        - <span class="k">name</span>: web
+          <span class="k">image</span>: nginx:<span class="n">1.27</span>
+          <span class="k">ports</span>: [{ <span class="k">containerPort</span>: <span class="n">80</span> }]
+          <span class="k">resources</span>:
+            <span class="k">requests</span>: { <span class="k">cpu</span>: 100m, <span class="k">memory</span>: 128Mi }  <span class="c"># scheduler dựa vào đây để chọn máy</span>
+            <span class="k">limits</span>: { <span class="k">memory</span>: 256Mi }               <span class="c"># vượt mức này thì bị OOMKilled</span>
+          <span class="k">readinessProbe</span>:                          <span class="c"># đạt thì mới được nhận request</span>
+            <span class="k">httpGet</span>: { <span class="k">path</span>: /, <span class="k">port</span>: <span class="n">80</span> }
+---
+<span class="k">apiVersion</span>: v1
+<span class="k">kind</span>: Service
+<span class="k">metadata</span>:
+  <span class="k">name</span>: web                       <span class="c"># Pod khác cùng namespace gọi http://web</span>
+<span class="k">spec</span>:
+  <span class="k">selector</span>: { <span class="k">app</span>: web }          <span class="c"># chia tải cho các Pod có nhãn này</span>
+  <span class="k">ports</span>: [{ <span class="k">port</span>: <span class="n">80</span>, <span class="k">targetPort</span>: <span class="n">80</span> }]</pre>
+<p><b>Label</b> (nhãn) là chất keo: Deployment và Service đều tìm Pod qua nhãn <code>app: web</code>, không qua tên hay IP. Gõ sai nhãn là Service không tìm thấy Pod nào.</p>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ra bản mới"><span class="num">7</span>Ra bản mới mà không phải tắt hệ thống <span class="note-badge">Nâng cao</span></h2>
+<div class="widget" id="w_roll">
+  <div class="widget-head"><span class="widget-title">Rolling update: thay từng Pod một</span></div>
+  <p class="widget-hint">4 Pod, cấu hình <code>maxSurge: 1</code> (được dư 1) và <code>maxUnavailable: 0</code> (không được thiếu). Sau đó đổi sang <b>bản v2 bị lỗi</b>.</p>
+</div>
+<div class="callout warn"><div class="icon">🩺</div><div>
+<b>Phải có <code>readinessProbe</code> thì cơ chế này mới an toàn.</b> Không khai báo, K8s coi container vừa chạy lên là sẵn sàng, dù ứng dụng còn đang nạp dữ liệu hoặc trả lỗi 500, và vẫn thay tiếp Pod cũ. Nếu không chỉnh gì, mức mặc định là dư tối đa 25% và thiếu tối đa 25%. K8s cũng <b>không tự quay lui</b>: nó dừng lại, còn bạn chạy <code>kubectl rollout undo</code>.
+</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Sau khi có K8s"><span class="num">8</span>Sau khi có K8s: được gì, mất gì?</h2>
+<div class="two">
+  <div class="pc pro"><b>✅ Được</b><ul><li>Container và máy hỏng được tự xử lý</li><li>Ra bản mới giữa ngày, quay lui nhanh</li><li>Dùng máy hiệu quả hơn: nhiều ứng dụng xếp chung</li><li>Cấu hình nằm trong Git, xem lại và dựng lại được</li><li>Một cách làm chung cho cloud và máy riêng</li></ul></div>
+  <div class="pc con"><b>⚠️ Mất</b><ul><li>Nhiều khái niệm mới, học mất thời gian</li><li>Thêm một hệ thống phải nuôi: nâng cấp, bảo mật, sao lưu etcd</li><li>Lỗi có nhiều tầng: ứng dụng, Pod, mạng, node</li><li>Tốn tài nguyên cho chính K8s</li><li>Chạy database trên K8s được nhưng khó hơn</li></ul></div>
+</div>
+<div class="scroll"><table class="t">
+<tr><th>K8s <b>không</b> tự lo giúp bạn</th><th>Vì sao</th></tr>
+<tr><td>Code lỗi</td><td>Nó khởi động lại mãi một ứng dụng lỗi (<code>CrashLoopBackOff</code>), không sửa được lỗi</td></tr>
+<tr><td>Build code, CI/CD</td><td>K8s nhận image có sẵn; build là việc của GitLab CI, GitHub Actions…</td></tr>
+<tr><td>Log và giám sát lâu dài</td><td>Phải cài thêm, ví dụ Prometheus, Grafana, Loki</td></tr>
+<tr><td>Sao lưu dữ liệu</td><td>Ổ đĩa còn khi Pod chết, nhưng xoá nhầm dữ liệu thì vẫn mất</td></tr>
+</table></div>
+
+<h3 id="need" data-toc="Có cần K8s không?">Có cần K8s không?</h3>
+<div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>1 ứng dụng, 1 máy, ít người dùng</td><td>❌ <b>Chưa cần.</b> Docker Compose hoặc systemd là đủ</td></tr>
+<tr><td>Vài ứng dụng, đội nhỏ, không có người chuyên hạ tầng</td><td>⚠️ Cân nhắc dịch vụ chạy container có sẵn (Cloud Run, ECS) trước</td></tr>
+<tr><td>Hàng chục service, nhiều đội, cần chạy liên tục</td><td>✅ <b>Đáng dùng.</b> Nên bắt đầu với bản cloud quản lý hộ control plane (GKE, EKS, AKS)</td></tr>
+<tr><td>Muốn học trên máy cá nhân</td><td>✅ <b>kind</b> hoặc <b>minikube</b>: dựng cụm nhỏ trên laptop</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Lệnh & lỗi hay gặp"><span class="num">9</span>Lệnh hay dùng và lỗi hay gặp <span class="note-badge">Nâng cao</span></h2>
+<pre class="code"><span class="c"># Xem</span>
+kubectl get pods -o wide               <span class="c"># Pod nào, trạng thái gì, ở máy nào</span>
+kubectl describe pod &lt;tên-pod&gt;         <span class="c"># đọc phần Events ở cuối: thường có nguyên nhân</span>
+kubectl logs &lt;tên-pod&gt; --previous      <span class="c"># log của lần chạy trước khi chết</span>
+kubectl get events --sort-by=.lastTimestamp
+
+<span class="c"># Thay đổi</span>
+kubectl apply -f web.yaml              <span class="c"># gửi desired state</span>
+kubectl scale deployment/web --replicas=<span class="n">5</span>
+kubectl rollout status deployment/web
+kubectl rollout undo deployment/web    <span class="c"># quay về bản trước</span></pre>
+<div class="scroll"><table class="t">
+<tr><th>Trạng thái Pod</th><th>Nghĩa là</th><th>Xem ở đâu trước</th></tr>
+<tr><td><code>Pending</code></td><td>Chưa chạy được, hay gặp nhất là chưa máy nào đủ chỗ hoặc chưa có ổ đĩa</td><td><code>describe pod</code> → Events; giảm <code>requests</code> hoặc thêm máy</td></tr>
+<tr><td><code>ImagePullBackOff</code></td><td>Không tải được image: sai tên, sai tag, thiếu quyền</td><td><code>describe pod</code>, kiểm tra tên image</td></tr>
+<tr><td><code>CrashLoopBackOff</code></td><td>Chạy lên rồi chết, lặp lại. K8s chờ lâu dần giữa các lần: 10s, 20s, 40s… tối đa 5 phút</td><td><code>logs --previous</code></td></tr>
+<tr><td><code>OOMKilled</code></td><td>Dùng quá <code>limits.memory</code></td><td>Tăng limit hoặc tìm chỗ rò bộ nhớ</td></tr>
+<tr><td><code>Running</code> nhưng <code>0/1</code></td><td>Container chạy nhưng chưa đạt <code>readinessProbe</code>, nên chưa nhận request</td><td><code>describe pod</code>, đường dẫn probe</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>Docker đã chạy được container rồi, K8s thêm được gì?</summary><p>Docker lo <b>một máy</b>. K8s lo <b>nhiều máy</b>: chọn máy, thay thế khi hỏng, chia tải, ra bản mới, tăng giảm số bản.</p></details>
+<details><summary>Deployment khai <code>replicas: 3</code>. Bạn xoá tay 1 Pod. Chuyện gì xảy ra?</summary><p>ReplicaSet controller thấy còn 2, muốn 3 → tạo Pod <b>mới</b> (tên mới, IP mới). Muốn giảm thật thì phải sửa <code>replicas</code>.</p></details>
+<details><summary>Component nào được đọc ghi trực tiếp vào etcd?</summary><p>Chỉ <b>API server</b>. Scheduler, controller, kubelet đều đi qua API server.</p></details>
+<details><summary>Scheduler có phải là thứ khởi động container không?</summary><p><b>Không.</b> Scheduler chỉ <b>chọn máy</b>. <b>Kubelet</b> trên máy đó mới gọi <b>container runtime</b> để chạy.</p></details>
+<details><summary>Toàn bộ control plane chết. Website đang chạy trên các worker node có sập ngay không?</summary><p><b>Không sập ngay.</b> Pod đang chạy vẫn chạy, kubelet vẫn khởi động lại container chết trên máy của nó. Nhưng không triển khai được bản mới, không tăng số bản, và máy hỏng thì không có Pod thay thế.</p></details>
+<details><summary>Vì sao không gọi thẳng IP của Pod mà phải qua Service?</summary><p>Pod bị thay là <b>đổi IP</b>. Service giữ tên và IP cố định, chỉ chuyển request tới các Pod đang sẵn sàng.</p></details>
+<details><summary>Pod kẹt ở <code>Pending</code>. Xem gì trước?</summary><p><code>kubectl describe pod</code>, đọc phần <b>Events</b>. Hay gặp nhất là <code>Insufficient cpu</code> hoặc <code>Insufficient memory</code>: chưa máy nào đủ chỗ.</p></details>
+
+<div class="summary">
+<h3>7 điều cần nhớ</h3>
+<ol style="margin:0;padding-left:20px">
+<li>Trước K8s, <b>con người</b> chọn máy, canh lỗi, dựng lại, ra bản mới. Sau K8s, <b>vòng lặp tự động</b> làm các việc đó.</li>
+<li>Bạn khai <b>desired state</b>; K8s liên tục so với thực tế và sửa cho khớp.</li>
+<li><b>Control plane</b> = API server (cửa vào) + etcd (sổ cái) + scheduler (chọn máy) + controller manager (giám sát và sửa).</li>
+<li><b>Worker node</b> = kubelet (trưởng kho) + container runtime (chạy container) + kube-proxy (chỉ đường mạng).</li>
+<li><b>Mọi thứ đi qua API server</b>, và chỉ API server chạm vào etcd.</li>
+<li>Pod là <b>đồ tạm</b>: dùng Deployment để giữ số lượng, Service để có địa chỉ cố định.</li>
+<li>K8s mạnh nhưng <b>không miễn phí</b>: hệ thống nhỏ thì Docker Compose có khi là lựa chọn tốt hơn.</li>
+</ol>
+</div>
+
+<footer class="page">
+Nguồn: tài liệu chính thức của Kubernetes, đối chiếu ngày 22/12/2026:
+<a href="https://kubernetes.io/docs/concepts/overview/">Overview</a> ·
+<a href="https://kubernetes.io/docs/concepts/overview/components/">Components</a> ·
+<a href="https://kubernetes.io/docs/concepts/architecture/nodes/">Nodes</a> ·
+<a href="https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/">Taints and Tolerations</a> ·
+<a href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/">Deployments</a> ·
+<a href="https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/">Pod Lifecycle</a> ·
+<a href="https://kubernetes.io/docs/concepts/services-networking/ingress/">Ingress</a> ·
+<a href="https://kubernetes.io/docs/concepts/configuration/secret/">Secrets</a>.
+Phần lịch sử, so sánh công cụ và gợi ý "có cần K8s không" là kiến thức chung, không trích từ các trang trên. Hình và widget được vẽ bằng code; thời gian trong mô phỏng là minh hoạ.
+</footer>
+
+</div></main>
+</div>
+</body>
+</html>

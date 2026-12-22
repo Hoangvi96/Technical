@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="autogen">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>AutoGen · nhiều AI trò chuyện để làm một việc</title>
+<meta name="description" content="Một AI viết, một AI bắt lỗi, một AI chạy thử. AutoGen của Microsoft là framework làm nổi tiếng ý tưởng “nhiều agent trò chuyện với nhau”. Nay dự án đã đóng, nhưng ý tưởng thì vẫn đáng học.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="autogen.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>AutoGen</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>AutoGen: cho nhiều AI họp với nhau để làm một việc</h1>
+  <p class="lead">Một AI viết, một AI bắt lỗi, một AI chạy thử. AutoGen của Microsoft là framework làm nổi tiếng ý tưởng “nhiều agent trò chuyện với nhau”. Nay dự án đã đóng, nhưng ý tưởng thì vẫn đáng học.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">🧑‍💼 Nhiều agent, nhiều vai</span> &nbsp;→&nbsp; <span class="b">💬 Trò chuyện theo lượt</span> &nbsp;→&nbsp; <span class="c">✅ Kết quả đã được soát</span></div>
+  <div class="flow"><span class="box">📋 Đề bài</span><span class="arr anim">→</span><span class="box">✍️ Người viết</span><span class="arr anim">→</span><span class="box">🧐 Người soát</span><span class="arr anim">→</span><span class="box k">🔁 Sửa lại</span><span class="arr anim">→</span><span class="box">✅ Đạt thì dừng</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+<div class="callout warn"><div class="icon">⚠️</div><div><p><b>AutoGen đã ngừng.</b> Microsoft lưu trữ (chỉ đọc) kho code ngày <b>20/11/2026</b>, không còn sửa lỗi hay vá bảo mật. Microsoft khuyên người mới dùng <b>Microsoft Agent Framework</b>, bản kế nhiệm. Bài này để hiểu ý tưởng và đọc được code cũ, <b>không nên chọn AutoGen cho dự án mới</b>.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>AutoGen là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Bạn làm bài thuyết trình một mình lúc 11 giờ đêm. Viết xong, đọc lại thấy “ổn mà”. Sáng hôm sau, bạn cùng bàn liếc 5 giây: “Ê, năm sinh sai rồi”. Vì sao bạn không thấy? Vì <b>người vừa viết ra lỗi thường không nhìn thấy lỗi của mình</b>.</p><p>AI cũng vậy. Chị Mai nhờ Bông viết giới thiệu áo khoác. Bông viết: “chống nước tuyệt đối!”. Chị bảo Bông tự kiểm tra lại, Bông đọc xong khen: “Rất tốt ạ”. Thật ra áo chỉ chống mưa phùn.</p><p>Chị Mai lập một <b>nhóm chat</b> có hai AI. Bạn <b>Viết</b> được dặn: viết cho hấp dẫn. Bạn <b>Soát</b> được dặn: “việc của em là tìm lỗi, so từng câu với bảng thông số”. Bạn Viết gửi bài. Bạn Soát trả lời: “Sai. Thông số ghi chống thấm nhẹ”. Bạn Viết sửa, gửi lại. Bạn Soát: “DUYỆT”.</p><p>Nhóm chat cần vài luật: <b>ai nói sau ai</b>, ở đây lần lượt từng người; và <b>khi nào giải tán</b>: có chữ DUYỆT, hoặc đã nói đủ 8 tin. Không có luật thứ hai, hai bạn có thể góp ý nhau tới sáng, và mỗi tin nhắn đều <b>tốn tiền</b>.</p><p><b>AutoGen</b> là bộ đồ nghề để lập những nhóm chat AI như thế.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Mỗi thành viên nhóm</b></td><td>Agent</td><td>AI có vai và lời dặn riêng</td></tr>
+<tr><td><b>Nhóm chat</b></td><td>Team / GroupChat</td><td>Nơi các agent đọc tin của nhau</td></tr>
+<tr><td><b>Luật “lần lượt từng người”</b></td><td>Round robin</td><td>Hết vòng thì quay lại người đầu</td></tr>
+<tr><td><b>Luật giải tán</b></td><td>Termination condition</td><td>Điều kiện để dừng</td></tr>
+<tr><td><b>Bạn xem và chen vào</b></td><td>Human in the loop</td><td>Con người góp ý hoặc duyệt</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>Multi-agent</b></td><td>Nhiều AI, mỗi AI một vai, cùng làm một việc</td><td>Một viết, một soát</td></tr>
+<tr><td><b>Framework</b></td><td>Bộ khung code có sẵn</td><td>AutoGen, LangGraph</td></tr>
+<tr><td><b>Token</b></td><td>Mẩu chữ nhỏ, đơn vị tính tiền của AI</td><td>Nói càng nhiều càng tốn</td></tr>
+<tr><td><b>Archived (lưu trữ)</b></td><td>Dự án bị đóng: xem được nhưng không ai sửa nữa</td><td>AutoGen từ 20/11/2026</td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: AutoGen là gì?</h3><p><b>AutoGen</b> là bộ code miễn phí do Microsoft làm, cho phép <b>nhiều AI trò chuyện với nhau</b> để hoàn thành một việc. Nó giúp ý tưởng “nhiều agent” trở nên phổ biến.</p><p>Nay Microsoft <b>đã đóng dự án</b> và chuyển sang sản phẩm kế tiếp tên <b>Microsoft Agent Framework</b>. Đóng nghĩa là: code cũ vẫn chạy, nhưng có lỗ hổng bảo mật cũng không ai vá. Giống một chiếc điện thoại không còn được cập nhật: vẫn gọi được, nhưng không nên mua mới.</p><p>Bạn vẫn nên học bài này, vì <b>ý tưởng chia vai và luật dừng</b> dùng được ở mọi công cụ khác.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: nội dung nhóm chat</h3><ol class="steps"><li><b>Đề bài:</b> “Viết 1 câu giới thiệu áo khoác gió. Thông số: chống thấm nhẹ, 3 màu”.</li><li><b>Viết:</b> “Áo khoác chống nước tuyệt đối, 3 màu trẻ trung!”</li><li><b>Soát:</b> “Chưa đạt: ‘tuyệt đối’ sai với thông số ‘chống thấm nhẹ’”.</li><li><b>Viết:</b> “Áo khoác gió chống thấm nhẹ, 3 màu trẻ trung, gọn nhẹ đi mưa phùn”.</li><li><b>Soát:</b> “DUYỆT”. Máy thấy chữ này thì dừng. Tổng cộng 5 tin kể cả đề bài, còn dưới mức trần 8 tin.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Bạn học thật có kiến thức khác nhau nên soát được cho nhau. Hai agent có thể dùng <b>cùng một model</b>, nên cùng hiểu sai một chuyện thì <b>cả hai đều không thấy</b>. Muốn soát tốt, phải đưa cho bạn Soát thứ để đối chiếu, như bảng thông số.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> thêm agent là thêm <b>một góc nhìn</b>, đồng thời thêm <b>chi phí và thời gian</b>. Chỉ thêm khi vai đó thực sự bắt được lỗi.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Bạn nhờ một AI viết mô tả sản phẩm. Nó viết hay nhưng khoe “chống nước tuyệt đối” trong khi áo chỉ chống thấm nhẹ. AI tự soát bài mình thường không thấy lỗi của mình. Cần một “người” khác với nhiệm vụ khác.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có AutoGen</th></tr>
+<tr><td><b>Soát lỗi</b></td><td>AI tự khen bài mình</td><td>Agent khác, lời dặn khác, chuyên bắt lỗi</td></tr>
+<tr><td><b>Chia vai</b></td><td>Một prompt đóng ba vai, hay lẫn</td><td>Mỗi vai một agent</td></tr>
+<tr><td><b>Trao đổi qua lại</b></td><td>Tự chép kết quả từ prompt này sang prompt kia</td><td>Nhóm chat chuyển tin tự động</td></tr>
+<tr><td><b>Khi nào dừng</b></td><td>Tự đếm vòng lặp</td><td>Điều kiện dừng khai sẵn</td></tr>
+<tr><td><b>Chạy code AI viết</b></td><td>Chép ra chạy tay</td><td>Agent chạy code, nên đặt trong container</td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Bạn làm “người đưa thư”: chép bài của AI này dán cho AI kia, đọc nhận xét, dán ngược lại. Hoặc tự viết code điều phối lượt nói, lưu lịch sử, đếm vòng. Đó là lý do các framework multi-agent ra đời.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Viết mô tả cho một chiếc áo khoác.</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Hệ thống <b>không phải lúc nào cũng cần</b> nhiều agent. Cần khi việc có các vai thật sự khác nhau: người làm và người kiểm tra, hoặc các chuyên môn dùng công cụ khác nhau.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>Tầng framework viết agent. Nếu hệ thống của bạn đang chạy AutoGen, chỗ đó trong bản đồ nên được thay dần bằng Microsoft Agent Framework, hoặc <a href="../LangGraph/">LangGraph</a>, <a href="../OpenAI_Agents_SDK/">OpenAI Agents SDK</a>.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Đề bài (task)</b></td><td>“Viết mô tả áo khoác, 100 chữ”</td></tr>
+<tr><td><b>Các agent</b></td><td>Writer, Critic, mỗi bạn một lời dặn</td></tr>
+<tr><td><b>Điều kiện dừng</b></td><td>Có chữ DUYỆT, hoặc đủ 8 tin nhắn</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Toàn bộ cuộc trò chuyện</b></td><td>Danh sách tin nhắn của từng agent</td></tr>
+<tr><td><b>Kết quả cuối</b></td><td>Tin nhắn cuối cùng</td></tr>
+<tr><td><b>Lý do dừng</b></td><td>Đã duyệt, hay hết lượt</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>🤖 AssistantAgent</b></td><td>Agent dùng LLM, có tool</td><td>Writer, Critic</td><td>Không có thành viên</td></tr>
+<tr><td><b>🧑 UserProxyAgent</b></td><td>Chỗ để người thật chen vào</td><td>Bạn duyệt bản cuối</td><td>Người không can thiệp được</td></tr>
+<tr><td><b>👥 Team / GroupChat</b></td><td>Quy định ai nói tiếp</td><td><code>RoundRobinGroupChat</code>: lần lượt; <code>SelectorGroupChat</code>: LLM chọn</td><td>Các agent không phối hợp</td></tr>
+<tr><td><b>🛑 Termination</b></td><td>Khi nào dừng</td><td>Đủ N tin nhắn, có từ khoá</td><td>Nói mãi, tốn tiền mãi</td></tr>
+<tr><td><b>🔌 Model client</b></td><td>Nối tới LLM</td><td><code>OpenAIChatCompletionClient</code></td><td>Không gọi được model</td></tr>
+<tr><td><b>⚙️ Core runtime</b></td><td>Chuyển tin nhắn giữa các agent</td><td>Chạy trong một hoặc nhiều tiến trình</td><td>Không gửi được tin</td></tr>
+</table></div>
+<div class="callout warn"><div class="icon">🧠</div><div><p><b>Bẫy chi phí:</b> mỗi lượt nói, agent đọc lại <b>toàn bộ</b> cuộc trò chuyện. Nói càng lâu, mỗi lượt càng đắt. Luôn đặt giới hạn số tin nhắn.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b>LLM</b></td><td>Mỗi agent gọi</td><td>Lịch sử nhóm chat → tin nhắn mới</td></tr>
+<tr><td><b>Công cụ, API</b></td><td>Agent gọi</td><td>Tra thông số sản phẩm</td></tr>
+<tr><td><b>Container chạy code</b></td><td>Agent gọi</td><td>Code → kết quả</td></tr>
+<tr><td><b>Người dùng</b></td><td>Chen vào nhóm</td><td>Duyệt, góp ý</td></tr>
+<tr><td><b>Nhật ký theo OpenTelemetry</b></td><td>Gửi ra</td><td>Từng tin nhắn, thời gian</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># pip install -U autogen-agentchat "autogen-ext[openai]"     (dự án đã đóng, chỉ để đọc hiểu)</span>
+<span class="k">import</span> asyncio
+<span class="k">from</span> autogen_agentchat.agents <span class="k">import</span> AssistantAgent
+<span class="k">from</span> autogen_agentchat.conditions <span class="k">import</span> MaxMessageTermination, TextMentionTermination
+<span class="k">from</span> autogen_agentchat.teams <span class="k">import</span> RoundRobinGroupChat
+<span class="k">from</span> autogen_ext.models.openai <span class="k">import</span> OpenAIChatCompletionClient
+
+<span class="k">async</span> <span class="k">def</span> main() -&gt; <span class="k">None</span>:
+    model = OpenAIChatCompletionClient(model=<span class="s">"gpt-4.1"</span>)
+    writer = AssistantAgent(<span class="s">"writer"</span>, model_client=model,
+                            system_message=<span class="s">"Viết mô tả sản phẩm ngắn gọn."</span>)
+    critic = AssistantAgent(<span class="s">"critic"</span>, model_client=model,
+                            system_message=<span class="s">"Soát mô tả so với thông số. Đạt thì ghi DUYỆT."</span>)
+
+    dung = TextMentionTermination(<span class="s">"DUYỆT"</span>) | MaxMessageTermination(<span class="n">8</span>)   <span class="c"># đạt, hoặc hết 8 tin</span>
+    nhom = RoundRobinGroupChat([writer, critic], termination_condition=dung)
+
+    kq = <span class="k">await</span> nhom.run(task=<span class="s">"Áo khoác gió, chống thấm nhẹ, 3 màu."</span>)
+    <span class="k">print</span>(kq.stop_reason, kq.messages[-<span class="n">1</span>].content)
+    <span class="k">await</span> model.close()
+
+asyncio.run(main())</pre>
+<p><code>RoundRobin</code> là nói lần lượt theo vòng tròn. Dấu <code>|</code> nghĩa là “một trong hai điều kiện đúng thì dừng”. Có một bẫy nhỏ: nếu đề bài cũng chứa chữ DUYỆT thì nhóm có thể dừng ngay từ đầu.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>Microsoft Agent Framework</b></td><td>Người kế nhiệm chính thức, có hướng dẫn chuyển từ AutoGen</td><td><b>Chọn cái này</b> nếu muốn đi tiếp với Microsoft; hỗ trợ Python và .NET</td></tr>
+<tr><td><b>AG2</b></td><td>Dự án cộng đồng tách ra từ AutoGen</td><td>Có code kiểu AutoGen cũ cần nuôi tiếp</td></tr>
+<tr><td><b>LangGraph</b></td><td>Cũng dựng được nhiều agent</td><td>Muốn quy định đường đi rõ ràng</td></tr>
+<tr><td><b>CrewAI</b></td><td>Cũng chia vai như một đội</td><td>Thích cách mô tả vai trò, nhiệm vụ</td></tr>
+<tr><td><b>OpenAI Agents SDK</b></td><td>Handoff giữa các agent</td><td>Gọn, kiểu tổng đài</td></tr>
+</table></div>
+<div class="callout info"><div class="icon">⚖️</div><div><p><b>Đang có code AutoGen thì sao?</b> Không cần hoảng, code cũ vẫn chạy. Nhưng lỗ hổng mới sẽ không được vá. Nên lập danh sách chỗ đang dùng, đừng thêm tính năng mới lên nó, rồi chuyển dần theo hướng dẫn của Microsoft.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Ý tưởng nhóm chat dễ hiểu</li><li>Tách vai làm và vai soát, bắt được nhiều lỗi hơn</li><li>Nhiều tài liệu, ví dụ để học</li><li>Giấy phép MIT cho phần code</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li><b>Đã ngừng phát triển</b>, không vá bảo mật</li><li>Nhiều lượt nói: chậm và tốn token</li><li>Khó đoán cuộc trò chuyện đi tới đâu</li><li>Có hai đời API rất khác nhau (0.2 và 0.4 trở lên), ví dụ trên mạng dễ lẫn</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">✍️</div><b>Viết và soát nội dung</b><span class="muted">Writer và Critic</span></div>
+<div class="card"><div class="ic">🧑‍💻</div><b>Viết và chạy code</b><span class="muted">Người viết code, người chạy thử</span></div>
+<div class="card"><div class="ic">📊</div><b>Phân tích dữ liệu</b><span class="muted">Người lập kế hoạch, người tính, người kết luận</span></div>
+<div class="card"><div class="ic">🎓</div><b>Học về multi-agent</b><span class="muted">Ví dụ gọn để hiểu ý tưởng</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Dự án mới</td><td>❌ <b>Không.</b> Dùng Microsoft Agent Framework hoặc framework khác</td></tr>
+<tr><td>Đang chạy AutoGen</td><td>⚠️ Lên kế hoạch chuyển</td></tr>
+<tr><td>Học ý tưởng nhiều agent</td><td>✅ Vẫn đáng đọc</td></tr>
+<tr><td>Việc một agent làm tốt rồi</td><td>❌ Đừng thêm agent cho phức tạp</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>Vì sao cần Critic riêng thay vì bảo Writer tự soát?</summary><p>Lời dặn và góc nhìn khác nhau. Tự soát thường bỏ qua lỗi của chính mình.</p></details>
+<details><summary>Quên đặt điều kiện dừng thì sao?</summary><p>Các agent có thể nói mãi, và mỗi lượt đều tốn tiền.</p></details>
+<details><summary>Hôm nay bắt đầu dự án mới, có nên chọn AutoGen?</summary><p><b>Không.</b> Kho code đã bị lưu trữ ngày 20/11/2026, không còn vá lỗi.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>AutoGen = <b>bài tập nhóm của các AI</b>.</li><li>Dự án <b>đã đóng</b>; người kế nhiệm là <b>Microsoft Agent Framework</b>.</li><li>Ba mảnh chính: <b>agent, cách chia lượt nói, điều kiện dừng</b>.</li><li>Luôn đặt <b>giới hạn số tin nhắn</b>.</li><li>Nhiều agent không tự động tốt hơn. Thử một agent trước.</li></ol></div>
+<div class="nav2"><a href="../OpenAI_Agents_SDK/">← OpenAI Agents SDK</a><a href="../Hugging_Face/">Hugging Face →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://github.com/microsoft/autogen">AutoGen trên GitHub</a> ·
+<a href="https://microsoft.github.io/autogen/stable/">Tài liệu AutoGen</a> ·
+<a href="https://learn.microsoft.com/en-us/agent-framework/overview/">Microsoft Agent Framework</a> ·
+<a href="https://learn.microsoft.com/en-us/agent-framework/migration-guide/from-autogen/">Hướng dẫn chuyển từ AutoGen</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

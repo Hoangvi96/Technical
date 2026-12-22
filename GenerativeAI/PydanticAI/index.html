@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="pydanticai">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>PydanticAI · bắt AI trả lời đúng mẫu</title>
+<meta name="description" content="LLM thích viết văn. Phần mềm lại cần dữ liệu đúng mẫu: số là số, ngày là ngày. PydanticAI đặt ra một tờ khai, AI điền sai ô nào thì trả về bắt điền lại.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="pydanticai.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>PydanticAI</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>PydanticAI: bắt AI điền đúng tờ khai</h1>
+  <p class="lead">LLM thích viết văn. Phần mềm lại cần dữ liệu đúng mẫu: số là số, ngày là ngày. PydanticAI đặt ra một tờ khai, AI điền sai ô nào thì trả về bắt điền lại.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">📐 Bạn khai kiểu dữ liệu</span> &nbsp;→&nbsp; <span class="b">🔁 AI trả lời, sai thì làm lại</span> &nbsp;→&nbsp; <span class="c">✅ Dữ liệu dùng được ngay</span></div>
+  <div class="flow"><span class="box">👤 Yêu cầu</span><span class="arr anim">→</span><span class="box">🤖 Agent</span><span class="arr anim">→</span><span class="box">🧠 LLM</span><span class="arr anim">→</span><span class="box k">📐 Kiểm tra kiểu</span><span class="arr anim">→</span><span class="box">✅ Object Python</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>PydanticAI là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Khách nhắn cho tiệm: “lấy em hai cái áo thun size L nha, giao trước thứ 6”. Bông đọc hiểu ngay. Chị Mai bảo Bông chuyển đơn sang <b>máy đóng hàng</b>. Bông viết: “Dạ bạn này dễ thương lắm chị, bạn muốn hai áo L, giao sớm nha chị 💕”.</p><p>Người đọc thì hiểu. <b>Máy đóng hàng thì đứng hình.</b> Máy chỉ nhận đúng ba ô: <i>số lượng</i> (phải là con số), <i>size</i> (chỉ S, M hoặc L), <i>ngày giao</i> (ngày/tháng). Với máy, chữ “hai” không phải là số 2, trái tim thì càng không.</p><p>Chị Mai in ra một <b>tờ khai có ba ô</b> và đặt một <b>cô kiểm phiếu</b> ở giữa Bông và máy đóng hàng. Bông phải điền tờ khai. Cô kiểm soi từng ô. Ô số lượng ghi “hai”? Cô trả lại kèm lời nhắn: “<b>Ô số lượng phải là chữ số.</b> Em sửa lại nhé.” Bông sửa thành 2. Ô size ghi “lớn”? Trả lại: “Chỉ được ghi S, M hoặc L.”</p><p>Chỉ khi cả ba ô đều đúng luật, tờ khai mới được đưa vào máy. Máy không bao giờ phải thấy trái tim của Bông nữa.</p><p><b>PydanticAI</b> là bộ đồ nghề cho bạn vẽ tờ khai đó, và có sẵn cô kiểm phiếu.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Tin nhắn của Bông có trái tim</b></td><td>Văn bản tự do</td><td>Người hiểu, phần mềm không xử lý được</td></tr>
+<tr><td><b>Máy đóng hàng</b></td><td>Phần mềm khác trong hệ thống</td><td>Cần dữ liệu đúng mẫu</td></tr>
+<tr><td><b>Tờ khai ba ô</b></td><td>Output type (kiểu đầu ra)</td><td>Mẫu bạn quy định cho câu trả lời của AI</td></tr>
+<tr><td><b>Luật từng ô</b></td><td>Kiểu dữ liệu và ràng buộc</td><td>Số nguyên lớn hơn 0; chỉ S, M, L</td></tr>
+<tr><td><b>Cô kiểm phiếu</b></td><td>Pydantic</td><td>Bộ code chuyên kiểm tra dữ liệu</td></tr>
+<tr><td><b>Trả lại kèm lý do</b></td><td>Retry (làm lại)</td><td>Gửi lỗi cho AI để nó sửa</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>Kiểu dữ liệu</b></td><td>Loại giá trị một ô được phép chứa</td><td>Số <code>2</code> khác với chữ <code>"hai"</code></td></tr>
+<tr><td><b>Class</b></td><td>Bản mẫu mô tả một thứ có những mục gì</td><td>Mẫu <code>DonHang</code> có số lượng, size</td></tr>
+<tr><td><b>Object</b></td><td>Một tờ khai đã điền theo mẫu</td><td><code>DonHang(so_luong=2, size="L")</code></td></tr>
+<tr><td><b>Agent</b></td><td>AI được trao công cụ và tự làm nhiều bước</td><td>Bông được phép tra kho</td></tr>
+<tr><td><b>Deps</b></td><td>Đồ nghề đưa cho AI lúc làm việc</td><td>Danh sách hàng còn trong kho</td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: PydanticAI là gì?</h3><p><b>PydanticAI</b> là bộ code Python để làm agent, với một nguyên tắc: <b>mọi thứ ra vào đều phải đúng mẫu</b>. Tên của nó ghép từ <i>Pydantic</i>, một thư viện kiểm tra dữ liệu mà rất nhiều lập trình viên Python đã dùng, và <i>AI</i>.</p><p>Trong toán, bạn quen với điều kiện xác định: mẫu số phải khác 0. Ở đây cũng vậy: <code>so_luong</code> phải là số nguyên lớn hơn 0. Giá trị không thoả điều kiện thì không được đi tiếp.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: một lần bị trả phiếu</h3><ol class="steps"><li><b>Tin nhắn:</b> “lấy em hai áo L”.</li><li><b>AI điền lần 1:</b> <code>{"so_luong": "hai", "size": "L"}</code>.</li><li><b>Kiểm tra:</b> ô size đạt. Ô số lượng hỏng: cần một số nguyên, nhận được chữ “hai”.</li><li><b>Gửi lại cho AI đúng lỗi đó:</b> <code>so_luong: phải là số nguyên hợp lệ</code>.</li><li><b>AI điền lần 2:</b> <code>{"so_luong": 2, "size": "L"}</code>. Đạt. Chương trình nhận được một đơn hàng và có thể tính ngay <code>2 × 150.000 = 300.000</code>.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Cô kiểm phiếu chỉ xem ô <b>có đúng luật không</b>, chứ không biết khách <b>thật sự muốn gì</b>. Nếu Bông đọc nhầm và ghi 3 thay vì 2, tờ khai vẫn qua, vì 3 cũng là số hợp lệ. Đúng mẫu không có nghĩa là đúng sự thật.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> PydanticAI đảm bảo dữ liệu <b>đúng mẫu</b>, không đảm bảo <b>đúng sự thật</b>. AI vẫn có thể điền một con số hợp lệ mà sai.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Khách nhắn: “giao giúp em 2 cái áo L trước thứ 6 nha”. Hệ thống đơn hàng cần: số lượng = 2, size = L, hạn giao = ngày cụ thể. Nếu AI trả về “Dạ khách muốn hai cái áo…” thì phần mềm chịu thua.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có PydanticAI</th></tr>
+<tr><td><b>Đọc câu trả lời của AI</b></td><td>Cắt chữ, dò từ khoá, hay vỡ</td><td>Nhận thẳng một object Python</td></tr>
+<tr><td><b>AI trả thiếu trường</b></td><td>Lỗi nổ ra ở tận bước sau</td><td>Phát hiện ngay, yêu cầu AI làm lại</td></tr>
+<tr><td><b>Đưa database, user vào tool</b></td><td>Biến toàn cục, khó kiểm thử</td><td>Truyền qua <b>deps</b> <span class="muted small">(đồ nghề kèm theo)</span>, có kiểu</td></tr>
+<tr><td><b>Viết code</b></td><td>Không có gợi ý, gõ sai không biết</td><td>Trình soạn code gợi ý và báo lỗi sớm</td></tr>
+<tr><td><b>Kiểm thử</b></td><td>Phải gọi AI thật, tốn tiền</td><td>Có model giả để thử</td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Bạn viết prompt “hãy trả về JSON”, rồi viết thêm code gỡ những lần AI trả JSON kèm lời chào, thiếu dấu phẩy, hoặc ghi <code>"hai"</code> thay vì <code>2</code>. Lỗi kiểu này không xảy ra lúc thử mà xảy ra lúc đông khách.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Đổi một tin nhắn thành đơn hàng. Để ý lúc AI điền sai.</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì AI ngày càng được đặt <b>giữa</b> các phần mềm chứ không chỉ để trò chuyện. Chỗ nối giữa “chữ tự do” và “dữ liệu chặt chẽ” là chỗ hay vỡ nhất, cần một chốt kiểm tra.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>Cùng tầng với <a href="../LangChain/">LangChain</a> và <a href="../OpenAI_Agents_SDK/">OpenAI Agents SDK</a>: tầng framework viết agent bằng code. Hay đứng trong một dịch vụ backend Python, ví dụ cạnh FastAPI.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Yêu cầu</b></td><td>“giao giúp em 2 cái áo L trước thứ 6”</td></tr>
+<tr><td><b>Mẫu output</b></td><td>Class <code>DonHang</code> với luật từng ô</td></tr>
+<tr><td><b>Deps</b></td><td>Kết nối database, mã khách đang chat</td></tr>
+<tr><td><b>Tools</b></td><td>Hàm <code>con_hang(size)</code></td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Object đúng kiểu</b></td><td><code>DonHang(so_luong=2, size="L")</code></td></tr>
+<tr><td><b>Hoặc lỗi rõ ràng</b></td><td>Thử lại quá số lần cho phép thì báo lỗi, không trả dữ liệu hỏng</td></tr>
+<tr><td><b>Thông tin sử dụng</b></td><td>Số token, lịch sử tin nhắn</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>🤖 Agent</b></td><td>Gói model, lời dặn, tool, mẫu output</td><td><code>Agent(model, output_type=DonHang)</code></td><td>Phải tự nối từng phần</td></tr>
+<tr><td><b>📐 Output type</b></td><td>Mẫu mà AI phải điền</td><td>Class có luật từng trường</td><td>Nhận về chữ tự do</td></tr>
+<tr><td><b>🧰 Tools</b></td><td>Hàm AI được gọi, tham số cũng bị kiểm tra</td><td><code>con_hang(size)</code></td><td>AI không biết kho còn gì</td></tr>
+<tr><td><b>🎒 Dependencies</b></td><td>Đồ nghề đưa vào lúc chạy</td><td>Database, mã khách</td><td>Dùng biến toàn cục, khó thử</td></tr>
+<tr><td><b>🔁 Retry</b></td><td>Sai mẫu thì gửi lỗi cho AI làm lại</td><td>Giới hạn số lần</td><td>Hỏng một lần là hỏng luôn</td></tr>
+<tr><td><b>📏 Pydantic Evals</b></td><td>Chấm chất lượng bằng bộ câu mẫu</td><td>50 tin nhắn có đáp án</td><td>Không biết đổi prompt có tốt hơn không</td></tr>
+<tr><td><b>🔭 Logfire <span class="muted small">(tuỳ chọn)</span></b></td><td>Xem lại từng bước chạy</td><td>Lần gọi nào chậm</td><td>Khó tìm lỗi</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b>LLM nhiều hãng</b></td><td>Gọi</td><td>Tin nhắn + mẫu cần điền</td></tr>
+<tr><td><b>FastAPI, backend</b></td><td>Được gọi</td><td>Request vào, object ra</td></tr>
+<tr><td><b>Database</b></td><td>Qua deps</td><td>Tool đọc tồn kho</td></tr>
+<tr><td><b><a href="../LiteLLM/">LiteLLM</a> / <a href="../AI_Gateway/">AI Gateway</a></b></td><td>Đi qua</td><td>Gọi model qua một cửa</td></tr>
+<tr><td><b>Logfire, <a href="../Langfuse/">Langfuse</a></b></td><td>Gửi nhật ký</td><td>Nhật ký theo chuẩn OpenTelemetry</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># pip install pydantic-ai</span>
+<span class="k">from</span> dataclasses <span class="k">import</span> dataclass
+<span class="k">from</span> typing <span class="k">import</span> Literal
+<span class="k">from</span> pydantic <span class="k">import</span> BaseModel, Field
+<span class="k">from</span> pydantic_ai <span class="k">import</span> Agent, RunContext
+
+<span class="k">class</span> DonHang(BaseModel):                       <span class="c"># tờ khai</span>
+    so_luong: int = Field(gt=<span class="n">0</span>)                 <span class="c"># phải lớn hơn 0</span>
+    size: Literal[<span class="s">"S"</span>, <span class="s">"M"</span>, <span class="s">"L"</span>]                <span class="c"># chỉ nhận 3 giá trị</span>
+    ghi_chu: str = <span class="s">""</span>
+
+@dataclass
+<span class="k">class</span> DoNghe:                                   <span class="c"># đồ nghề đưa vào lúc chạy</span>
+    ton_kho: dict[str, int]
+
+agent = Agent(
+    <span class="s">"openai:gpt-6-luna"</span>,                        <span class="c"># đổi theo model bạn có</span>
+    deps_type=DoNghe,
+    output_type=DonHang,
+    instructions=<span class="s">"Đọc tin nhắn của khách và lập đơn hàng."</span>,
+)
+
+@agent.tool
+<span class="k">def</span> con_hang(ctx: RunContext[DoNghe], size: str) -&gt; int:
+    <span class="s">"""Số áo còn lại trong kho theo size."""</span>
+    <span class="k">return</span> ctx.deps.ton_kho.get(size, <span class="n">0</span>)
+
+kq = agent.run_sync(<span class="s">"lấy em 2 áo L nha"</span>, deps=DoNghe(ton_kho={<span class="s">"L"</span>: <span class="n">5</span>}))
+<span class="k">print</span>(kq.output.so_luong, kq.output.size)       <span class="c"># là số và chữ thật, không phải đoạn văn</span></pre>
+<p>Thử không tốn tiền: thay tên model bằng <code>"test"</code>, PydanticAI dùng model giả trả dữ liệu mẫu đúng kiểu. Phần còn lại của code giữ nguyên.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>LangChain</b></td><td>Cũng có structured output, tool</td><td>Nhiều kết nối sẵn, nhiều khái niệm hơn</td></tr>
+<tr><td><b>OpenAI Agents SDK</b></td><td>Cũng có <code>output_type</code></td><td>Hợp khi dùng OpenAI là chính</td></tr>
+<tr><td><b>Instructor</b></td><td>Cũng ép LLM trả đúng mẫu Pydantic</td><td>Chỉ cần trích dữ liệu, không cần agent</td></tr>
+<tr><td><b>Structured output của hãng model</b></td><td>Ép JSON ngay tại model</td><td>Một lần gọi đơn giản</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Dữ liệu ra dùng được ngay, sai thì tự làm lại</li><li>Code Python quen thuộc, trình soạn code gợi ý tốt</li><li>Dễ kiểm thử nhờ deps và model giả</li><li>Nhiều hãng model, giấy phép MIT</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Chỉ dành cho Python</li><li>Mỗi lần làm lại là thêm thời gian và token</li><li>Ít kết nối tài liệu có sẵn hơn LangChain, LlamaIndex</li><li>Đúng mẫu không có nghĩa là đúng sự thật</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">🧾</div><b>Trích dữ liệu</b><span class="muted">Email, hoá đơn → bảng</span></div>
+<div class="card"><div class="ic">🏷️</div><b>Phân loại</b><span class="muted">Ticket → một trong 5 nhóm cố định</span></div>
+<div class="card"><div class="ic">🏪</div><b>Tạo đơn từ tin nhắn</b><span class="muted">Chữ tự do → object đơn hàng</span></div>
+<div class="card"><div class="ic">🔌</div><b>Bước AI trong backend</b><span class="muted">API nhận chữ, trả JSON chắc chắn</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Kết quả AI được phần mềm khác đọc tiếp</td><td>✅ <b>Rất hợp</b></td></tr>
+<tr><td>Backend Python, đội coi trọng kiểm thử</td><td>✅ <b>Hợp</b></td></tr>
+<tr><td>Chỉ chat cho người đọc</td><td>⚠️ Lợi ích ít hơn</td></tr>
+<tr><td>Dự án không dùng Python</td><td>❌ Chọn công cụ khác</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>AI trả sai mẫu thì chuyện gì xảy ra?</summary><p>PydanticAI gửi lỗi cụ thể cho AI và yêu cầu làm lại, tới giới hạn số lần thì báo lỗi.</p></details>
+<details><summary>Output hợp lệ có chắc là đúng không?</summary><p><b>Không.</b> Đúng mẫu chỉ nghĩa là đúng kiểu. AI vẫn có thể đọc nhầm 2 thành 3.</p></details>
+<details><summary>Deps để làm gì?</summary><p>Đưa đồ nghề như database, mã khách vào tool mà không dùng biến toàn cục. Lúc thử thì đưa đồ giả vào.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>PydanticAI = <b>tờ khai có người soát</b> giữa AI và phần mềm.</li><li>Khai <b>output_type</b>, nhận object đúng kiểu.</li><li>Sai mẫu thì <b>tự làm lại</b>, có giới hạn.</li><li><b>Deps</b> giúp code sạch và dễ thử.</li><li>Đúng mẫu <b>khác</b> đúng sự thật, việc quan trọng vẫn cần kiểm tra.</li></ol></div>
+<div class="nav2"><a href="../LlamaIndex/">← LlamaIndex</a><a href="../OpenAI_Agents_SDK/">OpenAI Agents SDK →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://pydantic.dev/docs/ai/overview/">PydanticAI overview</a> ·
+<a href="https://pydantic.dev/docs/ai/core-concepts/output/">Output</a> ·
+<a href="https://github.com/pydantic/pydantic-ai">Giấy phép</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

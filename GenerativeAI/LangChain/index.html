@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="langchain">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>LangChain · bộ đồ nghề ráp sẵn để làm ứng dụng AI</title>
+<meta name="description" content="LLM chỉ biết đọc chữ và viết chữ. Muốn nó tra đơn hàng, nhớ hội thoại, gọi API thì phải viết rất nhiều code nối. LangChain gom phần code nối đó thành các mảnh ghép có sẵn.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="langchain.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>LangChain</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>LangChain: bộ đồ nghề ráp sẵn để làm ứng dụng AI</h1>
+  <p class="lead">LLM chỉ biết đọc chữ và viết chữ. Muốn nó tra đơn hàng, nhớ hội thoại, gọi API thì phải viết rất nhiều code nối. LangChain gom phần code nối đó thành các mảnh ghép có sẵn.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">🧠 Model + 🧰 Tool</span> &nbsp;→&nbsp; <span class="b">🔁 LangChain chạy vòng lặp</span> &nbsp;→&nbsp; <span class="c">✅ Việc được làm xong</span></div>
+  <div class="flow"><span class="box">👤 Câu hỏi</span><span class="arr anim">→</span><span class="box k">🔗 LangChain agent</span><span class="arr anim">→</span><span class="box">🧠 LLM</span><span class="arr anim">→</span><span class="box">🧰 Tool</span><span class="arr anim">→</span><span class="box">💬 Trả lời</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>LangChain là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Bông bây giờ trả lời quy định rất giỏi. Nhưng khách lại hỏi: “Đơn 123 của em tới đâu rồi?”. Câu này không nằm trong tài liệu nào cả, phải <b>mở máy tính tra</b>. Mà Bông có một điểm lạ: Bông <b>bị nhốt trong một căn phòng kín</b>, chỉ có một khe cửa để nhận giấy và đưa giấy ra. Không máy tính, không điện thoại.</p><p>Chị Mai thuê một <b>người chạy việc</b> đứng ngoài cửa và dán lên tường phòng Bông một tờ giấy: “Em có thể nhờ những việc sau: <i>tra đơn hàng</i>, <i>tính phí ship</i>, <i>tạo phiếu đổi hàng</i>. Muốn nhờ thì ghi ra giấy.”</p><p>Khách hỏi đơn 123. Bông viết ra giấy: “<b>Nhờ tra đơn hàng, mã 123</b>”, đẩy qua khe cửa. Người chạy việc đọc, mở máy tính tra thật, ghi kết quả “đang giao, dự kiến 17h”, đẩy giấy vào. Bông đọc xong mới viết câu trả lời cho khách.</p><p>Để ý: <b>Bông không hề đụng vào máy tính</b>. Bông chỉ nói mình cần gì. Người chạy việc mới là người làm. Nếu một lần chưa đủ, hai bên đưa giấy qua lại thêm vài vòng.</p><p>Giờ bạn muốn tự dựng căn phòng này. Phải làm khe cửa, viết tờ giấy dán tường, thuê người chạy việc, dạy người đó đọc chữ của Bông. <b>LangChain là bộ đồ ráp sẵn những thứ đó.</b> Bạn chỉ khai: dùng Bông nào, được nhờ những việc gì.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Bông trong phòng kín</b></td><td>LLM</td><td>Chỉ nhận chữ và trả chữ, không tự làm được gì bên ngoài</td></tr>
+<tr><td><b>Tờ giấy dán tường</b></td><td>Danh sách tool</td><td>Những việc AI được phép nhờ</td></tr>
+<tr><td><b>Tờ giấy “nhờ tra đơn 123”</b></td><td>Tool call (lời gọi công cụ)</td><td>AI đề nghị chạy một hàm, kèm thông tin cần thiết</td></tr>
+<tr><td><b>Người chạy việc</b></td><td>Code của bạn, do LangChain điều khiển</td><td>Bên thật sự tra cứu, tạo phiếu</td></tr>
+<tr><td><b>Đưa giấy qua lại nhiều vòng</b></td><td>Agent loop (vòng lặp)</td><td>Hỏi AI → chạy tool → đưa kết quả → hỏi tiếp</td></tr>
+<tr><td><b>Bộ đồ ráp sẵn</b></td><td>LangChain</td><td>Code có sẵn để khỏi tự viết các phần trên</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>Hàm (function)</b></td><td>Một đoạn code có tên, đưa đầu vào thì trả kết quả, như hàm số trong toán</td><td><code>tra_don(123)</code> → “đang giao”</td></tr>
+<tr><td><b>Tool</b></td><td>Một hàm mà AI được phép nhờ chạy</td><td>Tra đơn, tính phí ship</td></tr>
+<tr><td><b>Agent</b></td><td>AI + các tool + vòng lặp tự làm tới khi xong việc</td><td>Bông cùng người chạy việc</td></tr>
+<tr><td><b>Framework</b></td><td>Bộ khung code có sẵn, bạn điền phần riêng của mình</td><td>Giống mua nhà khung, tự chọn nội thất</td></tr>
+<tr><td><b>API</b></td><td>Quầy tiếp nhận của một phần mềm: gửi yêu cầu đúng mẫu, nhận kết quả</td><td>Phần mềm kho hàng cho phép hỏi “đơn 123?”</td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: LangChain là gì?</h3><p><b>LangChain</b> là bộ code có sẵn, miễn phí, giúp lập trình viên làm ứng dụng có AI. Phần quan trọng nhất là lệnh <code>create_agent</code>, nghĩa là “tạo cho tôi một agent”. Bạn đưa vào ba thứ:</p><ul><li><b>AI nào</b> sẽ suy nghĩ, ví dụ Claude hay GPT.</li><li><b>Những công cụ</b> nó được nhờ, mỗi công cụ là một hàm bạn viết.</li><li><b>Lời dặn chung</b>, ví dụ “em là nhân viên tiệm quần áo, nói ngắn gọn”.</li></ul><p>LangChain <b>không phải là AI</b>. Bông vẫn là Bông của hãng khác. LangChain là căn phòng, khe cửa và người chạy việc.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: các tờ giấy qua lại trông thế nào?</h3><ol class="steps"><li><b>Gửi AI, vòng 1:</b> <code>Khách hỏi: "Đơn 123 tới đâu?". Công cụ có thể dùng: tra_don(ma_don): tra trạng thái đơn hàng.</code></li><li><b>AI trả lời, nhưng không phải cho khách:</b> <code>Hãy chạy tra_don với ma_don = 123</code>.</li><li><b>LangChain chạy hàm thật</b> và nhận về: <code>đang giao, dự kiến 17h</code>.</li><li><b>Gửi AI, vòng 2:</b> toàn bộ phần trên, thêm dòng <code>Kết quả của tra_don: đang giao, dự kiến 17h</code>.</li><li><b>AI thấy đã đủ thông tin</b> nên viết cho khách: “Đơn 123 đang giao, khoảng 17h tới ạ.” Không nhờ gì thêm thì vòng lặp dừng.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Bông trong chuyện nhớ được vòng trước. AI thật thì <b>không nhớ gì giữa hai lần gọi</b>: mỗi vòng LangChain phải gửi lại toàn bộ câu chuyện từ đầu. Vì vậy hội thoại càng dài càng tốn tiền.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> LangChain <b>không phải</b> là model AI. Nó là phần code đứng quanh model, giúp model làm được việc.</p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Khách hỏi: “Đơn 123 của em tới đâu rồi?”. LLM không có cách nào tự mở hệ thống đơn hàng. Phải có code nhận ý định của LLM, gọi API đơn hàng, đưa kết quả ngược lại cho LLM.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có LangChain</th></tr>
+<tr><td><b>Đổi từ model hãng A sang hãng B</b></td><td>Mỗi hãng một kiểu API, viết lại</td><td>Thường chỉ đổi tên model</td></tr>
+<tr><td><b>Cho AI dùng công cụ</b></td><td>Tự mô tả công cụ, tự đọc yêu cầu, tự gọi</td><td>Viết hàm Python bình thường, đưa vào <code>tools</code></td></tr>
+<tr><td><b>Vòng lặp suy nghĩ và gọi công cụ</b></td><td>Tự viết <code>while</code>, tự lo điểm dừng</td><td><code>create_agent</code> lo</td></tr>
+<tr><td><b>Trả về đúng mẫu JSON</b></td><td>Nhắc trong prompt rồi cầu may</td><td>Khai kiểu dữ liệu, có kiểm tra</td></tr>
+<tr><td><b>Chèn luật chung, ví dụ che số điện thoại</b></td><td>Rải <code>if</code> khắp nơi</td><td>Gắn <b>middleware</b> <span class="muted small">(lớp chen vào giữa các bước)</span></td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Bạn vẫn làm được bằng thư viện gốc của OpenAI hay Anthropic. Ứng dụng nhỏ thì cách đó còn gọn hơn. Khó khăn đến khi có nhiều model, nhiều công cụ, nhiều luật: code nối phình ra, mỗi dự án viết một kiểu, và đổi hãng model là sửa khắp nơi.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Khách hỏi về một đơn hàng cụ thể. So sánh LLM trần và LLM có LangChain.</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì ứng dụng thật hiếm khi chỉ có “hỏi, đáp”. Nó cần dữ liệu sống, cần hành động, cần luật an toàn. LangChain cho cả đội <b>một cách viết chung</b> cho các việc lặp lại đó.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>LangChain nằm ở <b>tầng code ứng dụng</b>, ngay trên phần gọi model. Agent của LangChain chạy <b>trên nền</b> <a href="../LangGraph/">LangGraph</a>, nên được thừa hưởng việc lưu trạng thái và chờ người duyệt. <a href="../LangSmith/">LangSmith</a> quan sát từ bên ngoài.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Tin nhắn</b></td><td><code>{"role": "user", "content": "Đơn 123 tới đâu?"}</code></td></tr>
+<tr><td><b>Model</b></td><td>Tên model của hãng bạn chọn</td></tr>
+<tr><td><b>Tools</b></td><td>Hàm <code>tra_don_hang(ma_don)</code></td></tr>
+<tr><td><b>System prompt <span class="muted small">(lời dặn cố định)</span></b></td><td>“Bạn là nhân viên hỗ trợ, trả lời ngắn gọn”</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Danh sách tin nhắn</b></td><td>Toàn bộ quá trình: câu hỏi, lần gọi tool, kết quả, câu trả lời</td></tr>
+<tr><td><b>Dữ liệu có cấu trúc <span class="muted small">(nếu yêu cầu)</span></b></td><td><code>{"ma_don": 123, "trang_thai": "đang giao"}</code></td></tr>
+<tr><td><b>Hành động đã làm</b></td><td>Đã tạo yêu cầu hoàn tiền</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>🧠 Model</b></td><td>Một cách gọi chung cho nhiều hãng</td><td>OpenAI, Anthropic, Google</td><td>Mỗi hãng viết một kiểu</td></tr>
+<tr><td><b>🧰 Tools</b></td><td>Hàm mà LLM được phép dùng</td><td><code>tra_don_hang</code></td><td>AI chỉ nói, không làm được gì</td></tr>
+<tr><td><b>🔁 Agent loop</b></td><td>Lặp: hỏi LLM, chạy tool, hỏi lại</td><td><code>create_agent</code></td><td>Phải tự viết vòng lặp</td></tr>
+<tr><td><b>🛡️ Middleware</b></td><td>Chen luật vào trước, sau mỗi bước</td><td>Che dữ liệu, giới hạn số lần gọi, xin duyệt</td><td>Luật nằm rải rác, dễ sót</td></tr>
+<tr><td><b>📐 Structured output</b></td><td>Bắt kết quả theo mẫu</td><td>Kết quả là một object có đủ trường</td><td>Máy khó đọc tiếp kết quả</td></tr>
+<tr><td><b>💾 State / memory</b></td><td>Nhớ hội thoại</td><td>Khách nói “đơn đó” là hiểu đơn nào</td><td>Mỗi câu như người lạ</td></tr>
+<tr><td><b>📚 Retrieval</b></td><td>Loader, cắt đoạn, kết nối vector DB</td><td>Dựng RAG</td><td>Tự viết phần nối tài liệu</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b>LLM</b></td><td>LangChain gọi</td><td>Tin nhắn + danh sách tool; nhận câu trả lời hoặc đề nghị gọi tool</td></tr>
+<tr><td><b><a href="../LangGraph/">LangGraph</a></b></td><td>Nền bên dưới</td><td>Chạy vòng lặp, lưu trạng thái</td></tr>
+<tr><td><b>API, database</b></td><td>Gọi qua tool</td><td>Đọc đơn hàng, tạo yêu cầu</td></tr>
+<tr><td><b><a href="../RAG_System/">RAG</a></b></td><td>Dùng như một tool</td><td>Câu hỏi → đoạn tài liệu</td></tr>
+<tr><td><b><a href="../LangSmith/">LangSmith</a>, <a href="../Langfuse/">Langfuse</a></b></td><td>Gửi nhật ký</td><td>Từng bước, thời gian, số token</td></tr>
+<tr><td><b><a href="../LiteLLM/">LiteLLM</a> / <a href="../AI_Gateway/">AI Gateway</a></b></td><td>Gọi model đi qua</td><td>Đổi địa chỉ API sang gateway</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># pip install langchain "langchain[anthropic]"</span>
+<span class="k">from</span> langchain.agents <span class="k">import</span> create_agent
+
+<span class="k">def</span> tra_don_hang(ma_don: str) -&gt; str:
+    <span class="s">"""Tra trạng thái đơn hàng theo mã đơn."""</span>     <span class="c"># LLM đọc dòng này để biết khi nào nên dùng</span>
+    <span class="k">return</span> <span class="s">"đang giao, dự kiến 17h hôm nay"</span>         <span class="c"># thật thì gọi API ở đây</span>
+
+agent = create_agent(
+    model=<span class="s">"anthropic:claude-sonnet-5-6"</span>,             <span class="c"># đổi hãng: thay chuỗi này</span>
+    tools=[tra_don_hang],
+    system_prompt=<span class="s">"Bạn là nhân viên hỗ trợ của cửa hàng, trả lời ngắn gọn."</span>,
+)
+
+ket_qua = agent.invoke({<span class="s">"messages"</span>: [{<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: <span class="s">"Đơn 123 tới đâu rồi?"</span>}]})
+<span class="k">print</span>(ket_qua[<span class="s">"messages"</span>][-<span class="n">1</span>].content)</pre>
+<p>Dòng mô tả trong <code>"""..."""</code> rất quan trọng: LLM dựa vào <b>tên hàm và mô tả</b> để quyết định có gọi hay không. Mô tả mơ hồ thì AI gọi sai. Cần có API key của hãng model trong biến môi trường.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>LangGraph</b></td><td>Cùng nhà, cùng nền</td><td>Cần tự vẽ luồng nhiều nhánh, nhiều bước duyệt</td></tr>
+<tr><td><b>LlamaIndex</b></td><td>Cũng làm được agent</td><td>Trọng tâm là tài liệu và tìm kiếm</td></tr>
+<tr><td><b>PydanticAI</b></td><td>Cũng có agent, tool</td><td>Thích kiểu dữ liệu chặt, code Python thuần</td></tr>
+<tr><td><b>OpenAI Agents SDK</b></td><td>Cũng có agent, tool</td><td>Gọn, ít khái niệm, có sẵn handoff</td></tr>
+<tr><td><b>Thư viện gốc của hãng model</b></td><td>Gọi model, có tool</td><td>Ứng dụng nhỏ, một hãng model</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Rất nhiều kết nối có sẵn: model, database, công cụ</li><li>Bắt đầu nhanh: vài dòng là có agent</li><li>Đổi hãng model dễ</li><li>Cộng đồng lớn, giấy phép MIT</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Thay đổi nhanh, bài hướng dẫn cũ trên mạng thường không còn chạy</li><li>Nhiều lớp bọc, lỗi sâu bên trong khó lần</li><li>Ứng dụng đơn giản dùng vào thành ra cồng kềnh</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">🎧</div><b>Trợ lý hỗ trợ khách</b><span class="muted">Tra đơn, tạo yêu cầu đổi trả</span></div>
+<div class="card"><div class="ic">📊</div><b>Hỏi dữ liệu bằng tiếng Việt</b><span class="muted">Câu hỏi → truy vấn database → câu trả lời</span></div>
+<div class="card"><div class="ic">📝</div><b>Đọc và trích thông tin</b><span class="muted">Email → tên, số điện thoại, yêu cầu</span></div>
+<div class="card"><div class="ic">🔎</div><b>Trợ lý nghiên cứu</b><span class="muted">Tìm web, đọc, tóm tắt</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Chỉ gọi LLM một lần để tóm tắt</td><td>❌ <b>Chưa cần.</b> Dùng thư viện gốc của hãng</td></tr>
+<tr><td>Agent có vài công cụ, muốn chạy nhanh</td><td>✅ <b>Hợp</b></td></tr>
+<tr><td>Quy trình nhiều nhánh, cần duyệt, chạy lâu</td><td>⚠️ Dùng thẳng <a href="../LangGraph/">LangGraph</a></td></tr>
+<tr><td>Không biết code</td><td>⚠️ Xem <a href="../Dify/">Dify</a> hoặc <a href="../n8n/">n8n</a></td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>LangChain có phải là một mô hình AI không?</summary><p><b>Không.</b> Nó là code nối model với công cụ và dữ liệu.</p></details>
+<details><summary>Ai là bên thực sự chạy hàm <code>tra_don_hang</code>?</summary><p><b>LangChain</b> (code của bạn). LLM chỉ đề nghị gọi hàm nào với tham số gì.</p></details>
+<details><summary>Vì sao phải viết mô tả cho tool?</summary><p>LLM đọc mô tả để quyết định dùng khi nào. Không có mô tả tốt thì nó dùng sai.</p></details>
+<details><summary>LangChain và LangGraph khác nhau thế nào?</summary><p>LangChain cho agent <b>dựng sẵn</b>. LangGraph cho bạn <b>tự vẽ luồng</b>. Agent của LangChain chạy trên LangGraph.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>LangChain là <b>bộ LEGO</b> cho ứng dụng AI, không phải model.</li><li><b>Agent = LLM + tool + vòng lặp</b>.</li><li>LLM chỉ <b>đề nghị</b> gọi tool; code của bạn mới <b>thực hiện</b>. Đây là chỗ đặt kiểm soát an toàn.</li><li><b>Middleware</b> là nơi gắn luật chung.</li><li>Việc đơn giản thì gọi thẳng API model, đừng thêm framework.</li></ol></div>
+<div class="nav2"><a href="../RAG_System/">← RAG System</a><a href="../LangGraph/">LangGraph →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://docs.langchain.com/oss/python/langchain/overview">LangChain overview</a> ·
+<a href="https://docs.langchain.com/oss/python/langchain/agents">Agents</a> ·
+<a href="https://github.com/langchain-ai/langchain">Giấy phép</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

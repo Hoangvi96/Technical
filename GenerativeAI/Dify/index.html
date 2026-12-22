@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-wm="genai" data-page="dify">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="hoangvifx">
+<title>Dify · dựng ứng dụng AI bằng kéo thả</title>
+<meta name="description" content="Bạn có ý tưởng chatbot nhưng đội lập trình đang bận. Dify cho bạn nạp tài liệu, viết lời dặn, nối các bước bằng chuột, rồi bấm nút để có ngay một chatbot dùng được.">
+<link rel="icon" href="../../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Technical">
+<link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../../assets/css/mml.css?v=3">
+<link rel="stylesheet" href="../../assets/css/fourier.css">
+<link rel="stylesheet" href="../../assets/css/kit.css">
+<link rel="stylesheet" href="../../assets/css/notes.css?v=42">
+<link rel="stylesheet" href="../../assets/css/themes.css">
+<script src="../../assets/js/theme.js?v=2"></script>
+<script defer src="../../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../../assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script defer src="../../assets/js/mml.js"></script>
+<script defer src="../../assets/js/kit.js"></script>
+<script defer src="../../assets/js/notes.js?v=42"></script>
+<script defer src="dify.js?v=1"></script>
+<script defer src="../../assets/js/catalog.js?v=3"></script>
+<script defer src="../../assets/js/thumbs.js?v=2"></script>
+<script defer src="../../assets/js/sitenav.js?v=2"></script>
+</head>
+<body>
+<div class="progress"></div>
+<div class="layout">
+<aside class="toc">
+  <a class="back" href="../../">← Mục lục</a>
+  <h4>Dify</h4>
+  <ol></ol>
+</aside>
+
+<main><div class="content">
+
+<header class="hero">
+  <p class="eyebrow">Technical · GenerativeAI</p>
+  <h1>Dify: dựng ứng dụng AI bằng kéo thả</h1>
+  <p class="lead">Bạn có ý tưởng chatbot nhưng đội lập trình đang bận. Dify cho bạn nạp tài liệu, viết lời dặn, nối các bước bằng chuột, rồi bấm nút để có ngay một chatbot dùng được.</p>
+</header>
+
+<div class="summary">
+  <h3>Cả bài trong một dòng</h3>
+  <div class="formula"><span class="a">🖱️ Kéo thả các bước</span> &nbsp;→&nbsp; <span class="b">⚙️ Dify chạy phía sau</span> &nbsp;→&nbsp; <span class="c">🌐 Có web chat và API</span></div>
+  <div class="flow"><span class="box">📄 Nạp tài liệu</span><span class="arr anim">→</span><span class="box k">🧩 Vẽ luồng</span><span class="arr anim">→</span><span class="box">🧪 Chạy thử</span><span class="arr anim">→</span><span class="box">🌐 Xuất bản</span></div>
+</div>
+<div class="callout tip"><div class="icon">🕹️</div><div><b>Cách học:</b> hình có nút <b>▶ Chạy</b>, <b>◀</b>, <b>▶|</b> thì bấm từng bước và đọc dòng giải thích ngay dưới hình. Nếu chỉ có 10 phút: đọc mục 1, mục 2 và phần tóm tắt cuối bài. Từ nào có <span class="gl">gạch chân chấm</span> thì bấm vào để xem nghĩa. Chưa biết LLM là gì thì đọc <a href="../Bai_0_Ban_do/#s0">phần nhập môn</a> trước (5 phút), hoặc tra <a href="../Bai_0_Ban_do/#s2">từ điển bỏ túi</a>. Ví dụ xuyên suốt cả bộ bài là <b>chatbot của một cửa hàng online</b>.</div></div>
+
+<!-- ======================================================= -->
+<h2 id="s1" data-toc="1. Nó là gì?"><span class="num">1</span>Dify là gì? Giải thích nôm na</h2>
+<h3 id="story" data-toc="Câu chuyện">Câu chuyện dễ hình dung</h3><p class="muted small">Nhân vật dùng chung cho cả bộ bài: <b>chị Mai</b>, chủ một tiệm quần áo online, và <b>Bông</b>, nhân viên trả lời tin nhắn. Bông là một AI.</p><div class="story"><p>Bạn Lan ở phòng chăm sóc khách hiểu khách nhất công ty. Lan có ý tưởng: một chatbot trả lời các câu hỏi lặp đi lặp lại. Nhưng Lan <b>không biết lập trình</b>. Đội lập trình bảo: “Tháng sau nhé”. Tháng sau họ làm xong, Lan muốn sửa <b>một câu</b> trong lời chào, lại phải xếp hàng chờ.</p><p>Nhớ hồi trước, muốn có trang web phải biết viết code. Rồi xuất hiện các công cụ kéo thả: kéo khung ảnh vào đây, khung chữ vào kia, bấm “Đăng”, thế là có trang web. Người không biết code cũng làm được.</p><p><b>Dify là công cụ kéo thả như vậy, để làm ứng dụng AI.</b> Lan mở trang web Dify, thấy một tấm bảng trắng. Lan kéo vào các ô rồi nối dây: <i>nhận câu hỏi</i> → <i>tìm trong tài liệu</i> → <i>nhờ AI viết câu trả lời</i> → <i>gửi cho khách</i>. Lan kéo file quy định vào mục tài liệu. Gõ lời dặn: “Em là nhân viên tiệm, nói lịch sự”. Bấm chạy thử, hỏi vài câu. Ổn thì bấm <b>Xuất bản</b> và có ngay một trang chat.</p><p>Có khuyến mãi mới? Lan tự mở ra, sửa lời dặn, xuất bản lại, không phải chờ ai. Những phần khó phía sau như cắt tài liệu, tìm kiếm, gọi AI thì Dify đã làm sẵn.</p></div>
+<h3 id="mapt" data-toc="Khớp với phần mềm">Khớp câu chuyện với phần mềm</h3><div class="scroll"><table class="t">
+<tr><th>Trong câu chuyện</th><th>Trong phần mềm</th><th>Nghĩa là</th></tr>
+<tr><td><b>Tấm bảng trắng</b></td><td>Studio</td><td>Nơi vẽ ứng dụng</td></tr>
+<tr><td><b>Các ô nối dây</b></td><td>Workflow / Chatflow</td><td>Các bước máy sẽ làm theo thứ tự</td></tr>
+<tr><td><b>Mục kéo file vào</b></td><td>Knowledge</td><td>Kho tài liệu cho AI đọc, tức là RAG làm sẵn</td></tr>
+<tr><td><b>Danh sách chọn AI</b></td><td>Model provider</td><td>Nối tới OpenAI, Claude và hãng khác</td></tr>
+<tr><td><b>Nút Xuất bản</b></td><td>Publish</td><td>Ra trang chat, khung chat nhúng, hoặc API</td></tr>
+</table></div>
+<h3 id="words" data-toc="Từ cần biết">Mấy từ cần biết trước khi đọc tiếp</h3><div class="scroll"><table class="t">
+<tr><th>Từ</th><th>Hiểu đơn giản là</th><th>Ví dụ</th></tr>
+<tr><td><b>No-code / low-code</b></td><td>Làm phần mềm bằng chuột, ít hoặc không viết code</td><td>Kéo ô, nối dây</td></tr>
+<tr><td><b>Workflow</b></td><td>Chuỗi bước làm theo thứ tự</td><td>Nhận câu hỏi → tìm → trả lời</td></tr>
+<tr><td><b>RAG</b></td><td>Tìm tài liệu trước rồi AI mới trả lời</td><td>Mục Knowledge của Dify</td></tr>
+<tr><td><b>API</b></td><td>Cửa để phần mềm khác gọi vào</td><td>App điện thoại của tiệm gọi chatbot</td></tr>
+<tr><td><b>Tự cài (self-host)</b></td><td>Cài lên máy chủ của mình thay vì dùng bản trên mạng</td><td>Dữ liệu nằm trong công ty</td></tr>
+</table></div>
+<h3 id="what" data-toc="Nói cho đúng">Giờ nói cho đúng: Dify là gì?</h3><p><b>Dify</b> là nền tảng làm ứng dụng AI bằng giao diện web. Trong bộ bài này bạn sẽ gặp nhiều mảnh rời: tìm tài liệu, agent, nối nhiều hãng AI, xem nhật ký. Dify <b>gói các mảnh đó vào một chỗ</b> với giao diện dễ bấm.</p><p>Bạn dùng bản trên mạng của họ, hoặc tải mã nguồn về tự cài. Mã nguồn công khai nhưng giấy phép có thêm điều kiện, ví dụ không được tự ý mở dịch vụ cho nhiều công ty thuê chung.</p>
+<h3 id="vd" data-toc="Xem tận mắt">Xem tận mắt: một chatbot của Lan chạy qua các ô</h3><ol class="steps"><li><b>Ô 1, Bắt đầu:</b> nhận câu của khách: “Áo sale đổi được hông?”.</li><li><b>Ô 2, Tìm tài liệu:</b> tìm trong file Lan đã nạp, ra đoạn “Hàng giảm từ 30% không đổi trả”.</li><li><b>Ô 3, AI:</b> nhận lời dặn của Lan + đoạn tài liệu + câu hỏi, viết câu trả lời.</li><li><b>Ô 4, Trả lời:</b> gửi cho khách: “Dạ hàng giảm từ 30% bên em không đổi được ạ”.</li><li><b>Thấy chưa hay?</b> Lan bấm vào từng ô xem nó nhận gì, trả gì, rồi sửa đúng ô đó.</li></ol>
+<div class="callout warn"><div class="icon">🪞</div><div><p><b>Chỗ ví von không còn đúng:</b> Công cụ làm web kéo thả rất hợp với trang đơn giản, nhưng muốn làm trò chơi thì phải viết code. Dify cũng vậy: khi có <b>hàng chục ngã rẽ</b>, tấm bảng thành một mớ dây rối. Lúc đó viết code lại dễ hơn.</p></div></div>
+<div class="callout key"><div class="icon">🔑</div><div><p><b>Câu nhớ:</b> Dify gói sẵn nhiều mảnh trong bộ bài này: giao diện, luồng, RAG, nối model, nhật ký. <b>Đổi lại, bạn đi trong khung mà nó vẽ.</b></p></div></div>
+
+<!-- ======================================================= -->
+<h2 id="s2" data-toc="2. Giải quyết vấn đề gì?"><span class="num">2</span>Nó giải quyết vấn đề gì?</h2>
+<p>Trưởng nhóm chăm sóc khách hàng muốn chatbot trả lời từ 50 trang hướng dẫn, và muốn <b>tự sửa lời dặn</b> mỗi khi có khuyến mãi mới, không phải chờ lập trình viên.</p>
+<div class="scroll"><table class="t">
+<tr><th>Việc</th><th>😫 Khi chưa có</th><th>✅ Khi có Dify</th></tr>
+<tr><td><b>Bản thử đầu tiên</b></td><td>Vài tuần viết code</td><td>Có thể trong ngày</td></tr>
+<tr><td><b>Sửa lời dặn</b></td><td>Nhờ lập trình viên, chờ triển khai</td><td>Người nghiệp vụ tự sửa trên web</td></tr>
+<tr><td><b>Hỏi đáp tài liệu</b></td><td>Tự dựng RAG</td><td>Kéo file vào mục Knowledge</td></tr>
+<tr><td><b>Đổi model</b></td><td>Sửa code</td><td>Chọn trong danh sách</td></tr>
+<tr><td><b>Đưa cho người dùng</b></td><td>Tự làm giao diện chat</td><td>Bấm Publish</td></tr>
+</table></div>
+<h3 id="without" data-toc="Không có thì sao?">Nếu không có nó thì gặp khó khăn gì?</h3><p>Mỗi ý tưởng AI nhỏ đều phải xếp hàng chờ đội kỹ thuật. Nhiều ý tưởng chưa kịp thử đã nguội. Người hiểu nghiệp vụ nhất lại là người không chạm được vào sản phẩm.</p>
+<div class="widget" id="w_flow"><div class="widget-head"><span class="widget-title">Cùng một tình huống, hai cách làm</span></div><p class="widget-hint">Làm chatbot trả lời về đổi trả, và mỗi tuần cập nhật khuyến mãi.</p></div>
+<h3 id="why" data-toc="Vì sao hệ thống cần?">Tại sao hệ thống cần nó?</h3><p>Vì phần khó của nhiều ứng dụng AI không phải code mà là <b>hiểu nghiệp vụ và chỉnh lời dặn</b>. Dify đưa việc đó về đúng người. Nó cũng là cách rẻ để <b>thử ý tưởng</b> trước khi đầu tư viết code.</p>
+
+<!-- ======================================================= -->
+<h2 id="s3" data-toc="3. Nằm ở đâu?"><span class="num">3</span>Nó nằm ở đâu trong kiến trúc tổng thể?</h2>
+<p>Tầng trên cùng của phần xây dựng, gần người dùng nhất. Bên dưới nó vẫn gọi model, tốt nhất là qua <a href="../AI_Gateway/">AI Gateway</a>, và gửi nhật ký sang <a href="../Langfuse/">Langfuse</a>.</p>
+<div class="widget" id="w_map"><div class="widget-head"><span class="widget-title">Bản đồ hệ thống GenAI</span></div><p class="widget-hint">Ô viền cam là bài này. Bấm vào ô khác để xem nó làm gì và mở bài tương ứng.</p></div>
+
+<!-- ======================================================= -->
+<h2 id="s4" data-toc="4. Input và output"><span class="num">4</span>Input và output là gì?</h2>
+<div class="scroll"><table class="t">
+<tr><th>📥 Input</th><th>Ví dụ</th></tr>
+<tr><td><b>Câu hỏi hoặc biến đầu vào</b></td><td><code>query</code>, <code>inputs</code></td></tr>
+<tr><td><b>Tài liệu</b></td><td>PDF, Word, trang web</td></tr>
+<tr><td><b>Cấu hình</b></td><td>Model, lời dặn, các ô trong luồng</td></tr>
+</table></div><div class="scroll"><table class="t">
+<tr><th>📤 Output</th><th>Ví dụ</th></tr>
+<tr><td><b>Câu trả lời</b></td><td>Trả một lần, hoặc hiện dần từng chữ</td></tr>
+<tr><td><b>Kết quả workflow</b></td><td>Bản tóm tắt, JSON, file</td></tr>
+<tr><td><b>Nhật ký</b></td><td>Từng lần chạy, từng ô</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s5" data-toc="5. Bên trong có gì?"><span class="num">5</span>Các thành phần bên trong</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Làm gì</th><th>Ví dụ cụ thể</th><th>Thiếu nó thì sao</th></tr>
+<tr><td><b>🎨 Studio</b></td><td>Nơi vẽ và chỉnh app</td><td>Kéo ô, nối dây</td><td>Phải viết code</td></tr>
+<tr><td><b>🔀 Workflow / Chatflow</b></td><td>Luồng nhiều bước; Chatflow thêm phần nhớ hội thoại</td><td>Phân loại → tra cứu → trả lời</td><td>Chỉ hỏi đáp đơn giản</td></tr>
+<tr><td><b>📚 Knowledge</b></td><td>RAG có sẵn</td><td>Nạp 50 trang hướng dẫn</td><td>AI không biết chuyện riêng của shop</td></tr>
+<tr><td><b>🤖 Agent</b></td><td>LLM tự chọn công cụ</td><td>Tra đơn, tìm web</td><td>Chỉ đi theo đường vẽ sẵn</td></tr>
+<tr><td><b>🔌 Model providers</b></td><td>Nối nhiều hãng model</td><td>OpenAI, Claude, model tự chạy</td><td>Kẹt với một hãng</td></tr>
+<tr><td><b>🧩 Plugins</b></td><td>Thêm công cụ, model</td><td>Lấy từ Marketplace</td><td>Thiếu kết nối</td></tr>
+<tr><td><b>🌐 Publish</b></td><td>Web app, khung nhúng, API</td><td>Nhúng vào web shop</td><td>Không ai dùng được</td></tr>
+<tr><td><b>📋 Logs</b></td><td>Xem lại từng lần chạy</td><td>Ô nào chậm, ô nào lỗi</td><td>Khó tìm lỗi</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s6" data-toc="6. Tương tác với ai?"><span class="num">6</span>Nó tương tác với những thành phần nào?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Thành phần</th><th>Quan hệ</th><th>Trao đổi gì</th></tr>
+<tr><td><b>Người dùng cuối</b></td><td>Qua web app, khung nhúng</td><td>Câu hỏi, câu trả lời</td></tr>
+<tr><td><b>Phần mềm khác</b></td><td>Gọi API</td><td><code>POST /chat-messages</code></td></tr>
+<tr><td><b>Hãng model, <a href="../AI_Gateway/">AI Gateway</a></b></td><td>Dify gọi</td><td>Prompt</td></tr>
+<tr><td><b>API nội bộ</b></td><td>Ô HTTP, plugin</td><td>Tra đơn hàng</td></tr>
+<tr><td><b><a href="../Langfuse/">Langfuse</a>, Opik, Phoenix</b></td><td>Gửi nhật ký</td><td>Vết từng lần chạy</td></tr>
+<tr><td><b><a href="../n8n/">n8n</a></b></td><td>Gọi qua lại bằng API</td><td>n8n lo quy trình, Dify lo phần AI</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s7" data-toc="7. Ví dụ mẫu"><span class="num">7</span>Ví dụ mẫu, đọc từng dòng <span class=note-badge>Nâng cao</span></h2>
+<pre class="code"><span class="c"># Tự cài bằng Docker Compose (tối thiểu 2 CPU, 4 GB RAM), trong thư mục mã nguồn của Dify</span>
+cd docker
+cp .env.example .env          <span class="c"># đọc README để điền các khoá bí mật trước khi chạy</span>
+docker compose up -d          <span class="c"># xong thì mở http://localhost/install</span>
+
+<span class="c"># Gọi app chat đã xuất bản từ phần mềm khác</span>
+curl -X POST https://api.dify.ai/v1/chat-messages \
+  -H <span class="s">"Authorization: Bearer $DIFY_API_KEY"</span> \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -d '{
+    <span class="s">"inputs"</span>: {},
+    <span class="s">"query"</span>: <span class="s">"Áo sale đổi được không?"</span>,
+    <span class="s">"response_mode"</span>: <span class="s">"streaming"</span>,
+    <span class="s">"user"</span>: <span class="s">"khach-001"</span>
+  }'</pre>
+<p>Mỗi app có <b>khoá API riêng</b>. Chỉ gọi từ máy chủ của bạn, đừng để khoá trong trang web hay app điện thoại. Bản tự cài thì đổi <code>api.dify.ai</code> thành địa chỉ của bạn. Trường <code>user</code> giúp tách hội thoại của từng khách.</p>
+
+<!-- ======================================================= -->
+<h2 id="s8" data-toc="8. Công nghệ tương ứng"><span class="num">8</span>Có những công nghệ hoặc framework nào tương ứng?</h2>
+<div class="scroll"><table class="t">
+<tr><th>Tên</th><th>Giống ở đâu</th><th>Khác ở đâu, chọn khi nào</th></tr>
+<tr><td><b>n8n</b></td><td>Cũng kéo thả</td><td>Trọng tâm là nối ứng dụng và tự động hoá, AI là một phần</td></tr>
+<tr><td><b>Flowise, Langflow</b></td><td>Cũng kéo thả luồng AI</td><td>Gần với các mảnh của LangChain</td></tr>
+<tr><td><b>Copilot Studio</b></td><td>Dựng chatbot ít code</td><td>Công ty dùng Microsoft 365</td></tr>
+<tr><td><b>Coze</b></td><td>Dựng bot ít code</td><td>Đưa bot lên nhiều kênh chat</td></tr>
+<tr><td><b>LangChain, LangGraph</b></td><td>Cùng làm ra ứng dụng AI</td><td>Cần kiểm soát sâu bằng code</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="s9" data-toc="9. Ưu, nhược, use case"><span class="num">9</span>Ưu điểm, nhược điểm và use case thực tế</h2>
+<div class="two"><div class="pc pro"><b>✅ Ưu điểm</b><ul><li>Có bản chạy được rất nhanh</li><li>Người không viết code cũng tham gia được</li><li>Có sẵn RAG, agent, nhật ký, API</li><li>Tự cài được</li></ul></div><div class="pc con"><b>⚠️ Nhược điểm</b><ul><li>Logic phức tạp vẽ bằng ô dây rất rối</li><li>Khó kiểm thử và so phiên bản như code</li><li>Tuỳ biến sâu bị giới hạn</li><li>Giấy phép có điều kiện, không hẳn là mã nguồn mở thông thường</li></ul></div></div>
+<h3 id="use" data-toc="Use case">Use case thực tế</h3><div class="cards">
+<div class="card"><div class="ic">💬</div><b>Chatbot hỏi đáp</b><span class="muted">Chính sách, hướng dẫn</span></div>
+<div class="card"><div class="ic">🧪</div><b>Thử ý tưởng</b><span class="muted">Làm bản mẫu cho cả đội xem trong ngày</span></div>
+<div class="card"><div class="ic">📝</div><b>Viết nội dung hàng loạt</b><span class="muted">Tên sản phẩm → mô tả</span></div>
+<div class="card"><div class="ic">🏢</div><b>Công cụ nội bộ</b><span class="muted">Tóm tắt biên bản, dịch tài liệu</span></div>
+</div><h3 id="need" data-toc="Có cần không?">Có cần dùng không?</h3><div class="scroll"><table class="t">
+<tr><th>Tình huống</th><th>Gợi ý</th></tr>
+<tr><td>Cần bản thử nhanh</td><td>✅ <b>Rất hợp</b></td></tr>
+<tr><td>Người nghiệp vụ tự chỉnh nội dung</td><td>✅ <b>Hợp</b></td></tr>
+<tr><td>Logic nhiều nhánh, cần kiểm thử chặt</td><td>⚠️ Dùng code: <a href="../LangGraph/">LangGraph</a></td></tr>
+<tr><td>Muốn bán Dify thành dịch vụ nhiều khách hàng</td><td>⚠️ <b>Đọc giấy phép</b>: cần Dify cho phép bằng văn bản</td></tr>
+</table></div>
+
+<!-- ======================================================= -->
+<h2 id="quiz" data-toc="10. Tự kiểm tra"><span class="num">10</span>Tự kiểm tra</h2>
+<details><summary>Dify khác LangChain chỗ nào?</summary><p>Dify là <b>nền tảng có giao diện</b>, dùng chuột. LangChain là <b>thư viện</b>, phải viết code.</p></details>
+<details><summary>Có được cài Dify rồi mở dịch vụ cho nhiều công ty dùng chung?</summary><p>Không tự ý được. Giấy phép yêu cầu có văn bản cho phép khi chạy kiểu nhiều khách thuê chung, và không được gỡ logo trên giao diện.</p></details>
+<details><summary>Khoá API của Dify nên để ở đâu?</summary><p>Ở máy chủ của bạn, không để trong trang web hay app.</p></details>
+<div class="summary"><h3>5 điều cần nhớ</h3><ol style="margin:0;padding-left:20px"><li>Dify = <b>làm web kéo thả, nhưng cho AI</b>.</li><li>Gói sẵn: <b>luồng, RAG, agent, nối model, xuất bản, nhật ký</b>.</li><li>Mạnh nhất ở <b>bản thử nhanh</b> và khi người nghiệp vụ tự chỉnh.</li><li>Logic phức tạp thì chuyển sang code.</li><li>Đọc giấy phép trước khi dùng để kinh doanh nhiều khách hàng.</li></ol></div>
+<div class="nav2"><a href="../LangSmith/">← LangSmith</a><a href="../n8n/">n8n →</a></div>
+
+<footer class="page">Nguồn, đối chiếu ngày 22/12/2026: <a href="https://docs.dify.ai/en/introduction">Dify docs</a> ·
+<a href="https://github.com/langgenius/dify">GitHub README</a> ·
+<a href="https://github.com/langgenius/dify/blob/main/LICENSE">Giấy phép</a> ·
+<a href="https://docs.dify.ai/en/api-reference/chat-messages/send-chat-message.md">API gửi tin nhắn</a>.<br>Phần ví dụ cửa hàng, so sánh công cụ và gợi ý "có cần không" là kiến thức chung, không trích từ các trang trên. Code mẫu viết theo cú pháp trong tài liệu, <b>chưa chạy thử</b>; tên model chỉ là ví dụ. Số liệu trong mô phỏng là minh hoạ.</footer>
+</div></main>
+</div>
+</body>
+</html>

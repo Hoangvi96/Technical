@@ -116,3 +116,33 @@ pre.plan b { color: #7ee787; font-weight: 600; }
   .dgrid, .http, .mdocs { grid-template-columns: 1fr; }
   .bar-row { grid-template-columns: 90px 1fr; } .bar-row .v { grid-column: 2; }
 }
+
+/* ---------- bộ bài GenAI, Docker, K8s, Product Metrics ---------- */
+/* khung "Câu chuyện" dùng chung cho bộ bài GenAI */
+.story { background: color-mix(in srgb, var(--purple) 7%, var(--paper)); border: 1px solid color-mix(in srgb, var(--purple) 22%, transparent);
+  border-radius: var(--radius, 12px); padding: 18px 22px 6px; margin: 16px 0; }
+/* từ khó: gạch chấm, bấm để xem nghĩa */
+.gl { border-bottom: 2px dotted color-mix(in srgb, var(--k0) 55%, transparent); cursor: help; }
+.glpop { position: absolute; z-index: 60; max-width: 300px; background: var(--ink); color: var(--paper); font: 14px/1.5 var(--font);
+  border-radius: 10px; padding: 10px 13px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+/* bài trước / bài sau */
+.nav2 { display: flex; justify-content: space-between; gap: 12px; margin: 40px 0 0; font-size: 15px; }
+.nav2 a { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; text-decoration: none; }
+.nav2 a:hover { border-color: var(--accent); }
+/* nhãn "Nâng cao" */
+.note-badge { display: inline-block; font: 700 11px var(--font); letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: 99px;
+  background: color-mix(in srgb, var(--gold) 28%, transparent); color: #8a6a00; vertical-align: 3px; margin-left: 8px; }
+[data-theme="dark"] .note-badge { color: #ffd84d; }
+/* Product Metrics: lưới ghé thăm theo ngày, cây metric */
+.sgrid { display: grid; grid-template-columns: 62px repeat(10, minmax(0,1fr)); gap: 4px; align-items: center; font-size: 13px; }
+.sgrid .hd { text-align: center; color: var(--muted); font-size: 12px; }
+.sgrid .tot { font-weight: 700; color: var(--ink); }
+.tn { cursor: pointer; outline: none; transition: opacity .2s; }
+.tn:hover rect, .tn:focus-visible rect { stroke-width: 3; }
+.hit { cursor: pointer; outline: none; }
+.hit:focus-visible { stroke: var(--ink); stroke-width: 1.5; }
+:root { --t-red: #fdeeee; --t-green: #ecf7f1; --t-blue: #eef4fc; --t-orange: #fff3ea; --t-purple: #f3effd; }
+[data-theme="dark"] { --t-red: rgba(255,93,143,.14); --t-green: rgba(91,227,125,.12); --t-blue: rgba(76,201,240,.14); --t-orange: rgba(255,169,77,.14); --t-purple: rgba(183,148,255,.16); }
+table.t td ul { margin: 0; padding-left: 18px; }
+.sgrid .cell { height: 24px; border: 1px solid var(--line); border-radius: 6px; background: var(--faint); cursor: pointer; padding: 0; }
+.sgrid .cell.on { background: var(--accent); border-color: var(--accent); }
