@@ -265,7 +265,7 @@ docker image prune                        <span class="c"># xoá image không c�
 <tr><td><code>port is already allocated</code></td><td>Cổng trên máy bạn đang có thứ khác dùng</td><td>Đổi số bên trái: <code>-p 8081:80</code></td></tr>
 <tr><td>Có <code>-p</code> mà vẫn không vào được</td><td>App chỉ nghe <code>127.0.0.1</code> bên trong container</td><td>Cho app nghe <code>0.0.0.0</code></td></tr>
 <tr><td>Thoát với mã <code>137</code></td><td>Bị buộc tắt (SIGKILL), hay gặp nhất là hết RAM</td><td>Xem <code>OOMKilled</code> trong <code>docker inspect</code></td></tr>
-<tr><td><code>docker stop</code> lúc nào cũng chờ vài giây</td><td>App không xử lý tín hiệu dừng (SIGTERM), Docker chờ hết hạn rồi buộc tắt (mã <code>137</code>). Tài liệu ghi mặc định 10 giây; đo trên Docker Desktop 4.99 ngày 22/12/2026 là khoảng 3 giây</td><td>Viết <code>CMD</code> dạng <code>["python","app.py"]</code>, xử lý SIGTERM trong app. Cần thêm thời gian thì <code>docker stop -t 30</code></td></tr>
+<tr><td><code>docker stop</code> lúc nào cũng chờ vài giây</td><td>App không xử lý tín hiệu dừng (SIGTERM), Docker chờ hết hạn rồi buộc tắt (mã <code>137</code>). Mặc định Docker chờ 10 giây, đổi được bằng <code>docker stop -t</code></td><td>Viết <code>CMD</code> dạng <code>["python","app.py"]</code>, xử lý SIGTERM trong app. Cần thêm thời gian thì <code>docker stop -t 30</code></td></tr>
 <tr><td>Hôm qua chạy, hôm nay build lại thì hỏng</td><td>Dùng tag <code>latest</code>, image gốc đã đổi</td><td>Ghi rõ phiên bản: <code>python:3.13-slim</code></td></tr>
 </table></div>
 
